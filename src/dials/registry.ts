@@ -287,6 +287,17 @@ let currentScreen: string | undefined
 let screenTracking = false
 let screenSource: unknown
 let screenOff: (() => void) | undefined
+// Readers waiting for their screen: a pushed screen's effects run before the navigator reports it.
+const pending = new Map<object, Set<string>>()
+const SETTLE_MS = 50
+
+function settle(fiber: object, id: string) {
+  const ids = pending.get(fiber)
+  if (!ids?.delete(id)) return
+  if (!ids.size) pending.delete(fiber)
+  const tags = ownerTags.get(id)
+  if (tags?.has(fiber)) tags.set(fiber, currentScreen)
+}
 
 function screensOf(id: string): string[] {
   const out: string[] = []
@@ -300,11 +311,23 @@ export function addOwner(id: string, fiber: object): () => void {
   set.add(fiber)
   let tags = ownerTags.get(id)
   if (!tags) ownerTags.set(id, (tags = new Map()))
-  tags.set(fiber, currentScreen)
-  if (screenTracking) emit(id)
+  tags.set(fiber, screenTracking ? undefined : currentScreen)
+  if (screenTracking) {
+    let ids = pending.get(fiber)
+    if (!ids) pending.set(fiber, (ids = new Set()))
+    ids.add(id)
+    setTimeout(() => {
+      if (!pending.get(fiber)?.has(id)) return
+      settle(fiber, id)
+      emit(id)
+    }, SETTLE_MS)
+    emit(id)
+  }
   return () => {
     owners.get(id)?.delete(fiber)
     ownerTags.get(id)?.delete(fiber)
+    const ids = pending.get(fiber)
+    if (ids?.delete(id) && !ids.size) pending.delete(fiber)
     if (screenTracking) emit(id)
   }
 }
@@ -317,6 +340,7 @@ const setScreen = (name: string | undefined) => {
   if (currentScreen === undefined && name !== undefined)
     for (const tags of ownerTags.values()) for (const [f, t] of tags) if (t === undefined) tags.set(f, name)
   currentScreen = name
+  for (const [f, ids] of [...pending]) for (const id of [...ids]) settle(f, id)
   // Often called while the bridge renders; listeners may set React state.
   queueMicrotask(() => { for (const l of [...anyListeners]) l() })
 }
@@ -351,6 +375,7 @@ export function resetRegistry() {
   subscribers.clear()
   owners.clear()
   ownerTags.clear()
+  pending.clear()
   screenOff?.()
   screenOff = undefined
   screenSource = undefined

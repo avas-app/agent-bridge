@@ -553,14 +553,40 @@ describe('desc and screens', () => {
     expect('onScreen' in d).toBe(false)
   })
 
-  test('readers are tagged at mount and onScreen follows set()', async () => {
+  const settled = () => new Promise((r) => setTimeout(r, 60))
+
+  test('readers are tagged once settled, and onScreen follows set()', async () => {
     withScreen()
     mount(() => dial.number('n', 1))
     setScreen('home')
     addOwner('n', {})
+    await settled()
     expect(await listed('n')).toMatchObject({ screens: ['home'], onScreen: true })
     setScreen('shop')
     expect(await listed('n')).toMatchObject({ screens: ['home'], onScreen: false })
+  })
+
+  test('a pushed screen: readers mount before the navigator reports it, and get the new screen', async () => {
+    withScreen()
+    mount(() => dial.number('n', 1))
+    setScreen('home')
+    addOwner('n', {})
+    setScreen('shop')
+    expect(await listed('n')).toMatchObject({ screens: ['shop'], onScreen: true })
+  })
+
+  test('one component reading several dials tags every one', async () => {
+    withScreen()
+    mount(() => (dial.number('a', 1), dial.number('b', 2)))
+    const f = {}
+    addOwner('a', f)
+    addOwner('b', f)
+    setScreen('home')
+    expect((await listed('a')).screens).toEqual(['home'])
+    expect((await listed('b')).screens).toEqual(['home'])
+    addOwner('a', f)
+    await settled()
+    expect((await listed('a')).screens).toEqual(['home'])
   })
 
   test('readers mounted before the first screen is known get that screen', async () => {
@@ -577,8 +603,10 @@ describe('desc and screens', () => {
     setScreen('home')
     const a = {}
     const offA = addOwner('n', a)
+    await settled()
     setScreen('shop')
     addOwner('n', {})
+    await settled()
     expect((await listed('n')).screens).toEqual(['home', 'shop'])
     offA()
     expect((await listed('n')).screens).toEqual(['shop'])
