@@ -998,7 +998,7 @@ aside.crops{border-left:1px solid var(--line);background:var(--surface);padding:
     var a = document.activeElement, fk = a && main.contains(a) && a.closest("[data-id]") ? a.closest("[data-id]").getAttribute("data-id") : null
     clear(main); S.ctl = {}
     if (!shown.length) {
-      main.appendChild(h("div", { class: "empty", text: !S.loaded ? "Loading…" : S.data.sessions === 0 ? "No bridge session. Run agent-bridge session start in the project." : "No dials yet" }))
+      main.appendChild(h("div", { class: "empty", text: !S.loaded ? "Loading…" : S.data.sessions === 0 ? "No bridge session. Run agent-bridge session start in the project." : S.here && hasScreens() && dials().length ? "No dials on this screen" : "No dials yet" }))
       return
     }
     if (lay === "dial") {
