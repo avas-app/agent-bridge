@@ -1,5 +1,11 @@
 # @avasapp/agent-bridge
 
+## 0.8.0-beta.4
+
+### Minor Changes
+
+- 77b8a12: Dials: a `desc` on each dial, and live screens. Pass `useDials({ screen: navScreen(ref) })` (or your own listener) and each dial reports the screens that render it; the panel can group by Screen, Group or File and show only the dials on the current screen.
+
 ## 0.8.0-beta.3
 
 ### Minor Changes
