@@ -8,9 +8,9 @@ import { useColors } from '@/theme'
 export default function ShopScreen() {
   const c = useColors()
   const { data: products } = useProducts()
-  const gap = dial.number('shop.gap', 12, { min: 0, max: 28, label: 'Gap', group: 'Product grid', desc: 'Space between product cards' })
-  const artHeight = dial.number('shop.artHeight', 110, { min: 60, max: 180, label: 'Height', group: 'Product grid / Picture', desc: 'Height of the product picture' })
-  const artRadius = dial.number('shop.artRadius', 14, { min: 0, max: 40, label: 'Radius', group: 'Product grid / Picture', desc: 'Corner rounding of the product picture' })
+  const gap = dial.useNumber('shop.gap', 12, { min: 0, max: 28, label: 'Gap', group: 'Product grid', desc: 'Space between product cards' })
+  const artHeight = dial.useNumber('shop.artHeight', 110, { min: 60, max: 180, label: 'Height', group: 'Product grid / Picture', desc: 'Height of the product picture' })
+  const artRadius = dial.useNumber('shop.artRadius', 14, { min: 0, max: 40, label: 'Radius', group: 'Product grid / Picture', desc: 'Corner rounding of the product picture' })
   return (
     <Screen eyebrow="New this week" title="Shop" subtitle="Picked for your plants">
       <View style={[styles.grid, { gap }]}>

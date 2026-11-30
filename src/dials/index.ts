@@ -81,29 +81,56 @@ function variantHost(id: string, spec: Spec, variants: Record<string, Comp>): Co
   return Host
 }
 
-/** Tunable values the agent puts in app code. Release builds return the default. */
+const color = (id: string, def: string, meta?: DialMeta): string => read(id, { type: 'color', def, meta })
+const number = (id: string, def: number, meta?: NumberMeta): number => read(id, { type: 'number', def, meta })
+const enumDial = <T extends string>(id: string, def: T, options: readonly T[], meta?: DialMeta): T =>
+  read(id, { type: 'enum', def, options: [...options], meta })
+const boolean = (id: string, def: boolean, meta?: DialMeta): boolean => read(id, { type: 'boolean', def, meta })
+const text = (id: string, def: string, meta?: DialMeta): string => read(id, { type: 'text', def, meta })
+const variant = <T>(id: string, variants: Record<string, T>, def: string, meta?: DialMeta): T => {
+  const spec: Spec = { type: 'variant', def, options: Object.keys(variants), meta }
+  const all = Object.values(variants)
+  if (all.length > 0 && all.every(isComponent)) return variantHost(id, spec, variants as Record<string, Comp>) as T
+  const key = read<string>(id, spec)
+  return (variants[key] ?? variants[def]) as T
+}
+const token = <T extends string | number>(id: string, tokenPath: string, fallback: T, meta?: DialMeta): T => {
+  // The dial holds a token path; the user picks another path from the same group.
+  const path = read<string>(id, { type: 'token', def: tokenPath, tokenPath, meta })
+  const leaf = resolveToken(path)
+  return (typeof leaf === 'string' || typeof leaf === 'number' ? leaf : fallback) as T
+}
+
+/**
+ * Tunable values the agent puts in app code. Release builds return the default.
+ * Each one is a hook: use the `dial.use*` names, which the React Compiler and the
+ * hooks lint rules recognise. The short names (`dial.number`) are the same functions
+ * and break in components the React Compiler memoises.
+ */
 export const dial = {
-  color: (id: string, def: string, meta?: DialMeta): string => read(id, { type: 'color', def, meta }),
-  number: (id: string, def: number, meta?: NumberMeta): number => read(id, { type: 'number', def, meta }),
-  enum: <T extends string>(id: string, def: T, options: readonly T[], meta?: DialMeta): T =>
-    read(id, { type: 'enum', def, options: [...options], meta }),
-  boolean: (id: string, def: boolean, meta?: DialMeta): boolean => read(id, { type: 'boolean', def, meta }),
-  text: (id: string, def: string, meta?: DialMeta): string => read(id, { type: 'text', def, meta }),
-  /** Pick one of `variants` by key: `dial.variant('card', { roomy: RoomyCard, tiles: TileCard }, 'roomy')`. */
-  variant: <T>(id: string, variants: Record<string, T>, def: string, meta?: DialMeta): T => {
-    const spec: Spec = { type: 'variant', def, options: Object.keys(variants), meta }
-    const all = Object.values(variants)
-    if (all.length > 0 && all.every(isComponent)) return variantHost(id, spec, variants as Record<string, Comp>) as T
-    const key = read<string>(id, spec)
-    return (variants[key] ?? variants[def]) as T
-  },
+  useColor: color,
+  useNumber: number,
+  useEnum: enumDial,
+  useBoolean: boolean,
+  useText: text,
+  /** Pick one of `variants` by key: `dial.useVariant('card', { roomy: RoomyCard, tiles: TileCard }, 'roomy')`. */
+  useVariant: variant,
   /** The value of the picked theme token (starts at `tokenPath`), or `fallback` when it can't be resolved. */
-  token: <T extends string | number>(id: string, tokenPath: string, fallback: T, meta?: DialMeta): T => {
-    // The dial holds a token path; the user picks another path from the same group.
-    const path = read<string>(id, { type: 'token', def: tokenPath, tokenPath, meta })
-    const leaf = resolveToken(path)
-    return (typeof leaf === 'string' || typeof leaf === 'number' ? leaf : fallback) as T
-  },
+  useToken: token,
+  /** @deprecated Use `dial.useColor`: the React Compiler skips calls not named `use*`. */
+  color,
+  /** @deprecated Use `dial.useNumber`: the React Compiler skips calls not named `use*`. */
+  number,
+  /** @deprecated Use `dial.useEnum`: the React Compiler skips calls not named `use*`. */
+  enum: enumDial,
+  /** @deprecated Use `dial.useBoolean`: the React Compiler skips calls not named `use*`. */
+  boolean,
+  /** @deprecated Use `dial.useText`: the React Compiler skips calls not named `use*`. */
+  text,
+  /** @deprecated Use `dial.useVariant`: the React Compiler skips calls not named `use*`. */
+  variant,
+  /** @deprecated Use `dial.useToken`: the React Compiler skips calls not named `use*`. */
+  token,
 }
 
 const unwrapRun = (run: (...a: never[]) => unknown) => run as never

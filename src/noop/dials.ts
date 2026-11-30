@@ -8,19 +8,29 @@ const isComponent = (v: unknown) => {
   return !!v && typeof v === 'object' && '$$typeof' in (v as object)
 }
 const meta = <T>(_id: string, def: T) => def
+const enumDial = <T extends string>(_id: string, def: T, _options?: readonly T[]) => def
+const variant = <T>(_id: string, variants: Record<string, T>, def: string, _meta?: unknown): T => {
+  const all = Object.values(variants)
+  // Same rule as the dev build: only components get a host, and an unknown default renders nothing.
+  if (!(def in variants) && all.length > 0 && all.every(isComponent)) return NoComponent as T
+  return variants[def] as T
+}
+const token = <T>(_id: string, _path: string, fallback: T) => fallback
 export const dial = {
+  useColor: meta<string>,
+  useNumber: meta<number>,
+  useEnum: enumDial,
+  useBoolean: meta<boolean>,
+  useText: meta<string>,
+  useVariant: variant,
+  useToken: token,
   color: meta<string>,
   number: meta<number>,
-  enum: <T extends string>(_id: string, def: T, _options?: readonly T[]) => def,
+  enum: enumDial,
   boolean: meta<boolean>,
   text: meta<string>,
-  variant: <T>(_id: string, variants: Record<string, T>, def: string, _meta?: unknown): T => {
-    const all = Object.values(variants)
-    // Same rule as the dev build: only components get a host, and an unknown default renders nothing.
-    if (!(def in variants) && all.length > 0 && all.every(isComponent)) return NoComponent as T
-    return variants[def] as T
-  },
-  token: <T>(_id: string, _path: string, fallback: T) => fallback,
+  variant,
+  token,
 }
 export const dialTools = () => ({})
 export const useDials = () => ({})

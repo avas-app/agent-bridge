@@ -43,27 +43,28 @@ import { dial } from '@avasapp/agent-bridge/dials'
 
 function PlantName({ plant }) {
   const g = { group: 'Plant card / Name' }
-  const size = dial.number('name.size', 17, { min: 12, max: 24, label: 'Size', ...g })
-  const color = dial.token('name.color', 'colors.text', c.text, { label: 'Colour', ...g })
+  const size = dial.useNumber('name.size', 17, { min: 12, max: 24, label: 'Size', ...g })
+  const color = dial.useToken('name.color', 'colors.text', c.text, { label: 'Colour', ...g })
   return <Text style={[styles.name, { color, fontSize: size }]}>{plant.name}</Text>
 }
 ```
 
 | Call | Returns |
 | --- | --- |
-| `dial.number(id, default, { min, max, step })` | a number |
-| `dial.color(id, default)` | a colour string |
-| `dial.enum(id, default, options)` | one of the options |
-| `dial.boolean(id, default)` | a boolean |
-| `dial.text(id, default)` | a string |
-| `dial.token(id, tokenPath, fallback)` | the value of the picked theme token |
-| `dial.variant(id, { name: Component }, default)` | the picked component |
+| `dial.useNumber(id, default, { min, max, step })` | a number |
+| `dial.useColor(id, default)` | a colour string |
+| `dial.useEnum(id, default, options)` | one of the options |
+| `dial.useBoolean(id, default)` | a boolean |
+| `dial.useText(id, default)` | a string |
+| `dial.useToken(id, tokenPath, fallback)` | the value of the picked theme token |
+| `dial.useVariant(id, { name: Component }, default)` | the picked component |
 
 - They are hooks: call them at the top of a component, not in loops or conditions.
+- Older code may use the short names (`dial.number`, `dial.enum`, ...). They still work, but the React Compiler doesn't see them as hooks and the component crashes with "Rendered fewer hooks than expected". Use the `dial.use*` names.
 - Put a dial in the component that renders the element. That component is what the panel outlines.
 - `group` names the part, `'Plant card / Name'`. The screen is found on its own, so leave it out of the group.
 - `desc: 'Space between cards in the plant list'` is one line shown under the dial's title in the panel, and the filter box matches it. Add it when the label alone doesn't say what the dial changes.
-- Put the alternatives for `dial.variant` in a separate file, so the others can be deleted on commit.
+- Put the alternatives for `dial.useVariant` in a separate file, so the others can be deleted on commit.
 
 ## The panel
 
@@ -111,7 +112,7 @@ Kept dials leave the main list for a collapsed **Kept as is (n)** section below 
 
 The brackets are `#3D7BFF` by default. The first one that is set wins:
 
-1. The dial: `dial.number('card.radius', 16, { outline: { color: '#FF3EA5' } })` (any dial type).
+1. The dial: `dial.useNumber('card.radius', 16, { outline: { color: '#FF3EA5' } })` (any dial type).
 2. The panel session: `agent-bridge dials serve --outline '#FF3EA5'`.
 3. The app: `useDials({ theme, outline: { color: '#FF3EA5' } })`.
 4. The default.
