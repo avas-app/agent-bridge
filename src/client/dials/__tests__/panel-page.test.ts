@@ -241,5 +241,7 @@ describe('kept dials', () => {
     expect(panelScript).toContain('text: "Tune again"')
     expect(panelScript).toContain('text: "Keep"')
     expect(panelScript).toContain('"/api/keep"')
+    // The server can't know a Keep still on its way, so Commit names the ids shown as kept.
+    expect(panelScript).toMatch(/api\("POST", "\/api\/commit", \{ ids: ids, kept: kept,/)
   })
 })

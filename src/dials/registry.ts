@@ -140,6 +140,7 @@ function refresh(e: Entry, spec: Spec) {
 
 /** First registration fixes type, original and constraints; later ones return the same entry. */
 export function register(id: string, spec: Spec): Entry {
+  if (id === '~seen') throw new Error('dial id "~seen" is reserved by agent-bridge; pick another id')
   const existing = entries.get(id)
   const m = spec.meta ?? {}
   if (existing) {

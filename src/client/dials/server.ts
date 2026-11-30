@@ -18,6 +18,7 @@ import {
   cancelCommit,
   inFlight,
   keptReason,
+  markTouched,
   readCommit,
   readDials,
   recordSeen,
@@ -157,7 +158,7 @@ export function createDialsServer(options: DialsServerOptions = {}) {
   const highlightArgs = (id: string | null) => (id !== null && outline ? [id, { color: outline }] : [id])
 
   let scanned: { at: number; calls: ReturnType<typeof scanDialCalls> } | undefined
-  const sourceOf = (id: string): DialSource | undefined => {
+  const sourceCalls = () => {
     if (!scanned || Date.now() - scanned.at > 5000) {
       try {
         scanned = { at: Date.now(), calls: scanDialCalls(project) }
@@ -165,7 +166,10 @@ export function createDialsServer(options: DialsServerOptions = {}) {
         scanned = { at: Date.now(), calls: [] }
       }
     }
-    const call = scanned.calls.find((c) => c.id === id)
+    return scanned.calls
+  }
+  const sourceOf = (id: string): DialSource | undefined => {
+    const call = sourceCalls().find((c) => c.id === id)
     return call && { file: call.file, line: call.line }
   }
 
@@ -207,7 +211,7 @@ export function createDialsServer(options: DialsServerOptions = {}) {
     }
     const saved = readDials(project)
     const at = now()
-    const seen = byId.size ? recordSeen(project, [...byId.values()], at) : null
+    const seen = byId.size ? recordSeen(project, sourceCalls(), [...byId.values()], at) : null
     const dials = [...byId.values()].map((dial) => {
       const kept = seen && keptReason(seen, dial, at)
       return {
@@ -374,9 +378,11 @@ export function createDialsServer(options: DialsServerOptions = {}) {
     })
   }
 
-  async function requestCommit(body: { ids?: unknown; note?: unknown; revertOthers?: unknown }) {
+  async function requestCommit(body: { ids?: unknown; note?: unknown; revertOthers?: unknown; kept?: unknown }) {
     if (!Array.isArray(body.ids) || !body.ids.length) throw new Error('ids must be a non-empty list')
     const ids = body.ids.map(String)
+    // What the panel showed as kept: a Keep still on its way to /api/keep counts too.
+    const shownKept = new Set(Array.isArray(body.kept) ? body.kept.map(String) : [])
     const { dials } = await snapshot()
     const unknown = ids.filter((id) => !dials.some((d) => d.id === id))
     if (unknown.length) throw new Error(`Unknown dials: ${unknown.join(', ')}`)
@@ -389,7 +395,7 @@ export function createDialsServer(options: DialsServerOptions = {}) {
         dials
           .filter((d) => ids.includes(d.id))
           .map((d) =>
-            d.kept
+            d.kept || (shownKept.has(d.id) && JSON.stringify(d.value) === JSON.stringify(d.original))
               ? [d.id, { value: d.original, original: d.original, type: d.type, source: d.source, kept: true as const }]
               : [d.id, { value: d.value, original: d.original, type: d.type, source: d.source }],
           ),
@@ -471,6 +477,10 @@ export function createDialsServer(options: DialsServerOptions = {}) {
         if (typeof body.id !== 'string') return json(res, 400, { error: 'id must be a string' })
         const only = Array.isArray(body.devices) ? body.devices.map(String) : undefined
         const results = await setDial(body.id, body.value, only, body.save === false ? false : undefined)
+        if (body.save !== false && results.some((r) => r.ok)) {
+          const id = body.id
+          updateSeen(project, (seen) => markTouched(seen, [id], now()))
+        }
         void poll()
         return json(res, 200, { results })
       }

@@ -126,7 +126,7 @@ export async function dialsCommand(
       }
       const saved = readDials(project)
       const now = Date.now()
-      const seen = app.length ? recordSeen(project, app, now) : null
+      const seen = app.length ? recordSeen(project, scanDialCalls(project), app, now) : null
       const rows = [
         ...app.map((d) => {
           const why = seen && keptReason(seen, d, now)

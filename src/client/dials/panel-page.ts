@@ -1277,7 +1277,8 @@ aside.crops{border-left:1px solid var(--line);background:var(--surface);padding:
     var ids = commitIds(dials(), S.sel)
     if (!ids.length) return
     S.posting = true; renderCommit()
-    api("POST", "/api/commit", { ids: ids, note: S.note || undefined, revertOthers: S.revert }).then(function (res) {
+    var kept = ids.filter(function (id) { var d = find(id); return d && d.kept })
+    api("POST", "/api/commit", { ids: ids, kept: kept, note: S.note || undefined, revertOthers: S.revert }).then(function (res) {
       clearError()
       if (res && res.commit) { S.data.commit = res.commit }
     }).catch(function (e) { showError(e.message) }).then(function () { S.posting = false; renderHeader(); renderCommit() })

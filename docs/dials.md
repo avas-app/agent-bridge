@@ -103,7 +103,7 @@ A commit reaches the agent one of two ways. Without either, the panel marks it a
 
 ## Kept as is
 
-A dial you leave alone means its default is fine. A dial is **kept** when it is still on its default, was never changed (from the panel, `dial.set` or the CLI), and either two newer rounds of dials have arrived since or it was first seen two hours ago. A round is the new dials first seen within the same two minutes. Press **Keep** on a dial to keep it by hand, and **Tune again** to bring it back.
+A dial you leave alone means its default is fine. A dial is **kept** when its `dial.<type>("id", …)` call is in the project's source, it is still on its default, was never changed (from the panel, `dial.set` or the CLI, and it has no saved pick), and either two newer rounds of dials have arrived since or its call first appeared two hours ago. A round is the dial calls that first appear in source within the same two minutes; opening a screen or another device doesn't start one. A dial whose call isn't found in source is kept only by Keep. The id `~seen` is reserved. Press **Keep** on a dial to keep it by hand, and **Tune again** to bring it back.
 
 Kept dials leave the main list for a collapsed **Kept as is (n)** section below it. Commit includes them: the agent writes the default back as a literal and removes the dial call, the same as for a changed dial. When and where each dial was first seen is saved in `.agent-bridge/dials.json`.
 
