@@ -27,6 +27,12 @@ export const overlay = DialsOverlay()
 export const Card: () => string = dial.variant('card', { a: () => 'a', b: () => 'b' }, 'a')
 export const accent: string = dial.token('accent', 'color.accent', '#fff')
 export const size: number = dial.number('size', 4, { min: 0 })
+export const Card2: () => string = dial.useVariant('card2', { a: () => 'a', b: () => 'b' }, 'a')
+export const accent2: string = dial.useToken('accent2', 'color.accent', '#fff')
+export const size2: number = dial.useNumber('size2', 4, { min: 0 })
+export const mode: 'a' | 'b' = dial.useEnum('mode', 'a', ['a', 'b'])
+export const on: boolean = dial.useBoolean('on', true)
+export const label: string = dial.useText('label', 'x') + dial.useColor('tint', '#000')
 
 // @ts-expect-error not a QueryClient
 queryTools({})
