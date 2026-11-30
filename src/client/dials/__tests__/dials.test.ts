@@ -203,6 +203,13 @@ describe('dials check', () => {
     expect(scanDialCalls(dir).map((c) => `${c.file}:${c.line}:${c.id}`)).toContain('src/Wrap.tsx:2:wrap.id')
   })
 
+  test('finds the dial.use* form with its plain type', () => {
+    mkdirSync(join(dir, 'src'), { recursive: true })
+    writeFileSync(join(dir, 'src', 'Hook.tsx'), "const m = dial.useEnum('hook.mode', 'a', ['a'])\nconst C = dial.useVariant(\n  'hook.card',\n  v,\n  'a',\n)\n")
+    const calls = scanDialCalls(dir).filter((c) => c.file === 'src/Hook.tsx')
+    expect(calls.map((c) => `${c.line}:${c.type}:${c.id}`)).toEqual(['1:enum:hook.mode', '2:variant:hook.card'])
+  })
+
   test('exits 1 while calls remain and 0 once they are gone', async () => {
     write()
     const found = await run()

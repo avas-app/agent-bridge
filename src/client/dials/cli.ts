@@ -50,11 +50,12 @@ type WithBridge = (fn: (bridge: AgentBridge) => Promise<void>) => Promise<void>
 
 const SKIP = new Set(['node_modules', 'dist', 'build', '.agent-bridge', '.git'])
 const SOURCE = /\.(?:[cm]?[jt]sx?)$/
-const CALL = /\bdial\.(color|number|enum|boolean|text|token|variant)\(\s*(['"`])((?:(?!\2)[^\n])*)\2/g
+const CALL =
+  /\bdial\.(color|number|enum|boolean|text|token|variant|use(?:Color|Number|Enum|Boolean|Text|Token|Variant))\(\s*(['"`])((?:(?!\2)[^\n])*)\2/g
 
 export type DialCall = { file: string; line: number; type: string; id: string }
 
-/** Every `dial.<type>("id", ...)` call under `root`. */
+/** Every `dial.use<Type>("id", ...)` (or older `dial.<type>(...)`) call under `root`. */
 export function scanDialCalls(root: string): DialCall[] {
   const found: DialCall[] = []
   const walk = (dir: string) => {
@@ -72,7 +73,7 @@ export function scanDialCalls(root: string): DialCall[] {
         const text = readFileSync(path, 'utf8')
         for (const m of text.matchAll(CALL)) {
           const line = text.slice(0, m.index).split('\n').length
-          found.push({ file: relative(root, path), line, type: m[1] as string, id: m[3] as string })
+          found.push({ file: relative(root, path), line, type: (m[1] as string).replace(/^use/, '').toLowerCase(), id: m[3] as string })
         }
       }
     }
