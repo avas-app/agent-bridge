@@ -41,6 +41,8 @@ Run both in the background; `serve` starts a session if none is running. Without
 
 Do not edit the files being tuned, unless they ask. Adding or removing a dial or a blocking bug is also fine.
 
+Keep about 8 live dials at most. A dial the user left on its default for two newer rounds (or two hours), or pressed Keep on, is **kept**: `dials list` marks it (`kept: true`, `keptBy: rounds | age | manual` in `--json`). Never remove kept dials yourself; they leave through Commit. Before adding a new batch, if any dials are kept, tell the user they can commit them.
+
 Outline colour (default `#3D7BFF`): per dial `{ outline: { color } }` in the meta, then `dials serve --outline <color>`, then `useDials({ outline: { color } })`, then the default; the first one set wins.
 
 ## 5. Commit
@@ -56,6 +58,7 @@ agent-bridge dials commit-status done <id> --message '<what changed>'   # or: fa
 ```
 
 - Removing dial calls changes the hook count ("Rendered fewer hooks"); the app reloads itself. `done --reload` also reloads through Metro (a second reload can crash Expo Go); pass `--metro <host:port>` if no session is running.
+- A value with `kept: true` stays as is: write `original` back as the literal and remove the dial call.
 - Read `note` in the request. If `revertOthers` is true, put the unticked dials back to their original value in source.
 - Token dials: write the token reference (`colors.accentSoft`), not the hex.
 - Variant dial: keep the chosen component, delete the others and the variants file.

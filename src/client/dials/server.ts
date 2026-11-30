@@ -13,8 +13,20 @@ import {
 import type { AddressInfo } from 'node:net'
 
 import { sessionRequest } from '../session/client'
-import { agentWaiting, cancelCommit, inFlight, readCommit, readDials, takeCommit, updateCommit } from '../session/dials-store'
-import type { CommitRequest, DialInfo } from '../session/dials-store'
+import {
+  agentWaiting,
+  cancelCommit,
+  inFlight,
+  keptReason,
+  readCommit,
+  readDials,
+  recordSeen,
+  setKept,
+  takeCommit,
+  updateCommit,
+  updateSeen,
+} from '../session/dials-store'
+import type { CommitRequest, DialInfo, KeptReason } from '../session/dials-store'
 import {
   type SessionState,
   inProject,
@@ -26,7 +38,8 @@ import { PANEL_HTML } from './panel-page'
 
 export type PanelDevice = { name: string; platform: string; session: string }
 export type DialSource = { file: string; line: number }
-export type PanelDial = DialInfo & { saved: boolean; source?: DialSource }
+/** `kept`: on its default and settled (see keptReason); it leaves through Commit. */
+export type PanelDial = DialInfo & { saved: boolean; source?: DialSource; kept?: KeptReason }
 export type PanelSnapshot = {
   /** Live bridge sessions in the project; 0 means the panel can't reach any app. */
   sessions: number
@@ -70,6 +83,8 @@ export type DialsServerOptions = {
   outline?: string
   /** Pause after setting a variant, before its screenshot. Default 100 ms. */
   renderWaitMs?: number
+  /** Clock for the kept rule; tests pass their own. */
+  now?: () => number
 }
 
 type ToolResult = { ok: true; value: unknown } | { ok: false; error: string }
@@ -125,7 +140,7 @@ function runScreenshotCmd(cmd: string): Promise<string> {
 const isTokens = (v: unknown): v is { tokens: unknown; labels?: Record<string, string> } =>
   !!v && typeof v === 'object' && 'tokens' in v
 
-const ROUTES = new Set(['/api/highlight', '/api/capture', '/api/capture-variants', '/api/commit', '/api/commit-cancel'])
+const ROUTES = new Set(['/api/keep', '/api/highlight', '/api/capture', '/api/capture-variants', '/api/commit', '/api/commit-cancel'])
 
 export function createDialsServer(options: DialsServerOptions = {}) {
   const project = options.project ?? projectRoot()
@@ -137,6 +152,7 @@ export function createDialsServer(options: DialsServerOptions = {}) {
 
   const screenshotCmd = options.screenshotCmd ?? process.env.AGENT_BRIDGE_DIALS_SCREENSHOT
   const renderWaitMs = options.renderWaitMs ?? 100
+  const now = options.now ?? Date.now
   const outline = options.outline
   const highlightArgs = (id: string | null) => (id !== null && outline ? [id, { color: outline }] : [id])
 
@@ -190,11 +206,17 @@ export function createDialsServer(options: DialsServerOptions = {}) {
       }
     }
     const saved = readDials(project)
-    const dials = [...byId.values()].map((dial) => ({
-      ...dial,
-      saved: JSON.stringify(saved[dial.id]?.value) === JSON.stringify(dial.value),
-      source: sourceOf(dial.id),
-    }))
+    const at = now()
+    const seen = byId.size ? recordSeen(project, [...byId.values()], at) : null
+    const dials = [...byId.values()].map((dial) => {
+      const kept = seen && keptReason(seen, dial, at)
+      return {
+        ...dial,
+        saved: JSON.stringify(saved[dial.id]?.value) === JSON.stringify(dial.value),
+        source: sourceOf(dial.id),
+        ...(kept && { kept }),
+      }
+    })
     return {
       sessions: live.length,
       devices,
@@ -366,7 +388,11 @@ export function createDialsServer(options: DialsServerOptions = {}) {
       values: Object.fromEntries(
         dials
           .filter((d) => ids.includes(d.id))
-          .map((d) => [d.id, { value: d.value, original: d.original, type: d.type, source: d.source }]),
+          .map((d) =>
+            d.kept
+              ? [d.id, { value: d.original, original: d.original, type: d.type, source: d.source, kept: true as const }]
+              : [d.id, { value: d.value, original: d.original, type: d.type, source: d.source }],
+          ),
       ),
       status: 'requested',
       at: Date.now(),
@@ -459,6 +485,13 @@ export function createDialsServer(options: DialsServerOptions = {}) {
         const id = typeof body.id === 'string' ? body.id : null
         try {
           switch (url.pathname) {
+            case '/api/keep': {
+              if (!id || typeof body.keep !== 'boolean') return json(res, 400, { error: 'Body must be {id, keep: boolean}' })
+              const keep = body.keep
+              updateSeen(project, (seen) => setKept(seen, id, keep, now()))
+              void poll()
+              return json(res, 200, { ok: true })
+            }
             case '/api/highlight':
               if (body.id !== null && id === null) return json(res, 400, { error: 'id must be a string or null' })
               return json(res, 200, { results: await highlight(id, only) })

@@ -101,6 +101,12 @@ A commit reaches the agent one of two ways. Without either, the panel marks it a
 - Variant dials show one thumbnail per option (Capture variants).
 - Reset all, Copy values (to paste into a chat), and Commit.
 
+## Kept as is
+
+A dial you leave alone means its default is fine. A dial is **kept** when it is still on its default, was never changed (from the panel, `dial.set` or the CLI), and either two newer rounds of dials have arrived since or it was first seen two hours ago. A round is the new dials first seen within the same two minutes. Press **Keep** on a dial to keep it by hand, and **Tune again** to bring it back.
+
+Kept dials leave the main list for a collapsed **Kept as is (n)** section below it. Commit includes them: the agent writes the default back as a literal and removes the dial call, the same as for a changed dial. When and where each dial was first seen is saved in `.agent-bridge/dials.json`.
+
 ## Outline colour
 
 The brackets are `#3D7BFF` by default. The first one that is set wins:
@@ -112,14 +118,14 @@ The brackets are `#3D7BFF` by default. The first one that is set wins:
 
 ## Commit
 
-Commit opens a list of the changed dials with the old and new value and the file and line. Tick the ones to keep, add a note, and send. The agent waiting on `dials wait` gets the request and the panel shows each step: sent, taken, writing, done or failed.
+Commit opens a list of the changed and kept dials with the old and new value and the file and line. Tick the ones to keep, add a note, and send. The agent waiting on `dials wait` gets the request and the panel shows each step: sent, taken, writing, done or failed.
 
 The agent writes the ticked values into source (a token dial becomes the token reference, not the hex; a variant dial keeps the chosen component and deletes the others), removes the dial calls, then runs `agent-bridge dials clear <ids>` and `agent-bridge dials check`. `check` lists any `dial.*` call still in source.
 
 ## Commands
 
 ```sh
-agent-bridge dials list [--json]     # dials in the app and saved picks
+agent-bridge dials list [--json]     # dials in the app and saved picks; kept ones say why (rounds, age, manual)
 agent-bridge dials resume            # put saved picks back after a reload
 agent-bridge dials wait [--timeout <s>] [--json]   # block until Commit; exit 2 on timeout
 agent-bridge dials commit-status <writing|done|failed|cancelled> [<commit id>] [--message <text>] [--reload]   # --reload also reloads the app through Metro
