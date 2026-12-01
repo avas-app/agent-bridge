@@ -64,6 +64,8 @@ export type CommitRequest = {
       original: DialValue
       type: string
       source?: { file: string; line: number }
+      /** Left on its default: write `original` back as the literal and remove the dial call. */
+      kept?: true
     }
   >
   status: CommitStatus
@@ -73,6 +75,34 @@ export type CommitRequest = {
 
 /** The commit request lives in dials.json beside the dial entries, under this key. */
 export const COMMIT_KEY = 'commit'
+
+/** When each dial was first seen and whether it was touched, under this key in dials.json. */
+export const SEEN_KEY = '~seen'
+
+export type SeenDial = {
+  firstSeen: number
+  round: number
+  /** Its call was found in the project's source; only these are kept without Keep. */
+  src?: true
+  touched?: true
+  /** `manual`: the user pressed Keep. `tune`: Tune again; the dial waits for new rounds from now. */
+  keep?: 'manual'
+}
+
+export type SeenFile = {
+  /** The newest round: its number and when its first dial was seen. */
+  round: { n: number; at: number }
+  dials: Record<string, SeenDial>
+}
+
+/** New dials first seen within this long of a round's start join that round. */
+export const ROUND_WINDOW_MS = 2 * 60_000
+/** An untouched dial on its default is kept once this many newer rounds arrived... */
+export const KEEP_AFTER_ROUNDS = 2
+/** ...or once it was first seen this long ago. */
+export const KEEP_AFTER_MS = 2 * 60 * 60_000
+
+export type KeptReason = 'rounds' | 'age' | 'manual'
 
 export const HISTORY_CAP = 20
 
@@ -138,8 +168,15 @@ function readRaw(project: string): Record<string, unknown> {
 }
 
 export function readDials(project: string): DialsFile {
-  const { [COMMIT_KEY]: _commit, ...dials } = readRaw(project)
+  const { [COMMIT_KEY]: _commit, [SEEN_KEY]: _seen, ...dials } = readRaw(project)
   return dials as DialsFile
+}
+
+const emptySeen = (): SeenFile => ({ round: { n: 0, at: 0 }, dials: {} })
+
+export function readSeen(project: string): SeenFile {
+  const seen = readRaw(project)[SEEN_KEY] as SeenFile | undefined
+  return seen && typeof seen === 'object' && seen.round && seen.dials ? seen : emptySeen()
 }
 
 export function readCommit(project: string): CommitRequest | null {
@@ -189,13 +226,38 @@ export function withDialsLock<T>(project: string, fn: () => T): T {
   }
 }
 
-/** Re-reads the dial entries inside the lock, lets `fn` change them, and writes them with the commit request kept. */
+type Parts = { dials: DialsFile; commit: CommitRequest | null; seen: SeenFile }
+
+/** Writes the three parts of dials.json, or removes the file when all are empty. Call inside the lock. */
+function writeParts(project: string, { dials, commit, seen }: Parts) {
+  const hasSeen = Object.keys(seen.dials).length > 0
+  if (!commit && !hasSeen && !Object.keys(dials).length) return void rmSync(dialsPath(project), { force: true })
+  writeRaw(project, { ...dials, ...(commit && { [COMMIT_KEY]: commit }), ...(hasSeen && { [SEEN_KEY]: seen }) })
+}
+
+const readParts = (project: string): Parts => ({
+  dials: readDials(project),
+  commit: readCommit(project),
+  seen: readSeen(project),
+})
+
+/** Re-reads the dial entries inside the lock, lets `fn` change them, and writes them with the rest of the file kept. */
 export function updateDials(project: string, fn: (saved: DialsFile) => DialsFile): DialsFile {
   return withDialsLock(project, () => {
-    const next = fn(readDials(project))
-    const commit = readCommit(project)
-    if (commit || Object.keys(next).length) writeRaw(project, commit ? { ...next, [COMMIT_KEY]: commit } : next)
-    else rmSync(dialsPath(project), { force: true })
+    const parts = readParts(project)
+    const next = fn(parts.dials)
+    writeParts(project, { ...parts, dials: next })
+    return next
+  })
+}
+
+/** Like updateDials for the seen record; `fn` returning undefined leaves the file alone. */
+export function updateSeen(project: string, fn: (seen: SeenFile) => SeenFile | undefined): SeenFile {
+  return withDialsLock(project, () => {
+    const parts = readParts(project)
+    const next = fn(parts.seen)
+    if (!next) return parts.seen
+    writeParts(project, { ...parts, seen: next })
     return next
   })
 }
@@ -214,12 +276,10 @@ export function updateCommit(
   fn: (commit: CommitRequest | null) => CommitRequest | null | undefined,
 ): CommitRequest | null | undefined {
   return withDialsLock(project, () => {
-    const next = fn(readCommit(project))
+    const parts = readParts(project)
+    const next = fn(parts.commit)
     if (next === undefined) return undefined
-    const dials = readDials(project)
-    if (next) writeRaw(project, { ...dials, [COMMIT_KEY]: next })
-    else if (Object.keys(dials).length) writeRaw(project, dials)
-    else rmSync(dialsPath(project), { force: true })
+    writeParts(project, { ...parts, commit: next })
     return next
   })
 }
@@ -279,6 +339,14 @@ export function clearDials(project: string, ids: string[] = []): string[] {
     for (const id of gone) delete next[id]
     return next
   })
+  // A committed dial is gone from source; forget when it was seen too.
+  if (ids.length)
+    updateSeen(project, (seen) => {
+      if (!ids.some((id) => id in seen.dials)) return undefined
+      const dials = { ...seen.dials }
+      for (const id of ids) delete dials[id]
+      return { ...seen, dials }
+    })
   return gone
 }
 
@@ -304,8 +372,15 @@ export function createDialsStore(project: string, throttleMs = 250) {
     const batch = pending.splice(0)
     lastWrite = Date.now()
     try {
-      // One merge per recorded value, so a throttled burst still lands in the history.
-      updateDials(project, (saved) => batch.reduce((acc, dial) => mergeDials(acc, [dial]).next, saved))
+      // Picks and the touched mark go in one write, so a failed write can't leave a pick untouched.
+      withDialsLock(project, () => {
+        const parts = readParts(project)
+        // One merge per recorded value, so a throttled burst still lands in the history.
+        const dials = batch.reduce((acc, dial) => mergeDials(acc, [dial]).next, parts.dials)
+        const touched = Object.keys(dials).filter((id) => dials[id] !== parts.dials[id])
+        const seen = touched.length ? (markTouched(parts.seen, touched) ?? parts.seen) : parts.seen
+        writeParts(project, { ...parts, dials, seen })
+      })
     } catch {
       pending.unshift(...batch)
     }
@@ -321,4 +396,98 @@ export function createDialsStore(project: string, throttleMs = 250) {
     },
     flush: write,
   }
+}
+
+/** Adds an entry for ids with none, in the newest round, without starting a round. */
+function addEntries(seen: SeenFile, ids: string[], now: number): SeenFile {
+  const fresh = ids.filter((id) => !(id in seen.dials))
+  if (!fresh.length) return seen
+  const dials = { ...seen.dials }
+  for (const id of fresh) dials[id] = { firstSeen: now, round: seen.round.n }
+  return { ...seen, dials }
+}
+
+/**
+ * Notes dial calls found in source. Ids new to source join the newest round when it began less
+ * than ROUND_WINDOW_MS ago, otherwise they start a new one. Undefined when nothing is new.
+ */
+export function noteSeen(seen: SeenFile, ids: string[], now = Date.now()): SeenFile | undefined {
+  const fresh = [...new Set(ids)].filter((id) => !seen.dials[id]?.src)
+  if (!fresh.length) return undefined
+  const round =
+    seen.round.n > 0 && now - seen.round.at < ROUND_WINDOW_MS ? seen.round : { n: seen.round.n + 1, at: now }
+  const dials = { ...seen.dials }
+  for (const id of fresh) {
+    const { keep, touched } = dials[id] ?? {}
+    dials[id] = { firstSeen: now, round: round.n, src: true, ...(touched && { touched }), ...(keep && { keep }) }
+  }
+  return { round, dials }
+}
+
+/** Marks dials as changed by the user at least once, so they are never kept on their own. */
+export function markTouched(seen: SeenFile, ids: string[], now = Date.now()): SeenFile | undefined {
+  const todo = [...new Set(ids)].filter((id) => !seen.dials[id]?.touched)
+  if (!todo.length) return undefined
+  const base = addEntries(seen, todo, now)
+  const dials = { ...base.dials }
+  for (const id of todo) dials[id] = { ...(dials[id] as SeenDial), touched: true }
+  return { ...base, dials }
+}
+
+/**
+ * Keep (true) or Tune again (false). Tune again puts the dial in the newest round with the clock
+ * restarted, so it is kept again only after two more rounds or two more hours untouched.
+ */
+export function setKept(seen: SeenFile, id: string, keep: boolean, now = Date.now()): SeenFile {
+  const base = addEntries(seen, [id], now)
+  const { keep: _old, ...entry } = base.dials[id] as SeenDial
+  const next: SeenDial = keep ? { ...entry, keep: 'manual' } : { ...entry, firstSeen: now, round: base.round.n }
+  return { ...base, dials: { ...base.dials, [id]: next } }
+}
+
+/** Why a dial counts as kept, or null. A dial off its default is never kept. */
+export function keptReason(
+  seen: SeenFile,
+  dial: Pick<DialInfo, 'id' | 'value' | 'original'>,
+  now = Date.now(),
+): KeptReason | null {
+  const entry = seen.dials[dial.id]
+  if (!entry || !same(dial.value, dial.original)) return null
+  if (entry.keep === 'manual') return 'manual'
+  // A dial not found in source may sit on a screen or device opened late; only Keep settles it.
+  if (entry.touched || !entry.src) return null
+  if (seen.round.n - entry.round >= KEEP_AFTER_ROUNDS) return 'rounds'
+  if (now - entry.firstSeen >= KEEP_AFTER_MS) return 'age'
+  return null
+}
+
+/**
+ * Notes the dial calls in source (`calls`, from scanDialCalls) and marks touched the dials the
+ * user has picks for or that sit off their default. Returns the seen record to judge dials by.
+ */
+export function recordSeen(
+  project: string,
+  calls: Pick<DialInfo, 'id'>[],
+  app: Pick<DialInfo, 'id' | 'value' | 'original'>[] = [],
+  now = Date.now(),
+): SeenFile {
+  const sourceIds = calls.map((c) => c.id)
+  const changed = (saved: DialsFile) => [
+    ...Object.keys(saved),
+    ...app.filter((d) => !same(d.value, d.original)).map((d) => d.id),
+  ]
+  const apply = (seen: SeenFile, saved: DialsFile) => {
+    const noted = noteSeen(seen, sourceIds, now)
+    return markTouched(noted ?? seen, changed(saved), now) ?? noted
+  }
+  // Most polls bring nothing new; skip the lock then.
+  const current = readParts(project)
+  if (!apply(current.seen, current.dials)) return current.seen
+  return withDialsLock(project, () => {
+    const parts = readParts(project)
+    const next = apply(parts.seen, parts.dials)
+    if (!next) return parts.seen
+    writeParts(project, { ...parts, seen: next })
+    return next
+  })
 }

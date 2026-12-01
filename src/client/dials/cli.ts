@@ -17,7 +17,9 @@ import {
   agentWaiting,
   readCommit,
   cancelCommit,
+  keptReason,
   markWaiter,
+  recordSeen,
   readDials,
   savedValues,
   takeCommit,
@@ -92,7 +94,7 @@ function describeCommit(commit: CommitRequest): string {
   if (commit.note) lines.push(`Note: ${commit.note}`)
   for (const [id, v] of Object.entries(commit.values))
     lines.push(
-      `  ${id}: ${JSON.stringify(v.original)} -> ${JSON.stringify(v.value)}${v.source ? `  (${v.source.file}:${v.source.line})` : ''}`,
+      `  ${id}: ${v.kept ? `${JSON.stringify(v.original)} kept as is` : `${JSON.stringify(v.original)} -> ${JSON.stringify(v.value)}`}${v.source ? `  (${v.source.file}:${v.source.line})` : ''}`,
     )
   if (commit.revertOthers) lines.push('Revert every other dial to its original.')
   lines.push('When you start editing run `agent-bridge dials commit-status writing`, then `done` or `failed --message <why>`.')
@@ -124,18 +126,26 @@ export async function dialsCommand(
         console.error(`No app connected (${error instanceof Error ? error.message : String(error)}); showing saved dials only.`)
       }
       const saved = readDials(project)
+      const now = Date.now()
+      const seen = app.length ? recordSeen(project, scanDialCalls(project), app, now) : null
       const rows = [
-        ...app.map((d) => ({ ...d, saved: d.id in saved })),
+        ...app.map((d) => {
+          const why = seen && keptReason(seen, d, now)
+          return { ...d, saved: d.id in saved, kept: !!why, ...(why && { keptBy: why }) }
+        }),
         ...Object.entries(saved)
           .filter(([id]) => !app.some((d) => d.id === id))
-          .map(([id, s]) => ({ id, type: s.type, value: s.value, original: s.original, saved: true })),
-      ]
+          .map(([id, s]) => ({ id, type: s.type, value: s.value, original: s.original, saved: true, kept: false })),
+      ] as Array<{ id: string; type: string; value: unknown; original: unknown; saved: boolean; kept: boolean; keptBy?: string }>
       if (flags.json) return void console.log(JSON.stringify(rows, null, 2))
       if (!rows.length) return void console.log('No dials.')
       for (const r of rows)
         console.log(
-          `${r.id.padEnd(28)} ${r.type.padEnd(8)} ${JSON.stringify(r.value)}  (was ${JSON.stringify(r.original)})${r.saved ? '  saved' : ''}${app.some((d) => d.id === r.id) ? '' : '  not in app'}`,
+          `${r.id.padEnd(28)} ${r.type.padEnd(8)} ${JSON.stringify(r.value)}  (was ${JSON.stringify(r.original)})${r.saved ? '  saved' : ''}${r.kept ? `  kept (${r.keptBy})` : ''}${app.some((d) => d.id === r.id) ? '' : '  not in app'}`,
         )
+      const kept = rows.filter((r) => r.kept).length
+      if (kept)
+        console.log(`\n${kept} dial${kept === 1 ? ' is' : 's are'} kept as is; the user can send ${kept === 1 ? 'it' : 'them'} with Commit in the panel.`)
       const queued = readCommit(project)
       if (queued?.status === 'requested')
         console.log(

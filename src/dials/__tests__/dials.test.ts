@@ -226,6 +226,10 @@ describe('variant', () => {
 })
 
 describe('review fixes', () => {
+  test('the reserved id ~seen is rejected', () => {
+    expect(() => dial.number('~seen', 1)).toThrow('reserved')
+  })
+
   test('a held value is dropped once its dial takes it', async () => {
     await call('dial.apply', { later: 5 })
     const restore = def('dial.restore')

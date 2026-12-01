@@ -47,7 +47,7 @@ h1,h2,h3{margin:0}
 
 .shell{flex:1;min-height:0;display:grid}
 .shell.el{grid-template-columns:240px minmax(0,1fr) 380px}
-.shell.one{grid-template-columns:minmax(0,1fr);grid-template-rows:auto minmax(0,1fr)}
+.shell.one{grid-template-columns:minmax(0,1fr);grid-template-rows:auto minmax(0,1fr) auto}
 nav{border-right:1px solid var(--line);background:var(--surface);padding:14px 0;display:flex;flex-direction:column;gap:2px;overflow:auto}
 .filter{padding:0 14px 10px}
 .frow .btn[aria-pressed=true]{border-color:var(--live);color:var(--text);background:var(--raised)}
@@ -64,6 +64,13 @@ nav{border-right:1px solid var(--line);background:var(--surface);padding:14px 0;
 .navi[aria-current=true]{background:var(--live);color:var(--ground);font-weight:600}
 .navi[aria-current=true] .n{color:var(--ground)}
 .empty{padding:28px 20px;color:var(--muted);font-size:13px}
+#kept{margin-top:auto;border-top:1px solid var(--line);padding:6px 0 0}
+#kept summary{padding:10px 14px;font:11px var(--mono);color:var(--muted);letter-spacing:.08em;text-transform:uppercase;cursor:pointer}
+.kr{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:2px 8px;padding:6px 14px;font-size:12px;align-items:center}
+.kr .kn{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.kr .kf{grid-column:1;font:11px var(--mono);color:var(--muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.kr .btn{grid-row:1 / span 2;grid-column:2}
+.shell.one #kept{grid-column:1;margin:0;padding:6px 26px 16px}
 
 main{padding:28px 36px;display:flex;flex-direction:column;gap:32px;overflow:auto;min-width:0}
 .mh{display:flex;align-items:baseline;justify-content:space-between;gap:12px;flex-wrap:wrap}
@@ -212,6 +219,8 @@ aside.crops{border-left:1px solid var(--line);background:var(--surface);padding:
   body{height:auto;min-height:100vh;overflow:auto}
   .top{padding:10px 16px;gap:10px;position:sticky;top:0;z-index:3}
   .seg,.app,.count,#resetAll,#copy{display:none}
+  nav{flex-wrap:wrap}
+  #kept{flex-basis:100%}
   #commitBtn{margin-left:auto}
   #status{padding:8px 16px}
   .shell.el,.shell.one{display:flex;flex-direction:column}
@@ -292,7 +301,7 @@ aside.crops{border-left:1px solid var(--line);background:var(--surface);padding:
     filter: "", off: {}, by: null, here: false,
     local: {}, touched: {}, pend: {},
     caps: {}, thumbs: {}, full: {}, busyVar: {},
-    commitOpen: false, sel: {}, note: "", revert: false, posting: false,
+    commitOpen: false, sel: {}, note: "", revert: false, posting: false, keptOpen: false,
     copied: false, mainSig: "", ctl: {}
   }
   try { var saved = localStorage.getItem("dials.layout"); if (saved === "dial" || saved === "element") S.layout = saved } catch (e) {}
@@ -411,6 +420,7 @@ aside.crops{border-left:1px solid var(--line);background:var(--surface);padding:
     var secs = [], idx = {}
     var q = S.filter.toLowerCase()
     dials().forEach(function (d) {
+      if (d.kept) return
       if (S.here && hasScreens() && !d.onScreen) return
       var g = place(d)
       if (q && (g.sec + " " + g.el + " " + lab(d) + " " + d.id + " " + (d.desc || "")).toLowerCase().indexOf(q) < 0) return
@@ -431,6 +441,24 @@ aside.crops{border-left:1px solid var(--line);background:var(--surface);padding:
   }
   function effLayout() { return NARROW.matches ? "element" : S.layout }
   function nChanged(list) { return list.filter(changed).length }
+  function keptList() { return dials().filter(function (d) { return d.kept }) }
+  function commitLabel(n, k, narrow) {
+    if (!n && !k) return "Commit"
+    if (narrow) return "Commit " + (n + k)
+    var parts = []
+    if (n) parts.push(n + " change" + (n === 1 ? "" : "s"))
+    if (k) parts.push(k + " kept")
+    return "Commit " + parts.join(" + ")
+  }
+  function commitIds(list, sel) {
+    return list.filter(function (d) { return (d.kept || changed(d)) && sel[d.id] !== false }).map(function (d) { return d.id })
+  }
+  function keepDial(id, keep) {
+    var d = find(id)
+    if (d) { if (keep) d.kept = "manual"; else delete d.kept }
+    S.lastSig = ""; renderAll(true)
+    api("POST", "/api/keep", { id: id, keep: keep }).then(clearError).catch(function (e) { showError(e.message) })
+  }
 
   /* ---------- sending ---------- */
   function post(id, value, noSave) {
@@ -836,10 +864,11 @@ aside.crops{border-left:1px solid var(--line);background:var(--surface);padding:
     var c = makeControl(d, bare)
     var now = h("span", { class: "now" }), was = h("span", { class: "was" })
     var reset = h("button", { type: "button", class: "btn sm", text: "Reset", "aria-label": "Reset " + lab(d), onclick: function () { resetDial(d.id) } })
+    var keep = h("button", { type: "button", class: "btn sm", text: "Keep", "aria-label": "Keep " + lab(d) + " as is", onclick: function () { keepDial(d.id, true) } })
     var src = srcLine(d)
     var head = bare ? null : h("div", { class: "dh" }, [
       h("div", null, [h("h3", { text: lab(d) }), d.desc ? h("span", { class: "desc", text: d.desc }) : null, h("span", { class: "src", text: src })]),
-      h("div", { class: "dv" }, [now, was, reset])
+      h("div", { class: "dv" }, [now, was, reset, keep])
     ])
     var el = h("section", { class: "dial", "data-id": d.id, "aria-label": lab(d) }, [head, c.el])
     el.addEventListener("mouseenter", function () { highlight(d.id) })
@@ -854,6 +883,7 @@ aside.crops{border-left:1px solid var(--line);background:var(--surface);padding:
       was.textContent = changed(d) ? "was " + fmt(d, d.original) : ""
       reset.style.visibility = changed(d) ? "" : "hidden"
       reset.disabled = !changed(d)
+      keep.hidden = changed(d)
       c.refresh(d)
     }
     refresh(d)
@@ -959,7 +989,7 @@ aside.crops{border-left:1px solid var(--line);background:var(--surface);padding:
 
   function structSig(parts) {
     return JSON.stringify([effLayout(), curBy(), S.here, S.sec, S.el, S.dialId, S.filter, tokenInfo().labels, S.data.capture, parts.map(function (d) {
-      return [d.id, d.type, d.options, d.min, d.max, d.step, d.label, d.group, d.desc, d.screens, d.onScreen, d.source, d.tokenPath, d.original]
+      return [d.id, d.type, d.options, d.min, d.max, d.step, d.label, d.group, d.desc, d.screens, d.onScreen, d.source, d.tokenPath, d.original, d.kept]
     }), Object.keys(S.thumbs).map(function (k) { return [k, Object.keys(S.thumbs[k]).length] }), S.busyVar, flat().length])
   }
 
@@ -998,7 +1028,7 @@ aside.crops{border-left:1px solid var(--line);background:var(--surface);padding:
     var a = document.activeElement, fk = a && main.contains(a) && a.closest("[data-id]") ? a.closest("[data-id]").getAttribute("data-id") : null
     clear(main); S.ctl = {}
     if (!shown.length) {
-      main.appendChild(h("div", { class: "empty", text: !S.loaded ? "Loading…" : S.data.sessions === 0 ? "No bridge session. Run agent-bridge session start in the project." : S.here && hasScreens() && dials().length ? "No dials on this screen" : "No dials yet" }))
+      main.appendChild(h("div", { class: "empty", text: !S.loaded ? "Loading…" : S.data.sessions === 0 ? "No bridge session. Run agent-bridge session start in the project." : S.here && hasScreens() && dials().length ? "No dials on this screen" : keptList().length ? "Every dial is kept as is" : "No dials yet" }))
       return
     }
     if (lay === "dial") {
@@ -1057,13 +1087,39 @@ aside.crops{border-left:1px solid var(--line);background:var(--surface);padding:
     if (lay === "dial") {
       shell.appendChild(h("div", { class: "strip", id: "strip", role: "group", "aria-label": "Dials" }))
       shell.appendChild(h("main", { id: "main" }))
+      shell.appendChild(h("div", { id: "kept" }))
     } else {
       var inp = h("input", { type: "text", placeholder: "Filter dials", "aria-label": "Filter dials", value: S.filter })
       inp.addEventListener("input", function () { S.filter = inp.value; renderAll(true) })
-      shell.appendChild(h("nav", { id: "nav", "aria-label": "Elements" }, [h("div", { class: "frow" }, [h("label", { class: "filter" }, inp), hereBtn()]), h("div", { id: "navlist" })]))
+      shell.appendChild(h("nav", { id: "nav", "aria-label": "Elements" }, [h("div", { class: "frow" }, [h("label", { class: "filter" }, inp), hereBtn()]), h("div", { id: "navlist" }), h("div", { id: "kept" })]))
       shell.appendChild(h("main", { id: "main" }))
       shell.appendChild(h("aside", { class: "crops", id: "crops", "aria-label": "Before and after" }))
     }
+  }
+
+  function renderKept() {
+    var host = $("kept")
+    if (!host) return
+    var list = keptList()
+    var sig = JSON.stringify([list.map(function (d) { return [d.id, d.value, d.label, d.source] }), tokenInfo().labels])
+    if (host.getAttribute("data-sig") === sig) return
+    host.setAttribute("data-sig", sig)
+    host.hidden = !list.length
+    keepFocus(function () {
+      clear(host)
+      if (!list.length) return
+      var det = h("details", { open: S.keptOpen }, [h("summary", { text: "Kept as is (" + list.length + ")" })])
+      det.addEventListener("toggle", function () { S.keptOpen = det.open })
+      list.forEach(function (d) {
+        var g = split(d), f = fileOf(d)
+        det.appendChild(h("div", { class: "kr", "data-id": d.id }, [
+          h("span", { class: "kn", text: (g.el === lab(d) ? lab(d) : g.el + " · " + lab(d)) + " · " + fmt(d, d.value) }),
+          h("span", { class: "kf", text: f ? f + (d.source.line ? ":" + d.source.line : "") : d.id }),
+          h("button", { type: "button", class: "btn sm", "data-fk": "tune:" + d.id, text: "Tune again", onclick: function () { keepDial(d.id, false) } })
+        ]))
+      })
+      host.appendChild(det)
+    })
   }
 
   /* ---------- header ---------- */
@@ -1095,9 +1151,10 @@ aside.crops{border-left:1px solid var(--line);background:var(--surface);padding:
     var count = $("count")
     count.className = "count" + (n ? "" : " none")
     count.textContent = n ? n + " changed · " + (ch.every(function (d) { return d.saved }) ? "saved" : "unsaved") : "No changes"
+    var k = keptList().length
     var cb = $("commitBtn")
-    cb.textContent = NARROW.matches ? (n ? "Commit " + n : "Commit") : n ? "Commit " + n + " change" + (n === 1 ? "" : "s") : "Commit"
-    cb.disabled = !n && !S.data.commit
+    cb.textContent = commitLabel(n, k, NARROW.matches)
+    cb.disabled = !n && !k && !S.data.commit
     $("resetAll").disabled = !n
     $("copy").disabled = !n
     $("copy").textContent = S.copied ? "Copied" : "Copy values"
@@ -1108,7 +1165,7 @@ aside.crops{border-left:1px solid var(--line);background:var(--surface);padding:
   function refreshValues() {
     renderHeader()
     var secs = tree()
-    renderNav(secs); renderStrip()
+    renderNav(secs); renderStrip(); renderKept()
     var lay = effLayout()
     var el = currentElement(secs)
     var shown = lay === "dial" ? dials().filter(function (d) { return d.id === S.dialId }) : el ? el.dials : []
@@ -1122,7 +1179,7 @@ aside.crops{border-left:1px solid var(--line);background:var(--surface);padding:
     var secs = tree()
     var el = currentElement(secs)
     if (el) { S.sec = el.sec; S.el = el.name }
-    renderHeader(); renderNav(secs); renderStrip()
+    renderHeader(); renderNav(secs); renderStrip(); renderKept()
     if (force) S.mainSig = ""
     renderMain()
     drawCrops()
@@ -1170,8 +1227,8 @@ aside.crops{border-left:1px solid var(--line);background:var(--surface);padding:
   }
   function renderCommit() {
     if (!S.commitOpen) return
-    var list = $("clist"), ch = dials().filter(changed)
-    var sig = JSON.stringify([ch.map(function (d) { return [d.id, d.value, d.original] }), S.sel])
+    var list = $("clist"), ch = dials().filter(function (d) { return changed(d) || d.kept })
+    var sig = JSON.stringify([ch.map(function (d) { return [d.id, d.value, d.original, d.kept] }), S.sel])
     if (list.getAttribute("data-sig") !== sig) {
       list.setAttribute("data-sig", sig)
       keepFocus(function () {
@@ -1185,15 +1242,17 @@ aside.crops{border-left:1px solid var(--line);background:var(--surface);padding:
           list.appendChild(h("label", { class: "item" }, [
             cb,
             h("span", { class: "a" }, [h("span", { text: g.el === lab(d) ? lab(d) : g.el + " · " + lab(d) }), d.desc ? h("span", { class: "desc", text: d.desc }) : null, h("span", { text: d.source && d.source.file ? d.source.file + (d.source.line ? ":" + d.source.line : "") : d.id })]),
-            h("span", { class: "d" }, [h("span", null, valChip(d, d.original)), h("span", { text: "→" }), h("b", null, valChip(d, d.value))])
+            d.kept ? h("span", { class: "d" }, [h("span", null, valChip(d, d.original)), h("span", { text: "kept" })])
+              : h("span", { class: "d" }, [h("span", null, valChip(d, d.original)), h("span", { text: "→" }), h("b", null, valChip(d, d.value))])
           ]))
         })
       })
     }
-    var n = ch.filter(function (d) { return S.sel[d.id] !== false }).length
+    var on = ch.filter(function (d) { return S.sel[d.id] !== false })
+    var nk = on.filter(function (d) { return d.kept }).length, n = on.length - nk
     var btn = $("doCommit")
-    btn.textContent = "Commit " + n + " change" + (n === 1 ? "" : "s")
-    btn.disabled = !n || S.posting || inFlight()
+    btn.textContent = commitLabel(n, nk, false)
+    btn.disabled = !on.length || S.posting || inFlight()
     var st = $("cstat"), c = S.data.commit
     $("cancelCommit").hidden = !inFlight()
     clear(st)
@@ -1215,10 +1274,11 @@ aside.crops{border-left:1px solid var(--line);background:var(--surface);padding:
     }).catch(function (e) { showError(e.message) }).then(function () { renderHeader(); renderCommit() })
   }
   function sendCommit() {
-    var ids = dials().filter(function (d) { return changed(d) && S.sel[d.id] !== false }).map(function (d) { return d.id })
+    var ids = commitIds(dials(), S.sel)
     if (!ids.length) return
     S.posting = true; renderCommit()
-    api("POST", "/api/commit", { ids: ids, note: S.note || undefined, revertOthers: S.revert }).then(function (res) {
+    var kept = ids.filter(function (id) { var d = find(id); return d && d.kept })
+    api("POST", "/api/commit", { ids: ids, kept: kept, note: S.note || undefined, revertOthers: S.revert }).then(function (res) {
       clearError()
       if (res && res.commit) { S.data.commit = res.commit }
     }).catch(function (e) { showError(e.message) }).then(function () { S.posting = false; renderHeader(); renderCommit() })

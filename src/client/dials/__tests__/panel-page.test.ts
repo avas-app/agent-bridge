@@ -84,6 +84,7 @@ type Dial = {
   screens?: string[]
   onScreen?: boolean
   source?: { file: string; line?: number }
+  kept?: string
 }
 
 const panelScript = /<script>([\s\S]*)<\/script>/.exec(PANEL_HTML)![1]!
@@ -195,5 +196,52 @@ describe('dials panel descriptions and screens', () => {
     const h = harness(sample, {})
     expect(h.srcLine(sample[0]!)).toBe('shop, home · card.gap · src/app/index.tsx:44')
     expect(h.srcLine(sample[2]!)).toBe('misc.x · src/ui/misc.tsx')
+  })
+})
+
+describe('kept dials', () => {
+  const helpers = new Function(
+    [fn('eq'), fn('changed'), fn('commitLabel'), fn('commitIds'), 'return { commitLabel: commitLabel, commitIds: commitIds }'].join('\n'),
+  )() as {
+    commitLabel: (n: number, k: number, narrow: boolean) => string
+    commitIds: (list: unknown[], sel: Record<string, boolean>) => string[]
+  }
+
+  test('leave the grouped list and the This screen filter', () => {
+    const kept = sample.map((d, i) => (i === 0 ? { ...d, kept: 'rounds' } : d))
+    for (const by of ['screen', 'group', 'file']) {
+      const ids = harness(kept, { by }).tree().flatMap((s) => s.els.flatMap((e) => e.dials.map((d) => d.id)))
+      expect(ids).not.toContain('card.gap')
+      expect(ids.length).toBe(2)
+    }
+    expect(harness(kept, { by: 'group', here: true }).tree()).toEqual([])
+  })
+
+  test('the Commit label counts kept dials', () => {
+    expect(helpers.commitLabel(0, 0, false)).toBe('Commit')
+    expect(helpers.commitLabel(2, 0, false)).toBe('Commit 2 changes')
+    expect(helpers.commitLabel(0, 3, false)).toBe('Commit 3 kept')
+    expect(helpers.commitLabel(1, 3, false)).toBe('Commit 1 change + 3 kept')
+    expect(helpers.commitLabel(1, 3, true)).toBe('Commit 4')
+  })
+
+  test('commit ids take changed and kept dials, minus unticked ones', () => {
+    const list = [
+      { id: 'a', value: 2, original: 1 },
+      { id: 'b', value: 1, original: 1, kept: 'age' },
+      { id: 'c', value: 1, original: 1 },
+      { id: 'd', value: 1, original: 1, kept: 'manual' },
+    ]
+    expect(helpers.commitIds(list, {})).toEqual(['a', 'b', 'd'])
+    expect(helpers.commitIds(list, { d: false })).toEqual(['a', 'b'])
+  })
+
+  test('has the section heading and the buttons', () => {
+    expect(panelScript).toContain('"Kept as is ("')
+    expect(panelScript).toContain('text: "Tune again"')
+    expect(panelScript).toContain('text: "Keep"')
+    expect(panelScript).toContain('"/api/keep"')
+    // The server can't know a Keep still on its way, so Commit names the ids shown as kept.
+    expect(panelScript).toMatch(/api\("POST", "\/api\/commit", \{ ids: ids, kept: kept,/)
   })
 })
