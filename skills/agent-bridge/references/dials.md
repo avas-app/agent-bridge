@@ -12,21 +12,21 @@ In the dev bridge file: `...useDials({ theme: { tokens, labels, file } })` in `t
 
 ## 2. Wrap
 
-Add `dial.*` calls in the component that renders the element. That component is what gets outlined, so use the smallest one that renders it, and split a component if needed.
+Add `dial.use*` calls in the component that renders the element. That component is what gets outlined, so use the smallest one that renders it, and split a component if needed.
 
 ```tsx
-const size = dial.number('name.size', 17, { min: 12, max: 24, label: 'Size', group: 'Plant card / Name' })
-const color = dial.token('name.color', 'colors.text', c.text, { label: 'Colour', group: 'Plant card / Name' })
-const Card = dial.variant('plant.card', { roomy: RoomyCard, compact: CompactCard }, 'roomy')
+const size = dial.useNumber('name.size', 17, { min: 12, max: 24, label: 'Size', group: 'Plant card / Name' })
+const color = dial.useToken('name.color', 'colors.text', c.text, { label: 'Colour', group: 'Plant card / Name' })
+const Card = dial.useVariant('plant.card', { roomy: RoomyCard, compact: CompactCard }, 'roomy')
 ```
 
 - Types: `number`, `color`, `enum`, `boolean`, `text`, `token`, `variant`.
-- They are hooks: top of the component, never in loops or conditions.
+- They are hooks: top of the component, never in loops or conditions. Always the `use*` names: the short ones (`dial.number`) crash under the React Compiler.
 - Values in `StyleSheet.create` move inline while tuned (`style={[styles.name, { fontSize: size }]}`).
 - `group` names the part (`'Plant card / Name'`); the screen is found on its own, so don't put it in the group.
 - Add `desc: '<what it changes>'` whenever the label alone doesn't say. One line, shown under the title and matched by the filter.
 - The panel's "Group by" (Screen, Group, File) and "This screen" toggle use the screens; "This screen" lists only the dials on the screen the app is on.
-- `dial.variant` is for whole components (named with a capital letter; anything else is treated as a plain value). Put the alternatives in a separate file.
+- `dial.useVariant` is for whole components (named with a capital letter; anything else is treated as a plain value). Put the alternatives in a separate file.
 
 ## 3. Present
 
@@ -59,7 +59,7 @@ agent-bridge dials commit-status done <id> --message '<what changed>'   # or: fa
 - Read `note` in the request. If `revertOthers` is true, put the unticked dials back to their original value in source.
 - Token dials: write the token reference (`colors.accentSoft`), not the hex.
 - Variant dial: keep the chosen component, delete the others and the variants file.
-- Remove the `dial.*` calls and move inline values back into `StyleSheet.create`.
+- Remove the `dial.use*` calls (and any older `dial.<type>` calls) and move inline values back into `StyleSheet.create`.
 - Restart `dials wait` if the user may commit again.
 - A request stays in flight until done, failed or cancelled; the panel refuses a new one meanwhile. `agent-bridge dials cancel` clears a stuck one.
 
