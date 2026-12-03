@@ -46,7 +46,10 @@ private class Rows : RecyclerView.Adapter<RecyclerView.ViewHolder>() {
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34], qualifiers = "w400dp-h800dp-mdpi")
 class ScreenToolsTest {
-    private val activity = Robolectric.buildActivity(Activity::class.java).setup().get()
+    private val activity = Robolectric.buildActivity(Activity::class.java)
+        .apply { get().setTheme(android.R.style.Theme_Material_Light_NoActionBar) }
+        .setup()
+        .get()
     private var count = 0
     private var submitted: String? = null
     private val tools = ScreenTools(ViewEngine(), frame = { idle() })

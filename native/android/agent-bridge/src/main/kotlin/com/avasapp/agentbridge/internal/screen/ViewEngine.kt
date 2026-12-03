@@ -150,7 +150,8 @@ internal class ViewEngine(
 
     override fun collect(): Collected {
         val windows = roots().filter { it.isAttachedToWindow }
-        val shown = windows.map { it.visibility == View.VISIBLE && it.windowVisibility == View.VISIBLE }
+        // A stopped activity's decor view is set invisible.
+        val shown = windows.map { it.visibility == View.VISIBLE }
         val activities = windows.indices.filter { paramsOf(windows[it])?.type == WindowManager.LayoutParams.TYPE_BASE_APPLICATION }
         val base = windows.getOrNull(activities.lastOrNull { shown[it] } ?: shown.indexOfFirst { it })
         val origin = IntArray(2).also { base?.getLocationOnScreen(it) }
