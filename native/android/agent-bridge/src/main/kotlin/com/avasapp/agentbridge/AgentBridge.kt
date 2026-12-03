@@ -1,5 +1,6 @@
 package com.avasapp.agentbridge
 
+import android.app.Application
 import android.content.Context
 import android.content.pm.ApplicationInfo
 import android.util.Log
@@ -10,11 +11,14 @@ import com.avasapp.agentbridge.internal.LogBuffer
 import com.avasapp.agentbridge.internal.OWN_PREFS
 import com.avasapp.agentbridge.internal.PROTOCOL_VERSION
 import com.avasapp.agentbridge.internal.Registry
+import com.avasapp.agentbridge.internal.RuntimeMarker
 import com.avasapp.agentbridge.internal.Tool
 import com.avasapp.agentbridge.internal.defaultHost
 import com.avasapp.agentbridge.internal.installAppTools
+import com.avasapp.agentbridge.internal.screen.ResumedActivities
 import com.avasapp.agentbridge.internal.screen.ScreenTools
 import com.avasapp.agentbridge.internal.screen.ViewEngine
+import com.avasapp.agentbridge.internal.screen.windowRoots
 import java.util.UUID
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
@@ -31,10 +35,8 @@ public object AgentBridge {
     private const val TAG = "AgentBridge"
     private const val INSTALL_FILE = "$OWN_PREFS.install"
 
-    /** `agent-bridge assert-absent` fails when a release build contains this. */
-    private const val RUNTIME_MARKER = "AGENT_BRIDGE_NATIVE_RUNTIME"
-
     private val loadId = randomId()
+    private val deviceId = randomId()
     private val logs = LogBuffer()
     private val registry = Registry({ Dispatchers.Main }, logs, loadId)
     private var client: DaemonClient? = null
@@ -62,14 +64,15 @@ public object AgentBridge {
         stop()
         if (!installed) {
             installAppTools(registry, app)
-            ScreenTools(ViewEngine()).register(registry)
+            val activities = ResumedActivities()
+            (app as? Application)?.registerActivityLifecycleCallbacks(activities)
+            ScreenTools(ViewEngine({ windowRoots(activities::decorViews) })).register(registry)
             installed = true
         }
-        val deviceId = randomId()
         val installId = installId(app)
         val address = url ?: "ws://${defaultHost()}:$DAEMON_PORT"
         val appName = name ?: app.applicationInfo.loadLabel(app.packageManager).toString().ifBlank { app.packageName }
-        Log.i(TAG, "$RUNTIME_MARKER connecting to $address")
+        Log.i(TAG, "${RuntimeMarker.VALUE} connecting to $address")
         val next = DaemonClient(
             address,
             token,

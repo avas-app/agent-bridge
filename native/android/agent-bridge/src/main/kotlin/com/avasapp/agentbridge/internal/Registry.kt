@@ -148,13 +148,18 @@ internal class Registry(
         } finally {
             if (!quiet) logs.end(call.tool)
         }
-        val errors = if (quiet) emptyList() else logs.takeErrors()
-        val pending = pendingByArea().keys
-        return result.copy(
-            loadId = loadId,
-            logs = errors.takeIf { it.isNotEmpty() }?.let { list -> JsonArray(list.map { it.toJson() }) },
-            pending = pending.takeIf { it.isNotEmpty() }?.let { areas -> JsonArray(areas.map { JsonPrimitive(it) }) },
-        )
+        return try {
+            val errors = if (quiet) emptyList() else logs.takeErrors()
+            val pending = pendingByArea().keys
+            result.copy(
+                loadId = loadId,
+                logs = errors.takeIf { it.isNotEmpty() }?.let { list -> JsonArray(list.map { it.toJson() }) },
+                pending = pending.takeIf { it.isNotEmpty() }?.let { areas -> JsonArray(areas.map { JsonPrimitive(it) }) },
+            )
+        } catch (error: Throwable) {
+            coroutineContext.ensureActive()
+            Result(call.id, from, false, ms(), error = "The reply could not be built: ${describe(error)}", loadId = loadId)
+        }
     }
 }
 

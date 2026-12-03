@@ -29,8 +29,9 @@ kotlin {
 }
 
 dependencies {
-    debugImplementation("com.avasapp:agent-bridge:0.0.0-SNAPSHOT")
-    releaseImplementation("com.avasapp:agent-bridge-noop:0.0.0-SNAPSHOT")
+    // Built from this checkout (settings.gradle.kts). An app uses the same coordinates with a release tag, from https://jitpack.io.
+    debugImplementation("dev.avas.agent-bridge:agent-bridge:0.0.0-SNAPSHOT")
+    releaseImplementation("dev.avas.agent-bridge:agent-bridge-noop:0.0.0-SNAPSHOT")
     implementation("androidx.recyclerview:recyclerview:1.4.0")
     implementation("androidx.activity:activity-compose:1.10.1")
     implementation("androidx.compose.foundation:foundation:1.8.3")

@@ -105,15 +105,20 @@ private class ViewHandle(private val view: View) : ElementHandle {
     override val canPress: Boolean get() = isPressable(view)
     override val isInput: Boolean get() = view is EditText
 
+    private fun chainFrom(start: View) = generateSequence(start) { it.parent as? View }
+
+    private fun pressTarget(long: Boolean): View? =
+        chainFrom(view).firstOrNull { if (long) it.isLongClickable else isPressable(it) || (it === view && it.hasOnClickListeners()) }
+
+    override fun blocked(long: Boolean): Boolean = pressTarget(long)?.let { target -> chainFrom(target).any { !it.isEnabled } } == true
+
     override fun press(long: Boolean): String? {
-        val chain = generateSequence(view) { it.parent as? View }
+        val target = requireNotNull(pressTarget(long)) {
+            if (long) "Nothing here handles a long press" else "Nothing here handles a press: neither the element nor an ancestor has a click listener"
+        }
         if (long) {
-            val target = requireNotNull(chain.firstOrNull { it.isLongClickable }) { "Nothing here handles a long press" }
             target.performLongClick()
             return if (target === view) null else "ancestor"
-        }
-        val target = requireNotNull(chain.firstOrNull { isPressable(it) || (it === view && it.hasOnClickListeners()) }) {
-            "Nothing here handles a press: neither the element nor an ancestor has a click listener"
         }
         val list = target.parent as? AdapterView<*>
         if (!target.hasOnClickListeners() && target !is CompoundButton && list?.onItemClickListener != null) {
@@ -143,7 +148,7 @@ private class ViewHandle(private val view: View) : ElementHandle {
 
 /** The View tree of every window. [extensions] take over subtrees such as Compose hosts. */
 internal class ViewEngine(
-    private val roots: () -> List<View> = ::windowRoots,
+    private val roots: () -> List<View> = { windowRoots() },
     private val extensions: List<SubtreeEngine> = emptyList(),
 ) : ScreenSource {
     override fun busy(): Boolean = roots().any { it.visibility == View.VISIBLE && it.isLayoutRequested }

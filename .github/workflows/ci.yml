@@ -24,7 +24,14 @@ jobs:
           java-version: 17
           cache: gradle
           cache-dependency-path: native/android/**/*.gradle.kts
-      - run: ./gradlew :agent-bridge:test :agent-bridge-noop:test
+      - run: ./gradlew :agent-bridge:test :agent-bridge-noop:test apiCheck
         working-directory: native/android
       - run: ./gradlew -p ../../examples/android :app:assembleDebug :app:assembleRelease
         working-directory: native/android
+      - name: The runtime marker is in the debug APK only
+        working-directory: examples/android/app/build/outputs/apk
+        run: |
+          test -f release/app-release.apk
+          marked() { unzip -p "$1" 'classes*.dex' | grep -a -c AGENT_BRIDGE_NATIVE_RUNTIME > /dev/null; }
+          marked debug/app-debug.apk
+          if marked release/app-release.apk; then echo "::error::the release APK contains the agent-bridge runtime"; exit 1; fi

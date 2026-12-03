@@ -7,7 +7,10 @@ plugins {
 android {
     namespace = "com.avasapp.agentbridge"
     compileSdk = 36
-    defaultConfig { minSdk = 24 }
+    defaultConfig {
+        minSdk = 24
+        consumerProguardFiles("consumer-rules.pro")
+    }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
@@ -38,7 +41,7 @@ dependencies {
 tasks.withType<Test>().configureEach {
     testLogging.exceptionFormat = org.gradle.api.tasks.testing.logging.TestExceptionFormat.FULL
     systemProperty("agentBridge.fixtures", rootDir.resolve("../../protocol/fixtures").path)
-    systemProperty("agentBridge.api", rootDir.resolve("api-test/api.txt").path)
+    systemProperty("agentBridge.consumerRules", projectDir.resolve("consumer-rules.pro").path)
 }
 
 publishing {

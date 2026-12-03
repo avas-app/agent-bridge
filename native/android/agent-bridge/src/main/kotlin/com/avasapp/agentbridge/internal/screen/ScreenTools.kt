@@ -216,7 +216,7 @@ internal class ScreenTools(
         val options = options(args.getOrNull(1), "screen.press", "force", "index", "scroll", "long")
         val long = options.flag("long")
         val found = resolve(target, options.flag("scroll"), options.int("index"), false) { it.handle.canPress }
-        require(options.flag("force") || found.element.disabled != true) {
+        require(options.flag("force") || (found.element.disabled != true && !found.handle.blocked(long))) {
             "${describe(found.element)} is disabled; pass {\"force\":true} as the last argument to act on it anyway"
         }
         val via = found.handle.press(long)

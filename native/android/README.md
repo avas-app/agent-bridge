@@ -9,9 +9,11 @@ Lets `agent-bridge` drive a native Android debug build through `agent-bridge dae
 dependencyResolutionManagement { repositories { maven("https://jitpack.io") } }
 
 // app/build.gradle.kts
-debugImplementation("com.github.avas-app.agent-bridge:agent-bridge:<tag>")
-releaseImplementation("com.github.avas-app.agent-bridge:agent-bridge-noop:<tag>")
+debugImplementation("dev.avas.agent-bridge:agent-bridge:<tag>")
+releaseImplementation("dev.avas.agent-bridge:agent-bridge-noop:<tag>")
 ```
+
+JitPack serves `dev.avas.agent-bridge` once the `git.avas.dev` DNS record is live; until then use the group `com.github.avas-app.agent-bridge`.
 
 Android blocks cleartext sockets, so allow them to the dev machine in `src/debug/AndroidManifest.xml`:
 
@@ -46,6 +48,7 @@ Built in: `bridge.*`, `app.info`, `prefs.get/set/remove`, `link.open`, and `scre
 ## Develop
 
 ```sh
-./gradlew :agent-bridge:test :agent-bridge-noop:test
+./gradlew :agent-bridge:test :agent-bridge-noop:test apiCheck
+./gradlew apiDump # after a deliberate API change; both dumps must stay identical
 ./gradlew -p ../../examples/android installDebug
 ```

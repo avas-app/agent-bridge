@@ -25,6 +25,12 @@ internal fun defaultHost(): String {
 internal fun JsonArray.string(index: Int, what: String): String =
     requireNotNull((getOrNull(index) as? JsonPrimitive)?.takeIf { it.isString && it.content.isNotEmpty() }?.content) { what }
 
+@Suppress("DEPRECATION")
+internal fun Context.versionCode(): Long {
+    val info = packageManager.getPackageInfo(packageName, 0)
+    return if (Build.VERSION.SDK_INT >= 28) info.longVersionCode else info.versionCode.toLong()
+}
+
 internal fun installAppTools(registry: Registry, context: Context) {
     registry.builtin("app.info", "The app's package, version, device and screen size in dp.", maxArgs = 0) {
         val info = context.packageManager.getPackageInfo(context.packageName, 0)
@@ -34,8 +40,7 @@ internal fun installAppTools(registry: Registry, context: Context) {
             put("packageName", context.packageName)
             put("name", context.applicationInfo.loadLabel(context.packageManager).toString())
             put("versionName", info.versionName)
-            @Suppress("DEPRECATION")
-            put("versionCode", if (Build.VERSION.SDK_INT >= 28) info.longVersionCode else info.versionCode.toLong())
+            put("versionCode", context.versionCode())
             put("debuggable", context.applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE != 0)
             put("sdk", Build.VERSION.SDK_INT)
             put("release", Build.VERSION.RELEASE)

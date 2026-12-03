@@ -32,6 +32,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -55,8 +56,9 @@ internal class FakeDaemon : WebSocketListener() {
 }
 
 class DaemonClientTest {
-    private val server = MockWebServer()
-    private val daemon = FakeDaemon()
+    private var server = MockWebServer()
+    private var daemon = FakeDaemon()
+    private val retired = mutableListOf<MockWebServer>()
     private val logs = LogBuffer()
     private val registry = Registry({ Dispatchers.Default }, logs, "load1")
     private lateinit var client: DaemonClient
@@ -80,7 +82,17 @@ class DaemonClientTest {
     @After
     fun stop() {
         client.stop()
-        runCatching { server.shutdown() }
+        (retired + server).forEach { runCatching { it.shutdown() } }
+    }
+
+    /** Drops the default client, and starts a server it never reached. */
+    private fun freshServer(connections: Int) {
+        client.stop()
+        retired += server
+        daemon = FakeDaemon()
+        server = MockWebServer()
+        repeat(connections) { server.enqueue(MockResponse().withWebSocketUpgrade(daemon)) }
+        server.start()
     }
 
     private fun connect(): WebSocket {
@@ -131,10 +143,9 @@ class DaemonClientTest {
 
     @Test
     fun `a dispatch or tool list that throws doesn't escape the client`() {
-        client.stop()
+        freshServer(1)
         val warnings = LinkedBlockingQueue<String>()
         var broken = false
-        server.enqueue(MockResponse().withWebSocketUpgrade(daemon))
         client = DaemonClient(
             "ws://${server.hostName}:${server.port}",
             "s3cret",
@@ -145,8 +156,6 @@ class DaemonClientTest {
             dispatch = { error("no dispatch") },
             warn = { warnings.add(it) },
         )
-        daemon.sockets.clear()
-        daemon.received.clear()
         client.start()
         val socket = connect()
         socket.send(Call("d1", "bridge.ping").toJson().toString())
@@ -162,6 +171,35 @@ class DaemonClientTest {
         socket.send(Refusal("unauthorized", "wrong or missing token").toJson().toString())
         socket.close(1008, "unauthorized")
         assertNull(daemon.sockets.poll(1500, TimeUnit.MILLISECONDS))
+    }
+
+    private fun another(warn: (String) -> Unit = {}) = DaemonClient(
+        "ws://${server.hostName}:${server.port}",
+        "s3cret",
+        info = { DeviceInfo("dev1", "Demo", "android", 1.0, "android", "load1", registry.list()) },
+        dispatch = { registry.dispatch(it, "dev1") },
+        warn = warn,
+        firstRetryMs = 20,
+        refusedRetryMs = 100,
+    )
+
+    @Test
+    fun `warns on every lasting refusal`() {
+        freshServer(2)
+        val warnings = LinkedBlockingQueue<String>()
+        client = another { warnings.add(it) }
+        client.start()
+        repeat(2) {
+            val socket = connect()
+            socket.send(Refusal("protocol", "too old").toJson().toString())
+            assertTrue("too old" in checkNotNull(warnings.poll(5, TimeUnit.SECONDS)))
+            socket.close(1008, "protocol")
+        }
+    }
+
+    @Test
+    fun `clients share one OkHttpClient`() {
+        assertSame(client.http, another().http)
     }
 
     @Test

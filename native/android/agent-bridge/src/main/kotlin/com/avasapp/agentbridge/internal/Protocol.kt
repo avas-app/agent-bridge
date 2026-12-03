@@ -198,6 +198,14 @@ private fun frame(text: String): Pair<String, JsonObject> {
     return message.text("type") to message
 }
 
+/** The id of a `call` frame, even one that is otherwise malformed. */
+internal fun callIdOf(text: String): String? = try {
+    val (type, m) = frame(text)
+    if (type == "call") m["id"].string()?.takeIf { it.isNotEmpty() } else null
+} catch (_: IllegalArgumentException) {
+    null
+}
+
 /** Null for a `type` this version doesn't know. Throws [IllegalArgumentException] on a malformed one. */
 internal fun parseDaemonMessage(text: String): DaemonMessage? {
     val (type, m) = frame(text)

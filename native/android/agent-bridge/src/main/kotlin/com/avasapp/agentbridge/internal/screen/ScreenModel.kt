@@ -72,6 +72,9 @@ internal interface ElementHandle {
     val isInput: Boolean
     /** Returns how it pressed ("ancestor" when an ancestor took it), or null for the element itself. */
     fun press(long: Boolean): String?
+
+    /** Whether the view a press would reach, or one around it, is disabled. */
+    fun blocked(long: Boolean): Boolean
     /** Replaces the input's text; returns what the input holds afterwards. */
     fun setText(text: String): String
     fun submit()

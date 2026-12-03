@@ -30,7 +30,6 @@ dependencies {
 
 tasks.withType<Test>().configureEach {
     systemProperty("agentBridge.fixtures", rootDir.resolve("../../protocol/fixtures").path)
-    systemProperty("agentBridge.api", rootDir.resolve("api-test/api.txt").path)
 }
 
 publishing {

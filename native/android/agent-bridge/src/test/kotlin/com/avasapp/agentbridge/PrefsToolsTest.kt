@@ -109,12 +109,13 @@ class PrefsToolsTest {
         val flaky = Registry({ Dispatchers.Unconfined }, LogBuffer(), "load2").also { installAppTools(it, faults) }
         runBlocking {
             flaky.dispatch(Call("1", "prefs.set", Json.parseToJsonElement("""["a", 1, {"file":"broken"}]""") as JsonArray), "dev1")
-            flaky.dispatch(Call("2", "prefs.set", Json.parseToJsonElement("""["b", 2, {"file":"user"}]""") as JsonArray), "dev1")
+            // Several, so the journal's order can't put all of them ahead of the broken one.
+            repeat(8) { i -> flaky.dispatch(Call("b$i", "prefs.set", Json.parseToJsonElement("""["b$i", 2, {"file":"user"}]""") as JsonArray), "dev1") }
         }
         faults.failing = "broken"
         val failed = restore(flaky)
         assertTrue(!failed.ok && "broken" in failed.error!!)
-        assertTrue(!user.contains("b"))
+        assertEquals(emptySet<String>(), user.all.keys)
         assertEquals("""["prefs"]""", failed.pending.toString())
         faults.failing = null
         assertNull(restore(flaky).pending)
