@@ -24,6 +24,8 @@ export type ScreenAdapter = {
   instance?: (fiber: Fiber) => object | null | undefined
   /** Writes the text of an input that keeps its own; undefined when not handled. */
   setText?: (fiber: Fiber, text: string) => boolean | undefined
+  /** The text an input holds after a fill, where it can differ from what was typed; undefined when unknown. */
+  readText?: (fiber: Fiber) => string | undefined
   /** The text a host fiber displays, null for none, or undefined to read React Native or DOM shaped fibers. */
   text?: (fiber: Fiber) => string | null | undefined
   /** Set when nothing here can scroll: what `{scroll:true}` fails with. */

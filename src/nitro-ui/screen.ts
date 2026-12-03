@@ -15,6 +15,7 @@ type Recognizer = {
   isEnabled?: boolean
   state?: number
   numberOfTapsRequired?: number
+  minimumPressDuration?: number
   gestureRecognizerShouldBegin?: (recognizer: unknown, view: unknown) => boolean
   onTap?: (recognizer: unknown, view: unknown) => void
   onLongPress?: (recognizer: unknown, view: unknown) => void
@@ -48,6 +49,9 @@ const tapOf = (fiber: Fiber) => {
   return taps.find((r) => (r.numberOfTapsRequired ?? 1) <= 1) ?? taps[0]
 }
 const longPressOf = (fiber: Fiber) => recognizersOf(fiber).find(isLongPress)
+// NitroUI's usual button: a long press that begins on touch down and taps when it ends.
+const touchDownOf = (fiber: Fiber) =>
+  recognizersOf(fiber).find((r) => isLongPress(r) && r.minimumPressDuration === 0)
 
 /** The host children of a host fiber, looking through composites. */
 function childHosts(fiber: Fiber, out: Fiber[] = []): Fiber[] {
@@ -58,18 +62,64 @@ function childHosts(fiber: Fiber, out: Fiber[] = []): Fiber[] {
   return out
 }
 
-function isHidden(fiber: Fiber): boolean {
-  if ((propsOf(fiber)?.style as { opacity?: unknown } | undefined)?.opacity === 0) return true
+type NativeView = { opacity?: number; isUserInteractionEnabled?: boolean }
+
+const nativeOf = (fiber: Fiber) => fiber.stateNode as NativeView | null
+
+const hostAbove = (fiber: Fiber) => {
   let up = fiber.return
-  // Suspense and Activity hide with setHidden() and leave the props alone.
-  for (; up && up.tag !== HOST_COMPONENT; up = up.return)
-    if (up.tag === OFFSCREEN_FIBER && (up as { memoizedState?: unknown }).memoizedState) return true
-  if (fiber.type !== 'NavigationScreen' || !up) return false
+  while (up && up.tag !== HOST_COMPONENT) up = up.return
+  return up
+}
+
+/** Whether a native navigator leaves a screen out of sight, or in sight under a modal. */
+function navigationState(fiber: Fiber): 'hidden' | 'covered' | undefined {
+  if (fiber.type !== 'NavigationScreen') return undefined
+  const up = hostAbove(fiber)
+  if (!up) return undefined
   // Native navigators keep the other screens mounted; detached views still report a frame.
   const screens = childHosts(up).filter((h) => h.type === 'NavigationScreen')
   const at = screens.findIndex((h) => h.stateNode === fiber.stateNode)
-  if (up.type === 'NavigationTabs') return at !== propsOf(up)?.selectedIndex
-  if (up.type === 'NavigationStack') return at !== screens.length - 1
+  const last = screens.length - 1
+  const props = propsOf(up)
+  let shown = true
+  if (up.type === 'NavigationTabs') shown = at === props?.selectedIndex
+  else if (up.type === 'NavigationStack') {
+    let base = last
+    while (base > 0 && propsOf(screens[base] as Fiber)?.presentation === 'modal') base--
+    if (at >= base) return at < last ? 'covered' : undefined
+    shown = false
+  } else if (up.type === 'NavigationSplit') {
+    // The placeholder, the inspector, the sidebar's route, then the details.
+    const collapsed =
+      props?.collapsed === true || (up.stateNode as { isCollapsed?: boolean } | null)?.isCollapsed === true
+    const detail = last > 2
+    if (at === 0) shown = !collapsed && !detail
+    else if (at === 1) shown = props?.inspectorVisible === true
+    else if (at === 2) shown = !collapsed || !detail
+    else shown = at === last
+  }
+  return shown ? undefined : 'hidden'
+}
+
+// setHidden() has no getter, so a view hidden through its ref still reads as shown.
+function isHidden(fiber: Fiber): boolean {
+  if ((propsOf(fiber)?.style as { opacity?: unknown } | undefined)?.opacity === 0) return true
+  if (nativeOf(fiber)?.opacity === 0) return true
+  // Suspense and Activity hide with setHidden() and leave the props alone.
+  for (let up = fiber.return; up && up.tag !== HOST_COMPONENT; up = up.return)
+    if (up.tag === OFFSCREEN_FIBER && (up as { memoizedState?: unknown }).memoizedState) return true
+  return navigationState(fiber) === 'hidden'
+}
+
+/** Whether a touch cannot reach a view: it or an ancestor takes none, or a modal covers it. */
+function isUntouchable(fiber: Fiber): boolean {
+  for (let f: Fiber | null = fiber; f; f = f.return) {
+    if (f.tag !== HOST_COMPONENT) continue
+    if (propsOf(f)?.isUserInteractionEnabled === false) return true
+    if (nativeOf(f)?.isUserInteractionEnabled === false) return true
+    if (navigationState(f) === 'covered') return true
+  }
   return false
 }
 
@@ -89,6 +139,12 @@ function inState(recognizer: Recognizer, state: number, call: () => void) {
 function checkBegins(recognizer: Recognizer, view: unknown) {
   if (recognizer.gestureRecognizerShouldBegin?.(recognizer, view) === false)
     throw new Error("The gesture's gestureRecognizerShouldBegin returned false, so a touch would not fire it")
+}
+
+function hold(recognizer: Recognizer, view: unknown) {
+  checkBegins(recognizer, view)
+  for (const state of [BEGAN, ENDED])
+    inState(recognizer, state, () => recognizer.onLongPress?.(recognizer, view))
 }
 
 type Handlers = {
@@ -112,16 +168,17 @@ function handlersFor(fiber: Fiber): Handlers {
   const made: Handlers = {
     fiber,
     onPress() {
-      const recognizer = tapOf(made.fiber)
-      if (!recognizer) throw new Error('This view only has a long press; pass {"long":true}')
-      checkBegins(recognizer, view)
-      recognizer.onTap?.(recognizer, view)
+      const tap = tapOf(made.fiber)
+      if (tap) {
+        checkBegins(tap, view)
+        return inState(tap, ENDED, () => tap.onTap?.(tap, view))
+      }
+      const touchDown = touchDownOf(made.fiber)
+      if (!touchDown) throw new Error('This view only has a long press; pass {"long":true}')
+      hold(touchDown, view)
     },
     onLongPress() {
-      const recognizer = longPressOf(made.fiber) as Recognizer
-      checkBegins(recognizer, view)
-      for (const state of [BEGAN, ENDED])
-        inState(recognizer, state, () => recognizer.onLongPress?.(recognizer, view))
+      hold(longPressOf(made.fiber) as Recognizer, view)
     },
     onChangeText(proposedText) {
       const input = view as NativeInput
@@ -131,7 +188,8 @@ function handlersFor(fiber: Fiber): Handlers {
       const accepted = onBeforeTextChange
         ? onBeforeTextChange({ text: before, proposedText })
         : proposedText
-      if (accepted === before) return
+      if (accepted === before && proposedText !== before)
+        throw new Error('onBeforeTextChange rejected the edit, so the text is unchanged')
       input.setText(accepted)
       // setText emits no native edit event.
       onTextChanged?.({ text: accepted })
@@ -154,7 +212,7 @@ function hostProps(fiber: Fiber, props: Props): Props | undefined {
   if (hidden) out['aria-hidden'] = true
   if (!input && !tap && !long) return out
   const own = handlersFor(fiber)
-  const off = props.isUserInteractionEnabled === false
+  const off = isUntouchable(fiber)
   if (input) {
     out.value = (fiber.stateNode as NativeInput).text
     out.onChangeText = own.onChangeText
@@ -182,6 +240,7 @@ export const nitroScreen: ScreenAdapter = {
     }
     return undefined
   },
+  readText: (fiber) => (fiber.type === 'TextInput' ? (fiber.stateNode as NativeInput).text : undefined),
   text(fiber) {
     if (fiber.type !== 'Text') return undefined
     const props = propsOf(fiber)

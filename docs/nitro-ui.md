@@ -33,11 +33,13 @@ Import `@avasapp/agent-bridge/nitro-ui` statically, in a module that `src/index.
 | Tool | On NitroUI |
 |---|---|
 | `screen.snapshot`, `screen.findText`, `screen.waitFor` | `Text`, views with a tap or long-press recognizer (buttons) and `TextInput`, with window rects |
-| `screen.press` | calls the tap recognizer's `onTap(recognizer, view)` |
+| `screen.press` | calls the tap recognizer's `onTap(recognizer, view)` with `recognizer.state` reading `Ended`; a long press with `minimumPressDuration = 0` and no tap runs as below |
 | `screen.press` with `{"long":true}` | calls `onLongPress` twice, with `recognizer.state` reading `Began` then `Ended` |
-| `screen.fill` | `onBeforeTextChange`, then `setText`, then `onTextChanged`. NitroUI inputs have no submit event, so press the submit button instead of `{"submit":true}` |
+| `screen.fill` | `onBeforeTextChange`, then `setText`, then `onTextChanged`. It fails when `onBeforeTextChange` rejects the edit, and `filled` is the text the input kept. NitroUI inputs have no submit event, so press the submit button instead of `{"submit":true}` |
 | `app.reload` | reloads the runtime from the same dev server |
 | Your own tools, `app.restore`, `logs.*`, scenarios | as in React Native |
+
+Screens under a modal are listed as disabled, as are views inside one with `isUserInteractionEnabled` off. NitroUI has no getter for `setHidden`, so a view hidden through its ref is still listed.
 
 NitroUI views have no `testID` or accessibility props: target inputs by placeholder and everything else by text.
 

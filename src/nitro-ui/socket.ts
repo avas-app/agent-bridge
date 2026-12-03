@@ -27,7 +27,9 @@ export function standardSocket(Native: new (url: string) => NitroSocket): Socket
         this.readyState = 1
         this.onopen?.()
       })
-      this.native.addOnMessageReceivedListener((data) => this.onmessage?.({ data }))
+      this.native.addOnMessageReceivedListener((data) =>
+        this.onmessage?.({ data: typeof data === 'string' ? data : new TextDecoder().decode(data) }),
+      )
       this.native.addOnErrorListener(() => this.onerror?.())
       this.native.addOnClosedListener(() => {
         this.readyState = 3
@@ -36,8 +38,15 @@ export function standardSocket(Native: new (url: string) => NitroSocket): Socket
     }
 
     send(data: string) {
-      // Message order is only kept when each send is awaited. A failed one closes the socket.
-      this.sent = this.sent.then(() => this.native.send(data)).catch(() => {})
+      // Message order is only kept when each send is awaited.
+      this.sent = this.sent
+        .then(() => this.native.send(data))
+        .catch(() => {
+          if (this.readyState >= 2) return
+          // A failed send leaves the socket open; closing it makes the transport reconnect.
+          this.onerror?.()
+          this.close()
+        })
     }
 
     close() {

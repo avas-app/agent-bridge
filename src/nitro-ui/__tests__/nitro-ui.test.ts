@@ -5,11 +5,12 @@ import { startBridge } from '../../runtime/core'
 import { daemonTransport } from '../../runtime/daemon-transport'
 import type { Fiber, Rect } from '../../runtime/find-text-core'
 import { setHost } from '../../runtime/host'
+import { TOOL_DESCRIPTIONS } from '../../runtime/tools/descriptions'
 import { composite, installHook, tree } from '../../runtime/screen/__tests__/fake-tree'
 import type { TransportContext } from '../../runtime/types'
 import { prepareDevToolsHook } from '../devtools-hook'
 import { createNitroHost, type NitroModules } from '../host'
-import type { NitroSocket } from '../socket'
+import { type NitroSocket, standardSocket } from '../socket'
 
 let cleanup: Array<() => void> = []
 afterEach(() => {
@@ -251,4 +252,194 @@ test('a bundle without React Refresh gets a hook the roots can be tracked on', (
   const hook = scope.__REACT_DEVTOOLS_GLOBAL_HOOK__
   expect(hook.inject({})).toBe(1)
   expect(hook.supportsFiber).toBe(true)
+})
+
+test('a fill that onBeforeTextChange blocks fails and leaves the input alone', async () => {
+  const log: string[] = []
+  const veto = (edit: { text: string }) => edit.text
+  const { fiber } = textInput(160, { placeholder: 'Locked', defaultValue: 'old', onBeforeTextChange: veto }, log)
+  const { reply } = app([fiber])
+  expect((await reply('screen.fill', 'Locked', 'new')).error).toContain('onBeforeTextChange rejected')
+  expect(log).toEqual([])
+})
+
+test('a filtered fill reports the text the input kept', async () => {
+  const digits = (edit: { proposedText: string }) => edit.proposedText.replace(/\D/g, '').slice(0, 4)
+  const { fiber } = textInput(160, { placeholder: 'Pin', onBeforeTextChange: digits }, [])
+  const { call } = app([fiber])
+  expect(await call('screen.fill', 'Pin', '1a2b345')).toMatchObject({ filled: '1234', element: { value: '1234' } })
+})
+
+test('a tap handler reads Ended from its own recognizer', async () => {
+  const states: number[][] = []
+  const tap = recognizer({ onTap: (arg: { state: number }) => states.push([arg.state, tap.state]) })
+  const { call } = app([view(100, { gestureRecognizers: [tap] }, label('Go', 100))])
+  await call('screen.press', 'Go')
+  expect(states).toEqual([[3, 3]])
+  expect(tap.state).toBe(0)
+})
+
+test('press taps a zero-duration long press, as NitroUI buttons are built', async () => {
+  const seen: string[] = []
+  const press = recognizer({
+    minimumPressDuration: 0,
+    onLongPress: ({ state }: { state: number }) => {
+      if (state === 3) seen.push('tapped')
+    },
+  })
+  const { call } = app([host('Text', { children: 'Push', gestureRecognizers: [press] }, nativeView(row(100)))])
+  await call('screen.press', 'Push')
+  expect(seen).toEqual(['tapped'])
+})
+
+const navScreen = (name: string, y: number, props: Record<string, unknown> = {}) =>
+  host(
+    'NavigationScreen',
+    props,
+    nativeView(WINDOW),
+    view(y, { gestureRecognizers: [recognizer({ onTap: () => {} })] }, label(name, y)),
+  )
+
+const listed = (elements: { text: string; disabled?: boolean }[]) =>
+  elements.map((e) => (e.disabled ? `${e.text} (disabled)` : e.text))
+
+test('screens under a modal are listed but cannot be pressed', async () => {
+  const { call, reply } = app([
+    host(
+      'NavigationStack',
+      {},
+      nativeView(WINDOW),
+      navScreen('Buried', 100, { presentation: 'card' }),
+      navScreen('Under', 160, { presentation: 'card' }),
+      navScreen('Sheet', 220, { presentation: 'modal' }),
+    ),
+  ])
+  expect(listed((await call('screen.snapshot')).elements)).toEqual(['Under (disabled)', 'Sheet'])
+  expect((await reply('screen.press', 'Under')).error).toContain('disabled')
+})
+
+const split = (props: Record<string, unknown>, native: object, ...routes: string[]) =>
+  host(
+    'NavigationSplit',
+    props,
+    { ...nativeView(WINDOW), ...native },
+    navScreen('Placeholder', 100),
+    navScreen('Inspector', 160),
+    ...routes.map((name, i) => navScreen(name, 220 + i * 60)),
+  )
+
+test('a split view lists the sidebar, the top detail and only what is open', async () => {
+  const closed = app([split({ inspectorVisible: false }, { isCollapsed: false }, 'Sidebar')])
+  expect(listed((await closed.call('screen.snapshot')).elements)).toEqual(['Placeholder', 'Sidebar'])
+})
+
+test('a split view with an inspector and details', async () => {
+  const { call } = app([split({ inspectorVisible: true }, { isCollapsed: false }, 'Sidebar', 'Old', 'Detail')])
+  expect(listed((await call('screen.snapshot')).elements)).toEqual(['Inspector', 'Sidebar', 'Detail'])
+})
+
+test('a collapsed split view shows only the top route', async () => {
+  const { call } = app([split({ inspectorVisible: false }, { isCollapsed: true }, 'Sidebar', 'Detail')])
+  expect(listed((await call('screen.snapshot')).elements)).toEqual(['Detail'])
+})
+
+test('an ancestor without user interaction disables its subtree', async () => {
+  const log: string[] = []
+  const tapped: string[] = []
+  const tap = recognizer({ onTap: () => tapped.push('tap') })
+  const imperative = host(
+    'View',
+    {},
+    { ...nativeView(row(300)), isUserInteractionEnabled: false },
+    view(300, { gestureRecognizers: [recognizer({ onTap: () => {} })] }, label('Ref off', 300)),
+  )
+  const { call, reply } = app([
+    view(
+      100,
+      { isUserInteractionEnabled: false },
+      view(100, { gestureRecognizers: [tap] }, label('Prop off', 100)),
+      textInput(160, { placeholder: 'Name' }, log).fiber,
+    ),
+    imperative,
+  ])
+  const { elements } = await call('screen.snapshot')
+  expect(elements.filter((e: { kind: string }) => e.kind !== 'text')).toMatchObject([
+    { disabled: true },
+    { editable: false },
+    { disabled: true },
+  ])
+  expect((await reply('screen.press', 'Prop off')).error).toContain('disabled')
+  expect((await reply('screen.fill', 'Name', 'x')).error).toContain('not editable')
+  expect([tapped, log]).toEqual([[], []])
+})
+
+test('a view made transparent through its ref hides its subtree', async () => {
+  const faded = host('View', {}, { ...nativeView(row(100)), opacity: 0 }, label('Gone', 100))
+  const { call } = app([faded, label('Here', 200)])
+  expect((await call('screen.snapshot')).elements.map((e: { text: string }) => e.text)).toEqual(['Here'])
+})
+
+test('a bridge loaded after the first commit warns once about the import order', () => {
+  const scope = globalThis as { __REACT_DEVTOOLS_GLOBAL_HOOK__?: any }
+  delete scope.__REACT_DEVTOOLS_GLOBAL_HOOK__
+  const warn = console.warn
+  const warnings: string[] = []
+  console.warn = (message: string) => void warnings.push(message)
+  cleanup.push(() => {
+    console.warn = warn
+    delete scope.__REACT_DEVTOOLS_GLOBAL_HOOK__
+  })
+  prepareDevToolsHook()
+  const nitro = createNitroHost({} as NitroModules)
+  expect(nitro.window()).toEqual({ width: 0, height: 0 })
+  nitro.window()
+  expect(warnings).toHaveLength(1)
+  expect(warnings[0]).toContain('docs/nitro-ui.md')
+})
+
+function fakeSocket(send: (data: string) => Promise<void>) {
+  const state = { closes: 0, message: (_: string | ArrayBuffer) => {}, closed: () => {} }
+  const Socket = standardSocket(
+    class implements NitroSocket {
+      send = send
+      close = () => {
+        state.closes++
+        state.closed()
+      }
+      addOnOpenedListener = () => {}
+      addOnMessageReceivedListener = (listener: (data: string | ArrayBuffer) => void) => (state.message = listener)
+      addOnClosedListener = (listener: () => void) => (state.closed = listener)
+      addOnErrorListener = () => {}
+    },
+  )
+  return { socket: new Socket('ws://x'), state }
+}
+
+test('binary frames arrive as text', () => {
+  const { socket, state } = fakeSocket(async () => {})
+  const received: unknown[] = []
+  socket.onmessage = ({ data }) => received.push(data)
+  state.message(new TextEncoder().encode('{"a":"é"}').buffer as ArrayBuffer)
+  expect(received).toEqual(['{"a":"é"}'])
+})
+
+test('a failed send reports an error and closes the socket once', async () => {
+  const { socket, state } = fakeSocket(async () => {
+    throw new Error('send failed')
+  })
+  const events: string[] = []
+  socket.onerror = () => events.push('error')
+  socket.onclose = () => events.push('close')
+  socket.send('a')
+  socket.send('b')
+  await new Promise((resolve) => setTimeout(resolve, 10))
+  expect(events).toEqual(['error', 'close'])
+  expect(state.closes).toBe(1)
+})
+
+test('an unsupported built-in keeps its description and argument docs', () => {
+  const tools = createNitroHost({} as NitroModules).tools!()
+  expect((tools['screen.scroll'] as { description: string }).description).toBe(
+    `Not supported on NitroUI yet: ${TOOL_DESCRIPTIONS['screen.scroll']}`,
+  )
 })

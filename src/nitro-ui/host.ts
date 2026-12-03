@@ -1,6 +1,7 @@
 import { devToolsHook, hookRoots } from '../runtime/commit-hook'
 import type { Fiber } from '../runtime/find-text-core'
 import type { Host } from '../runtime/host'
+import { TOOL_DESCRIPTIONS } from '../runtime/tools/descriptions'
 import type { Tools } from '../runtime/types'
 import { nitroScreen } from './screen'
 import { type NitroSocket, standardSocket } from './socket'
@@ -18,12 +19,15 @@ export type NitroModules = {
   WebSocket: new (url: string) => NitroSocket
 }
 
-const unsupported = (name: string): Tools[string] => ({
-  description: 'Not supported on NitroUI yet.',
-  run: () => {
-    throw new Error(`${name} is not supported on NitroUI yet; use agent-device`)
-  },
-})
+function unsupported(name: string): Tools[string] {
+  const original = (TOOL_DESCRIPTIONS as Record<string, string>)[name]
+  return {
+    description: original ? `Not supported on NitroUI yet: ${original}` : 'Not supported on NitroUI yet.',
+    run: () => {
+      throw new Error(`${name} is not supported on NitroUI yet; use agent-device`)
+    },
+  }
+}
 
 export function createNitroHost(nitro: NitroModules): Host {
   const serverURL = () => {
@@ -33,6 +37,7 @@ export function createNitroHost(nitro: NitroModules): Host {
       return null
     }
   }
+  let warned = false
   return {
     get platform() {
       return nitro.Platform.OS
@@ -40,7 +45,14 @@ export function createNitroHost(nitro: NitroModules): Host {
     runtime: 'nitroui',
     window() {
       const hook = devToolsHook()
-      for (const root of hook ? hookRoots(hook) : []) {
+      const roots = hook ? hookRoots(hook) : []
+      if (!roots.length && !warned) {
+        warned = true
+        console.warn(
+          'agent-bridge has not seen a NitroUI root: import @avasapp/agent-bridge/nitro-ui before renderRoot (see "Import order" in docs/nitro-ui.md)',
+        )
+      }
+      for (const root of roots) {
         const view = (root as { containerInfo?: { rootView?: { getFrame?: () => Frame } } })
           .containerInfo?.rootView
         const frame = view?.getFrame?.()
