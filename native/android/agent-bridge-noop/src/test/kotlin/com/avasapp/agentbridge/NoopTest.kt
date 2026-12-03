@@ -15,7 +15,7 @@ class NoopTest {
     }
 
     private fun classBytes(of: Class<*>): List<String> {
-        val source = File(of.protectionDomain.codeSource.location.toURI())
+        val source = File(of.protectionDomain!!.codeSource.location.toURI())
         if (source.isDirectory) return source.walk().filter { it.extension == "class" }.map { it.readText(Charsets.ISO_8859_1) }.toList()
         return JarFile(source).use { jar ->
             jar.entries().asSequence().filter { it.name.endsWith(".class") }

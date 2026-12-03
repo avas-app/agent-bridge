@@ -9,8 +9,8 @@ Lets `agent-bridge` drive a native Android debug build through `agent-bridge dae
 dependencyResolutionManagement { repositories { maven("https://jitpack.io") } }
 
 // app/build.gradle.kts
-debugImplementation("com.avasapp.agent-bridge:agent-bridge:<tag>")
-releaseImplementation("com.avasapp.agent-bridge:agent-bridge-noop:<tag>")
+debugImplementation("com.github.avas-app.agent-bridge:agent-bridge:<tag>")
+releaseImplementation("com.github.avas-app.agent-bridge:agent-bridge-noop:<tag>")
 ```
 
 Android blocks cleartext sockets, so allow them to the dev machine in `src/debug/AndroidManifest.xml`:

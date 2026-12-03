@@ -8,7 +8,7 @@ import org.junit.Test
 class MarkerTest {
     @Test
     fun `the compiled bridge carries the runtime marker`() {
-        val source = File(AgentBridge::class.java.protectionDomain.codeSource.location.toURI())
+        val source = File(AgentBridge::class.java.protectionDomain!!.codeSource.location.toURI())
         val classes = if (source.isDirectory) {
             source.walk().filter { it.name == "AgentBridge.class" }.map { it.readText(Charsets.ISO_8859_1) }.toList()
         } else {
