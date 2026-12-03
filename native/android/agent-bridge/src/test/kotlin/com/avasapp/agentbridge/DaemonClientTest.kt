@@ -48,6 +48,8 @@ private class FakeDaemon : WebSocketListener() {
         webSocket.close(code, null)
     }
     fun next(): AppMessage = checkNotNull(received.poll(5, TimeUnit.SECONDS)) { "nothing from the app" }
+    // A tool added while the socket was opening sends toolsChanged at any point.
+    fun result(): Result = generateSequence(::next).filterIsInstance<Result>().first()
     fun socket(): WebSocket = checkNotNull(sockets.poll(5, TimeUnit.SECONDS)) { "the app did not connect" }
 }
 
@@ -129,17 +131,16 @@ class DaemonClientTest {
         registry.add("slow", Tool(null) { withTimeout(1) { delay(1000) }; JsonNull })
         val socket = connect()
         socket.send(Call("d1", "counter.set", JsonArray(listOf(JsonPrimitive(3)))).toJson().toString())
-        var result = daemon.next() as Result
-        while (result.id != "d1") result = daemon.next() as Result
+        var result = daemon.result()
         assertEquals(JsonPrimitive(3), result.value)
         assertNotNull(result.logs)
         assertEquals("""["counter"]""", result.pending.toString())
         socket.send(Call("d2", "bridge.restore").toJson().toString())
-        result = daemon.next() as Result
+        result = daemon.result()
         assertEquals("""{"counter.restore":"done"}""", result.value.toString())
         assertNull(result.pending)
         socket.send(Call("d3", "slow").toJson().toString())
-        assertFalse((daemon.next() as Result).ok)
+        assertFalse(daemon.result().ok)
     }
 
     @Test
