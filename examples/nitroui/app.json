@@ -1,0 +1,6 @@
+{
+  "name": "NitroUIExample",
+  "modules": [
+    "Modules/*"
+  ]
+}

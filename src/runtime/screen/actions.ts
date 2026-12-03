@@ -120,7 +120,7 @@ export async function fillInput(
   if (options.submit) handler(input, 'onSubmitEditing')?.(event({ text: value }, target))
   handler(input, 'onEndEditing')?.(event({ text: value }, target))
   handler(input, 'onBlur')?.(event({ text: value }, target))
-  return { filled: value, native }
+  return { filled: activeHost()?.screen?.readText?.(current.host) ?? value, native }
 }
 
 const center = (rect: Rect | null) =>

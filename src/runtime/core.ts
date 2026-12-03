@@ -55,6 +55,7 @@ export function startBridge(
   const context: TransportContext = {
     info,
     devServerHost: () => host.devServerHost?.(),
+    webSocket: host.webSocket,
     dispatch: (call) => registry.dispatch(call, deviceId),
   }
   const stops = (options.transports ?? [cdpTransport()]).map((t) =>

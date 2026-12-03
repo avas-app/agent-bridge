@@ -26,6 +26,10 @@
       "types": "./dist/runtime/index.d.cts",
       "default": "./entries/index.cjs"
     },
+    "./nitro-ui": {
+      "types": "./dist/nitro-ui/index.d.cts",
+      "default": "./entries/nitro-ui.cjs"
+    },
     "./expo": {
       "types": "./dist/expo/index.d.cts",
       "default": "./entries/expo.cjs"
@@ -112,6 +116,7 @@
   "keywords": [
     "react-native",
     "expo",
+    "nitro-ui",
     "ai",
     "agents",
     "testing",
@@ -145,6 +150,10 @@
   "peerDependencies": {
     "@tanstack/query-core": ">=5",
     "expo": ">=52",
+    "nitro-networking": ">=0.3",
+    "nitro-ui-core": ">=0.3",
+    "nitro-ui-dev": ">=0.3",
+    "nitro-ui-renderer": ">=0.3",
     "react": ">=18",
     "react-native": ">=0.76",
     "react-native-webview": ">=13"
@@ -157,6 +166,21 @@
       "optional": true
     },
     "react-native-webview": {
+      "optional": true
+    },
+    "nitro-networking": {
+      "optional": true
+    },
+    "nitro-ui-core": {
+      "optional": true
+    },
+    "nitro-ui-dev": {
+      "optional": true
+    },
+    "nitro-ui-renderer": {
+      "optional": true
+    },
+    "react-native": {
       "optional": true
     }
   },

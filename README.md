@@ -119,6 +119,7 @@ The screen tools measure with Fabric, so they need React Native's New Architectu
 - [Scenarios](docs/scenarios.md): signed-in state, strict network, fixtures, gates
 - [Adapters](docs/adapters.md): TanStack Query, Zustand, Redux, Jotai, MMKV, AsyncStorage, SecureStore, Expo Router, React Navigation, network
 - [WebViews](docs/webviews.md)
+- [NitroUI](docs/nitro-ui.md): drive a NitroUI dev build through the daemon
 - [Realtime](docs/realtime.md): Ably, socket.io, any other library
 - [Device events](docs/device-events.md): deep links, app state, offline, push notifications, the clock
 - [Security and release builds](docs/security.md)
