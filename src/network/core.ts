@@ -1,4 +1,5 @@
 import type { Tools } from '../runtime/types'
+import { escapeRegex } from '../shared/escape-regex'
 import { signalMocksRemoved } from '../shared/mock-signal'
 import { type ApiRoutes, apiRoutes, type MockApiOptions } from './api'
 import { truncateBody } from './body'
@@ -105,8 +106,6 @@ export type NetworkToolsOptions = {
   /** How many requests `net.log` keeps. Default 100. */
   logSize?: number
 }
-
-const escapeRegex = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
 
 const isPlain = (v: unknown): v is Record<string, unknown> =>
   typeof v === 'object' && v !== null && !Array.isArray(v)

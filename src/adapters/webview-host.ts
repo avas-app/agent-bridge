@@ -246,16 +246,16 @@ const randomNonce = (): string => {
   return Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('')
 }
 
+/** JSON as a JS string literal, safe in any engine (U+2028/2029 escaped). */
+const literal = (value: string): string =>
+  JSON.stringify(value).replace(/\u2028/g, '\\u2028').replace(/\u2029/g, '\\u2029')
+
 // The page-side code is built into a string at build time
 // (scripts/generate-webview-page.mjs): Hermes can't give a function's source.
 // The token is a literal inside the boot script and never reaches `window`. The
 // native postMessage is captured now, before the page's own scripts run.
 const bootScript = (token: string) =>
-  `(function(){var rn=window.ReactNativeWebView,p=rn&&rn.postMessage&&rn.postMessage.bind(rn);${PAGE_BUNDLE}.bootMain(window,function(s){(p||window.ReactNativeWebView.postMessage.bind(window.ReactNativeWebView))(s)},${JSON.stringify(token)})})();true;`
-
-/** JSON as a JS string literal, safe in any engine (U+2028/2029 escaped). */
-const literal = (value: string): string =>
-  JSON.stringify(value).replace(/\u2028/g, '\\u2028').replace(/\u2029/g, '\\u2029')
+  `(function(){var rn=window.ReactNativeWebView,p=rn&&rn.postMessage&&rn.postMessage.bind(rn);${PAGE_BUNDLE}.bootMain(window,function(s){(p||window.ReactNativeWebView.postMessage.bind(window.ReactNativeWebView))(s)},${literal(token)})})();true;`
 
 /** The script for one call: fixed source, arguments as a JSON string. */
 export const callScript = (argsJson: string): string =>

@@ -1,5 +1,6 @@
 import { join, relative } from 'node:path'
 
+import { escapeRegex } from '../shared/escape-regex'
 import type { ReadFs } from './detect'
 
 /** A variable the scan found, and the file (relative to the app) that creates it. */
@@ -21,7 +22,7 @@ const TESTS = /\.(test|spec)\.|(^|\/)__tests__\//
 
 const imports = (text: string, module: string) =>
   new RegExp(
-    `(from\\s+|require\\(\\s*)['"]${module.replace(/[.]/g, '\\.')}(/[\\w./-]+)?['"]`,
+    `(from\\s+|require\\(\\s*)['"]${escapeRegex(module)}(/[\\w./-]+)?['"]`,
   ).test(text)
 
 // `: Type` between the name and `=`, as in `export const storage: MMKV = new MMKV()`.

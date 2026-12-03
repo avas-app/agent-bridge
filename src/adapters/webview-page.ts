@@ -249,7 +249,8 @@ export function pageMain(
     try {
       text = norm(el.labels && el.labels[0] ? el.labels[0].textContent : '')
       if (!text && el.id) {
-        const l = doc.querySelector(`label[for="${String(el.id).replace(/"/g, '\\"')}"]`)
+        // Compared as strings: an id can hold characters a selector would need escaped.
+        const l: any = Array.from(doc.querySelectorAll('label')).find((x: any) => x.getAttribute('for') === el.id) // oxlint-disable-line no-explicit-any
         text = norm(l ? l.textContent : '')
       }
     } catch {
