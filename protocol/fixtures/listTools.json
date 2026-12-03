@@ -1,0 +1,13 @@
+{
+  "from": "daemon",
+  "type": "listTools",
+  "valid": [
+    {
+      "name": "request",
+      "message": {
+        "type": "listTools"
+      }
+    }
+  ],
+  "invalid": []
+}

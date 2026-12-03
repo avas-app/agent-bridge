@@ -1,5 +1,6 @@
 // Runs only after a connection failed: look for Metro on the ports agents
 // usually pick and say where it is. Never connects there (#69).
+import { DaemonError } from './daemon'
 import { listSessions } from './session/state'
 
 const range = (from: number, to: number) =>
@@ -127,6 +128,19 @@ async function refused(metro: string): Promise<boolean> {
  * and "no app" gains its likely causes. Other errors pass through.
  */
 export async function explainConnectError(
+  error: unknown,
+  metro: string,
+  device?: string,
+): Promise<unknown> {
+  if (error instanceof DaemonError) return error
+  const explained = await explainMetro(error, metro, device)
+  const note = (error as { daemonNote?: string } | null)?.daemonNote
+  return note
+    ? new Error(`${(explained as Error).message}\n${note}`, { cause: error })
+    : explained
+}
+
+async function explainMetro(
   error: unknown,
   metro: string,
   device?: string,

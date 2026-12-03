@@ -95,7 +95,7 @@ const shortHash = (text: string) =>
  * Unix socket paths are capped near 104 bytes and macOS's $TMPDIR is long, so
  * a long path moves to a short private directory under /tmp.
  */
-function socketPath(name: string, dir: string): string {
+export function socketPath(name: string, dir: string): string {
   if (process.platform === 'win32')
     return `\\\\.\\pipe\\agent-bridge-${shortHash(dir)}-${name}`
   const path = join(dir, `${name}.sock`)

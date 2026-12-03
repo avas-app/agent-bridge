@@ -1,0 +1,242 @@
+{
+  "from": "app",
+  "type": "hello",
+  "valid": [
+    {
+      "name": "native app",
+      "message": {
+        "type": "hello",
+        "protocolVersion": 1,
+        "device": {
+          "deviceId": "k3j9x1ab",
+          "name": "Demo",
+          "platform": "ios",
+          "protocol": 1,
+          "loadId": "p0q8r7s6",
+          "runtime": "ios",
+          "tools": [
+            {
+              "name": "bridge.ping",
+              "description": "Answers pong"
+            },
+            {
+              "name": "counter.add"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "with a session token",
+      "message": {
+        "type": "hello",
+        "protocolVersion": 1,
+        "device": {
+          "deviceId": "k3j9x1ab",
+          "name": "Demo",
+          "platform": "ios",
+          "protocol": 1,
+          "loadId": "p0q8r7s6",
+          "runtime": "ios",
+          "tools": [
+            {
+              "name": "bridge.ping",
+              "description": "Answers pong"
+            },
+            {
+              "name": "counter.add"
+            }
+          ]
+        },
+        "token": "s3cret"
+      }
+    },
+    {
+      "name": "without runtime or loadId",
+      "message": {
+        "type": "hello",
+        "protocolVersion": 1,
+        "device": {
+          "deviceId": "k3j9x1ab",
+          "name": "Demo",
+          "platform": "ios",
+          "protocol": 1,
+          "tools": [
+            {
+              "name": "bridge.ping",
+              "description": "Answers pong"
+            },
+            {
+              "name": "counter.add"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "nitroui, no tools",
+      "message": {
+        "type": "hello",
+        "protocolVersion": 1,
+        "device": {
+          "deviceId": "k3j9x1ab",
+          "name": "Demo",
+          "platform": "android",
+          "protocol": 1,
+          "loadId": "p0q8r7s6",
+          "runtime": "nitroui",
+          "tools": []
+        }
+      }
+    }
+  ],
+  "invalid": [
+    {
+      "name": "no protocolVersion",
+      "message": {
+        "type": "hello",
+        "device": {
+          "deviceId": "k3j9x1ab",
+          "name": "Demo",
+          "platform": "ios",
+          "protocol": 1,
+          "loadId": "p0q8r7s6",
+          "runtime": "ios",
+          "tools": [
+            {
+              "name": "bridge.ping",
+              "description": "Answers pong"
+            },
+            {
+              "name": "counter.add"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "protocolVersion is a string",
+      "message": {
+        "type": "hello",
+        "protocolVersion": "1",
+        "device": {
+          "deviceId": "k3j9x1ab",
+          "name": "Demo",
+          "platform": "ios",
+          "protocol": 1,
+          "loadId": "p0q8r7s6",
+          "runtime": "ios",
+          "tools": [
+            {
+              "name": "bridge.ping",
+              "description": "Answers pong"
+            },
+            {
+              "name": "counter.add"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "no device",
+      "message": {
+        "type": "hello",
+        "protocolVersion": 1
+      }
+    },
+    {
+      "name": "empty deviceId",
+      "message": {
+        "type": "hello",
+        "protocolVersion": 1,
+        "device": {
+          "deviceId": "",
+          "name": "Demo",
+          "platform": "ios",
+          "protocol": 1,
+          "loadId": "p0q8r7s6",
+          "runtime": "ios",
+          "tools": [
+            {
+              "name": "bridge.ping",
+              "description": "Answers pong"
+            },
+            {
+              "name": "counter.add"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "unknown runtime",
+      "message": {
+        "type": "hello",
+        "protocolVersion": 1,
+        "device": {
+          "deviceId": "k3j9x1ab",
+          "name": "Demo",
+          "platform": "ios",
+          "protocol": 1,
+          "loadId": "p0q8r7s6",
+          "runtime": "flutter",
+          "tools": [
+            {
+              "name": "bridge.ping",
+              "description": "Answers pong"
+            },
+            {
+              "name": "counter.add"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "a tool without a name",
+      "message": {
+        "type": "hello",
+        "protocolVersion": 1,
+        "device": {
+          "deviceId": "k3j9x1ab",
+          "name": "Demo",
+          "platform": "ios",
+          "protocol": 1,
+          "loadId": "p0q8r7s6",
+          "runtime": "ios",
+          "tools": [
+            {
+              "description": "x"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "token is not a string",
+      "message": {
+        "type": "hello",
+        "protocolVersion": 1,
+        "device": {
+          "deviceId": "k3j9x1ab",
+          "name": "Demo",
+          "platform": "ios",
+          "protocol": 1,
+          "loadId": "p0q8r7s6",
+          "runtime": "ios",
+          "tools": [
+            {
+              "name": "bridge.ping",
+              "description": "Answers pong"
+            },
+            {
+              "name": "counter.add"
+            }
+          ]
+        },
+        "token": 42
+      }
+    }
+  ]
+}

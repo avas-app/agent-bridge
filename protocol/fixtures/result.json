@@ -1,0 +1,104 @@
+{
+  "from": "app",
+  "type": "result",
+  "valid": [
+    {
+      "name": "ok",
+      "message": {
+        "type": "result",
+        "id": "d1",
+        "from": "k3j9x1ab",
+        "ok": true,
+        "value": "pong",
+        "ms": 0.4
+      }
+    },
+    {
+      "name": "ok with no value",
+      "message": {
+        "type": "result",
+        "id": "d2",
+        "from": "k3j9x1ab",
+        "ok": true,
+        "ms": 1
+      }
+    },
+    {
+      "name": "failed",
+      "message": {
+        "type": "result",
+        "id": "d3",
+        "from": "k3j9x1ab",
+        "ok": false,
+        "error": "Unknown tool \"x\"",
+        "ms": 0
+      }
+    },
+    {
+      "name": "with logs and undo state",
+      "message": {
+        "type": "result",
+        "id": "d4",
+        "from": "k3j9x1ab",
+        "ok": true,
+        "value": {
+          "count": 2
+        },
+        "ms": 2,
+        "logs": [
+          {
+            "level": "error",
+            "message": "boom",
+            "at": 1790000000000,
+            "during": "counter.add"
+          }
+        ],
+        "loadId": "p0q8r7s6",
+        "pending": [
+          "store"
+        ],
+        "journal": 1
+      }
+    }
+  ],
+  "invalid": [
+    {
+      "name": "no from",
+      "message": {
+        "type": "result",
+        "id": "d1",
+        "ok": true,
+        "ms": 0
+      }
+    },
+    {
+      "name": "ok is a string",
+      "message": {
+        "type": "result",
+        "id": "d1",
+        "from": "a",
+        "ok": "yes",
+        "ms": 0
+      }
+    },
+    {
+      "name": "failed without error",
+      "message": {
+        "type": "result",
+        "id": "d1",
+        "from": "a",
+        "ok": false,
+        "ms": 0
+      }
+    },
+    {
+      "name": "no ms",
+      "message": {
+        "type": "result",
+        "id": "d1",
+        "from": "a",
+        "ok": true
+      }
+    }
+  ]
+}

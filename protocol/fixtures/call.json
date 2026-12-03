@@ -1,0 +1,67 @@
+{
+  "from": "daemon",
+  "type": "call",
+  "valid": [
+    {
+      "name": "no arguments",
+      "message": {
+        "type": "call",
+        "id": "d1",
+        "tool": "bridge.ping"
+      }
+    },
+    {
+      "name": "with arguments",
+      "message": {
+        "type": "call",
+        "id": "d2",
+        "tool": "counter.add",
+        "args": [
+          2,
+          {
+            "note": "café 😀"
+          },
+          null
+        ]
+      }
+    },
+    {
+      "name": "from a session",
+      "message": {
+        "type": "call",
+        "id": "d3",
+        "tool": "bridge.restore",
+        "args": [],
+        "journalAck": "3",
+        "journalKey": "0f1e2d3c"
+      }
+    }
+  ],
+  "invalid": [
+    {
+      "name": "no id",
+      "message": {
+        "type": "call",
+        "tool": "bridge.ping"
+      }
+    },
+    {
+      "name": "no tool",
+      "message": {
+        "type": "call",
+        "id": "d1"
+      }
+    },
+    {
+      "name": "args is not an array",
+      "message": {
+        "type": "call",
+        "id": "d1",
+        "tool": "counter.add",
+        "args": {
+          "by": 2
+        }
+      }
+    }
+  ]
+}

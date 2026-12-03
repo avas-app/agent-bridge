@@ -2,17 +2,17 @@ import WebSocket from 'ws'
 
 import type { CallMessage, DeviceInfo, ResultMessage } from '../shared/protocol'
 
-export type TransportName = 'expo' | 'cdp'
+export type TransportName = 'daemon' | 'expo' | 'cdp'
 
 /**
  * What stays the same when an app reloads: its deviceId is new on every
  * bridge start, but the name it gives, its platform and (over CDP) the
  * debugger target don't change.
  */
-export type AppPin = { name: string; platform: string; target?: string }
+export type AppPin = { name: string; platform: string; runtime?: string; target?: string }
 
 export const describePin = (pin: AppPin) =>
-  `${pin.name} (${pin.platform}${pin.target ? `, ${pin.target}` : ''})`
+  `${pin.name} (${[pin.platform, pin.runtime, pin.target].filter(Boolean).join(', ')})`
 
 export type Connection = {
   transport: TransportName
@@ -26,6 +26,8 @@ export type Connection = {
     extra?: Pick<CallMessage, 'journalAck' | 'journalKey'>,
   ) => Promise<ResultMessage>
   close: () => void
+  /** Events the app sent. Only the daemon transport carries them. */
+  onEvent?: (listener: (name: string, data: unknown) => void) => void
 }
 
 /** How long a socket may take to open (TCP connect plus the upgrade). */

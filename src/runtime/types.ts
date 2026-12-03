@@ -61,6 +61,8 @@ export type Tools = Record<string, ToolDefinition>
 
 export type TransportContext = {
   info: () => DeviceInfo
+  /** host:port of the dev server the app's code came from, when the host knows it. */
+  devServerHost?: () => string | null | undefined
   dispatch: (call: CallMessage) => Promise<ResultMessage>
 }
 

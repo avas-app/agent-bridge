@@ -1,6 +1,7 @@
 import type { DeviceInfo, LogEntry, ToolInfo } from '../shared/protocol'
 import type { TransportName } from './connection'
 import { callTimeout } from './call-timeout'
+import { daemonAppName, daemonStatus } from './daemon'
 import { listCdpTargets, metroHost } from './discover'
 import { listExpoDevices } from './expo'
 import { explainConnectError } from './metro-hint'
@@ -11,7 +12,7 @@ export type ConnectOptions = {
   metro?: string
   /** Part of the app's name or device name, when more than one is connected. */
   device?: string
-  /** "auto" tries Expo's socket first and falls back to CDP. */
+  /** "auto" tries a running `agent-bridge daemon`, then Expo's socket, then CDP. */
   transport?: 'auto' | TransportName
   /** Per-call timeout. Default 10 s; stretched when a call's own `timeoutMs` argument is longer. */
   timeoutMs?: number
@@ -92,16 +93,23 @@ export type ListedDevice = {
   tools?: number
 }
 
-/** Apps with the bridge on Expo's socket, plus every React Native page Metro knows. */
+/** Apps on a running daemon, apps with the bridge on Expo's socket, then every React Native page Metro knows. */
 export async function listDevices(
   options: Pick<ConnectOptions, 'metro'> = {},
 ): Promise<ListedDevice[]> {
   const metro = metroHost(options.metro)
-  const [expo, cdp] = await Promise.all([
+  const [daemon, expo, cdp] = await Promise.all([
+    daemonStatus(),
     listExpoDevices(metro).catch(() => []),
     listCdpTargets(metro).catch(() => []),
   ])
   return [
+    ...(daemon?.apps ?? []).map((d) => ({
+      transport: 'daemon' as const,
+      name: daemonAppName(d),
+      deviceId: d.deviceId,
+      tools: d.tools.length,
+    })),
     ...expo.map((d) => ({
       transport: 'expo' as const,
       name: d.name,
@@ -128,5 +136,5 @@ export {
 } from './flow'
 export { type SessionConnectOptions, connectSession } from './session/client'
 export { type SessionState, listSessions } from './session/state'
-export type { DeviceInfo, LogEntry, ToolInfo } from '../shared/protocol'
+export type { DeviceInfo, LogEntry, Runtime, ToolInfo } from '../shared/protocol'
 export type { TransportName } from './connection'

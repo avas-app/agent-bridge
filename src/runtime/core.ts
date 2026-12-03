@@ -41,12 +41,14 @@ export function startBridge(
     deviceId,
     name: options.name ?? host.platform,
     platform: host.platform,
+    runtime: host.runtime,
     protocol: PROTOCOL_VERSION,
     loadId,
     tools: registry.list(),
   })
   const context: TransportContext = {
     info,
+    devServerHost: () => host.devServerHost?.(),
     dispatch: (call) => registry.dispatch(call, deviceId),
   }
   const stops = (options.transports ?? [cdpTransport()]).map((t) =>

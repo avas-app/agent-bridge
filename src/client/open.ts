@@ -5,6 +5,7 @@ import {
   OpenGaveUp,
   type TransportName,
 } from './connection'
+import { connectDaemon, NoDaemon, NoDaemonApp } from './daemon'
 import { metroHost } from './discover'
 import { connectExpo } from './expo'
 
@@ -15,7 +16,7 @@ export type OpenOptions = {
   pin?: AppPin
   transport?: 'auto' | TransportName
   /**
-   * Give up on each transport (Expo's socket, then CDP) after this long,
+   * Give up on each transport (the daemon, Expo's socket, then CDP) after this long,
    * whatever step is stuck. Budgeted separately so a slow Expo upgrade
    * doesn't leave CDP no time. Default 15 s.
    */
@@ -61,18 +62,42 @@ function phase(
     if (!signal.aborted) throw error
     throw new OpenGaveUp(
       timeout.aborted
-        ? `Timed out after ${ms} ms opening a connection to Metro`
+        ? `Timed out after ${ms} ms opening a connection`
         : 'Connecting was aborted',
     )
   })
 }
 
-/** A raw connection to one app: Expo's socket first, then CDP, unless forced. */
+/** A raw connection to one app: the daemon first, then Expo's socket, then CDP, unless forced. */
 export async function openConnection(
   options: OpenOptions = {},
 ): Promise<Connection> {
-  const metro = metroHost(options.metro)
   const want = options.transport ?? 'auto'
+  let daemonNote: string | undefined
+  if (want === 'auto' || want === 'daemon') {
+    try {
+      return await phase(options, (signal) =>
+        connectDaemon(options.device, signal, options.pin),
+      )
+    } catch (error) {
+      if (want === 'daemon' || options.signal?.aborted) throw error
+      if (error instanceof NoDaemonApp) daemonNote = error.message
+      else if (!(error instanceof NoDaemon) && !(error instanceof OpenGaveUp)) throw error
+    }
+  }
+  try {
+    return await openThroughMetro(options, want)
+  } catch (error) {
+    if (daemonNote) Object.assign(error as Error, { daemonNote })
+    throw error
+  }
+}
+
+async function openThroughMetro(
+  options: OpenOptions,
+  want: 'auto' | TransportName,
+): Promise<Connection> {
+  const metro = metroHost(options.metro)
   let expoError: unknown
   if (want !== 'cdp') {
     try {

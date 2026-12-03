@@ -45,7 +45,7 @@ export type DaemonOptions = {
   healthMs?: number
   /** How long calls after app.reload wait for the new bridge. Default 20 s. */
   reloadWaitMs?: number
-  /** Longest each transport (Expo, then CDP) may take in one reconnect attempt. Default 12 s. */
+  /** Longest each transport (daemon, Expo, then CDP) may take in one reconnect attempt. Default 12 s. */
   attemptMs?: number
   /** Pause between tries to re-arm the journal after a reload. Default 1 s. */
   adoptRetryMs?: number
@@ -191,7 +191,7 @@ export async function runSessionDaemon(
     const owner = listSessions(dir).find(
       (s) =>
         s.name !== name &&
-        s.metro === metro &&
+        (s.metro === metro || (s.transport === 'daemon' && c.transport === 'daemon')) &&
         s.device.deviceId === c.device.deviceId,
     )
     if (!owner) return

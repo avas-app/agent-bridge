@@ -89,6 +89,8 @@ Every app also gets `screen.snapshot` (one short line per element), `screen.pres
 
 Most flows need the app in a known state first, such as a user signed in locally with every request mocked. Define that once as a [scenario](docs/scenarios.md).
 
+Apps reach the agent over one of three transports: `expoTransport()` (Expo's dev server), `cdpTransport()` (Metro's debugger, the default) or `daemonTransport()`, which dials out to [`agent-bridge daemon`](docs/cli.md#daemon) and needs neither.
+
 ## From the agent
 
 ```sh
