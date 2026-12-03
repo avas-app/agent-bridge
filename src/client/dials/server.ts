@@ -107,6 +107,17 @@ async function callTool(
   }
 }
 
+/** An unexpected failure: the details go to the server's log, never to the client. */
+function fail(res: ServerResponse, status: number, error: unknown) {
+  console.error('dials request failed:', error)
+  json(res, status, { error: 'Request failed; see the dials server log' })
+}
+
+const json = (res: ServerResponse, status: number, body: unknown) => {
+  res.writeHead(status, { 'content-type': 'application/json', 'cache-control': 'no-store' })
+  res.end(JSON.stringify(body))
+}
+
 class CommitBusyError extends Error {
   constructor() {
     super('A commit is already in flight; wait for it or cancel it')
@@ -379,13 +390,13 @@ export function createDialsServer(options: DialsServerOptions = {}) {
   }
 
   async function requestCommit(body: { ids?: unknown; note?: unknown; revertOthers?: unknown; kept?: unknown }) {
-    if (!Array.isArray(body.ids) || !body.ids.length) throw new Error('ids must be a non-empty list')
+    if (!Array.isArray(body.ids) || !body.ids.length) return { refused: 'ids must be a non-empty list' }
     const ids = body.ids.map(String)
     // What the panel showed as kept: a Keep still on its way to /api/keep counts too.
     const shownKept = new Set(Array.isArray(body.kept) ? body.kept.map(String) : [])
     const { dials } = await snapshot()
     const unknown = ids.filter((id) => !dials.some((d) => d.id === id))
-    if (unknown.length) throw new Error(`Unknown dials: ${unknown.join(', ')}`)
+    if (unknown.length) return { refused: `Unknown dials: ${unknown.join(', ')}` }
     const commit: CommitRequest = {
       id: randomUUID(),
       ids,
@@ -407,7 +418,7 @@ export function createDialsServer(options: DialsServerOptions = {}) {
       if (inFlight(current)) throw new CommitBusyError()
       return commit
     })
-    return commit
+    return { commit }
   }
 
   async function setDial(id: string, value: unknown, only?: string[], save?: false) {
@@ -419,11 +430,6 @@ export function createDialsServer(options: DialsServerOptions = {}) {
         ...(await callTool(session, 'dial.set', [id, value], save)),
       })),
     )
-  }
-
-  const json = (res: ServerResponse, status: number, body: unknown) => {
-    res.writeHead(status, { 'content-type': 'application/json', 'cache-control': 'no-store' })
-    res.end(JSON.stringify(body))
   }
 
   const readBody = (req: IncomingMessage) =>
@@ -517,15 +523,16 @@ export function createDialsServer(options: DialsServerOptions = {}) {
               return json(res, 200, { commit })
             }
             default: {
-              const commit = await requestCommit(body)
+              const requested = await requestCommit(body)
+              if ('refused' in requested) return json(res, 400, { error: requested.refused })
               void poll()
               void deliver()
-              return json(res, 200, { commit })
+              return json(res, 200, requested)
             }
           }
         } catch (error) {
           if (error instanceof CommitBusyError) return json(res, 409, { error: error.message })
-          return json(res, 400, { error: error instanceof Error ? error.message : String(error) })
+          return fail(res, 400, error)
         }
       }
       if (req.method === 'GET' && url.pathname === '/api/events') {
@@ -551,7 +558,7 @@ export function createDialsServer(options: DialsServerOptions = {}) {
       }
       json(res, 404, { error: 'Not found' })
     } catch (error) {
-      if (!res.headersSent) json(res, 500, { error: error instanceof Error ? error.message : String(error) })
+      if (!res.headersSent) fail(res, 500, error)
       else res.end()
     }
   })

@@ -6,8 +6,13 @@ const within = (ms: number, signal?: AbortSignal) =>
 
 export const DEFAULT_METRO = 'localhost:8081'
 
-const stripScheme = (metro: string) =>
-  metro.replace(/^https?:\/\//, '').replace(/\/+$/, '')
+const stripScheme = (metro: string) => {
+  const host = metro.replace(/^https?:\/\//, '')
+  // Not /\/+$/: it backtracks quadratically on a long run of slashes.
+  let end = host.length
+  while (host[end - 1] === '/') end--
+  return host.slice(0, end)
+}
 
 /** The Metro given by flag or env, or undefined: session matching only uses what was asked for. */
 export function explicitMetro(metro?: string): string | undefined {
