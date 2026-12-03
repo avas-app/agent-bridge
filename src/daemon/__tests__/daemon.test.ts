@@ -62,6 +62,7 @@ function fakeApp(d: AppDaemon, { token, origin, deaf, ...device }: FakeOptions =
   const ws = new WebSocket(d.url, origin ? { origin } : undefined)
   const received: Array<Record<string, any>> = []
   const closed = new Promise<void>((resolve) => ws.once('close', () => resolve()))
+  let muted = deaf
   const welcomed = new Promise<void>((resolve, reject) => {
     ws.on('error', reject)
     ws.once('close', () => reject(new Error(received.at(-1)?.message ?? 'closed')))
@@ -72,7 +73,7 @@ function fakeApp(d: AppDaemon, { token, origin, deaf, ...device }: FakeOptions =
       const m = JSON.parse(String(data))
       received.push(m)
       if (m.type === 'welcome') resolve()
-      if (deaf) return
+      if (muted) return
       if (m.type === 'listTools') ws.send(JSON.stringify({ type: 'toolsChanged', tools: info.tools }))
       if (m.type !== 'call' || m.tool === 'hang') return
       const reply = { type: 'result', id: m.id, from: info.deviceId, ms: 0 }
@@ -92,6 +93,9 @@ function fakeApp(d: AppDaemon, { token, origin, deaf, ...device }: FakeOptions =
     received,
     welcomed,
     closed,
+    mute: () => {
+      muted = true
+    },
     send: (m: unknown) => ws.send(JSON.stringify(m)),
     close: async () => {
       ws.close()
@@ -321,12 +325,24 @@ describe('agent-bridge daemon', () => {
   })
 
   test('drops an app that does not answer when a client attaches', async () => {
-    const d = await daemon()
+    const d = await daemon({ attachMs: 300 })
     const dead = fakeApp(d, { deaf: true })
     await dead.welcomed
     await expect(connectDaemon()).rejects.toThrow('did not answer')
     await dead.closed
     expect(await listDevices({ metro: METRO })).toEqual([])
+  })
+
+  test('keeps an app that is busy with a call when another client attaches', async () => {
+    const d = await daemon({ attachMs: 300 })
+    const app = fakeApp(d, { tools: [{ name: 'hang' }, { name: 'bridge.ping' }] })
+    await app.welcomed
+    const first = await bridge()
+    first.call('hang').catch(() => {})
+    await Bun.sleep(50)
+    app.mute()
+    await expect(connectDaemon()).rejects.toThrow('busy')
+    expect(app.ws.readyState).toBe(WebSocket.OPEN)
   })
 
   test('limits what a socket can send, before and after hello', async () => {

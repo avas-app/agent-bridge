@@ -5,6 +5,8 @@ import { createInterface } from 'node:readline'
 import { type WebSocket, WebSocketServer } from 'ws'
 
 import type { AppPin } from '../client/connection'
+import { createGate } from './gate'
+import { isLoopback } from './loopback'
 import { type DeviceInfo, PROTOCOL_VERSION, type ResultMessage } from '../shared/protocol'
 import {
   type AppMessage,
@@ -35,8 +37,10 @@ export type AppDaemonOptions = {
   heartbeatMs?: number
   /** How long an older app with the same pin has to answer before it is taken for a leftover of a reload. Default 2 s. */
   probeMs?: number
-  /** How long a new socket has to say hello. Default 5 s. */
+  /** How long a new socket has to say hello. Default 2 s. */
   helloMs?: number
+  /** How long an app has to answer when a client attaches. Default 3 s. */
+  attachMs?: number
 }
 
 export type AppDaemon = {
@@ -67,14 +71,10 @@ type App = {
 /** Fits the largest reply, a `screen.capture` of about 4 MB of base64, with room to spare. */
 const MAX_FRAME = 16 * 1024 * 1024
 const MAX_HELLO = 64 * 1024
-/** Sockets that haven't said a good hello; with MAX_FRAME, bounds what strangers can make the daemon buffer. */
-const MAX_WAITING = 16
 const MIN_TOKEN = 16
 const REFUSE_MS = 500
-const ATTACH_MS = 1000
 
-export const isLoopback = (host: string) =>
-  host === 'localhost' || host === '::1' || /^127(\.\d{1,3}){3}$/.test(host)
+export { isLoopback } from './loopback'
 
 /** The hosts a simulator or emulator reaches this machine's loopback by. */
 const LOCAL_ORIGINS = new Set(['localhost', '127.0.0.1', '[::1]', '10.0.2.2', '10.0.3.2'])
@@ -225,16 +225,12 @@ export async function runAppDaemon(options: AppDaemonOptions = {}): Promise<AppD
       token !== undefined || localOrigin(origin || undefined),
   })
   const alive = new WeakSet<WebSocket>()
-  let waiting = 0
-  wss.on('connection', (ws) => {
+  const gate = createGate()
+  wss.on('connection', (ws, req) => {
     ws.on('error', () => {})
-    if (waiting >= MAX_WAITING) return ws.terminate()
-    waiting++
-    let held = true
-    const release = () => {
-      if (held) waiting--
-      held = false
-    }
+    const address = req.socket.remoteAddress ?? ''
+    const release = gate.admit(address)
+    if (!release) return ws.terminate()
     let app: App | undefined
     let greeted = false
     let penalised = false
@@ -245,7 +241,7 @@ export async function runAppDaemon(options: AppDaemonOptions = {}): Promise<AppD
       toApp(ws, { type: 'error', code, message })
       ws.close(1008, code)
     }
-    const helloTimer = setTimeout(() => ws.terminate(), options.helloMs ?? 5000)
+    const helloTimer = setTimeout(() => ws.terminate(), options.helloMs ?? 2000)
     const join = async (device: DeviceInfo) => {
       const same = apps.get(device.deviceId)
       if (same) {
@@ -302,6 +298,7 @@ export async function runAppDaemon(options: AppDaemonOptions = {}): Promise<AppD
       if (token !== undefined && !sameToken(message.token, token)) {
         greeted = true
         penalised = true
+        gate.failed(address)
         clearTimeout(helloTimer)
         setTimeout(() => {
           release()
@@ -315,6 +312,7 @@ export async function runAppDaemon(options: AppDaemonOptions = {}): Promise<AppD
           `this daemon speaks protocol ${PROTOCOL_VERSION}, the app ${message.protocolVersion}`,
         )
       greeted = true
+      gate.succeeded(address)
       clearTimeout(helloTimer)
       release()
       void join(message.device)
@@ -344,8 +342,14 @@ export async function runAppDaemon(options: AppDaemonOptions = {}): Promise<AppD
       client.send({ id: req.id, apps: devices, rivals: others, listening: url })
     } else if (req.op === 'attach') {
       const app = apps.get(req.deviceId)
-      if (app && !(await refresh(app, ATTACH_MS)) && apps.get(req.deviceId) === app) {
-        const error = `${app.device.name} did not answer within ${ATTACH_MS} ms, so the daemon dropped it; it can reconnect once its code runs`
+      const attachMs = options.attachMs ?? 3000
+      if (app && !(await refresh(app, attachMs)) && apps.get(req.deviceId) === app) {
+        // Calls in flight mean its code runs and is only busy; a reload leftover has none.
+        if (app.pending.size > 0) {
+          client.send({ id: req.id, error: `${app.device.name} is busy and did not answer within ${attachMs} ms; try again` })
+          return
+        }
+        const error = `${app.device.name} did not answer within ${attachMs} ms, so the daemon dropped it; it can reconnect once its code runs`
         drop(app, 'did not answer when a client attached')
         client.send({ id: req.id, error })
         return

@@ -8,7 +8,7 @@
 
 ## The daemon
 
-`agent-bridge daemon` listens on `127.0.0.1` with no token, and refuses web pages from other origins. Any other `--host` needs `--token` (at least 16 characters; `--token auto` makes a random one), a wrong one is answered only after 500 ms, and the socket is plain `ws://`, so keep it on a network you trust (such as Tailscale). The CLI side is a unix socket only your user can open.
+`agent-bridge daemon` listens on `127.0.0.1` with no token, and refuses web pages from other origins. Any other `--host` needs `--token` (at least 16 characters; `--token auto` makes a random one), a wrong one is answered only after 500 ms, an address that sends 5 wrong ones is locked out for a minute (doubling each time), each remote address may hold only 4 sockets before hello (apps on this machine never share that pool), and the socket is plain `ws://`, so keep it on a network you trust (such as Tailscale). The CLI side is a unix socket only your user can open.
 
 ## Storage values
 
