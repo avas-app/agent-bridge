@@ -36,6 +36,7 @@ dependencies {
 }
 
 tasks.withType<Test>().configureEach {
+    testLogging.exceptionFormat = org.gradle.api.tasks.testing.logging.TestExceptionFormat.FULL
     systemProperty("agentBridge.fixtures", rootDir.resolve("../../protocol/fixtures").path)
     systemProperty("agentBridge.api", rootDir.resolve("api-test/api.txt").path)
 }
