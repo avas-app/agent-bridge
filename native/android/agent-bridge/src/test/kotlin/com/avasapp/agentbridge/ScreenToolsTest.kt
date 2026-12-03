@@ -153,6 +153,28 @@ class ScreenToolsTest {
     }
 
     @Test
+    fun `refuses to press through a disabled ancestor`() {
+        val row = LinearLayout(activity).apply {
+            setOnClickListener { count = 1 }
+            setOnLongClickListener { count = 2; true }
+            isEnabled = false
+            addView(TextView(activity).apply { tag = "inner"; text = "Inner" }, LinearLayout.LayoutParams(100, 20))
+        }
+        val box = LinearLayout(activity).apply {
+            isEnabled = false
+            addView(Button(activity).apply { tag = "boxed"; setOnClickListener { count = 3 } }, LinearLayout.LayoutParams(100, 40))
+        }
+        show(row, box)
+        for (call in listOf("""["inner"]""", """["inner", {"long":true}]""", """["boxed"]""")) {
+            val error = assertThrows(IllegalArgumentException::class.java) { press(call) }
+            assertTrue(error.message!!, "disabled" in error.message!!)
+        }
+        assertEquals(0, count)
+        press("""["inner", {"force":true}]""")
+        assertEquals(1, count)
+    }
+
+    @Test
     fun `fills and submits`() {
         show(*form())
         val reply = fill("""["Name", "Ada", {"submit":true}]""").jsonObject

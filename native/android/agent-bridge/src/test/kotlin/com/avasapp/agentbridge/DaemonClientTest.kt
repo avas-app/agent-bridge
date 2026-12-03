@@ -7,6 +7,7 @@ import com.avasapp.agentbridge.internal.DeviceInfo
 import com.avasapp.agentbridge.internal.Hello
 import com.avasapp.agentbridge.internal.ListTools
 import com.avasapp.agentbridge.internal.LogBuffer
+import com.avasapp.agentbridge.internal.Refusal
 import com.avasapp.agentbridge.internal.Registry
 import com.avasapp.agentbridge.internal.Result
 import com.avasapp.agentbridge.internal.Tool
@@ -35,7 +36,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 
-private class FakeDaemon : WebSocketListener() {
+internal class FakeDaemon : WebSocketListener() {
     val received = LinkedBlockingQueue<AppMessage>()
     val sockets = LinkedBlockingQueue<WebSocket>()
     override fun onOpen(webSocket: WebSocket, response: Response) {
@@ -108,6 +109,59 @@ class DaemonClientTest {
         socket.send(ListTools.toJson().toString())
         assertTrue((daemon.next() as ToolsChanged).tools.any { it.name == "bridge.ping" })
         assertNull(daemon.received.poll(200, TimeUnit.MILLISECONDS))
+    }
+
+    @Test
+    fun `answers a call it can't parse when the id is readable`() {
+        val socket = connect()
+        socket.send("""{"type":"call","id":"d9","tool":""}""")
+        val result = daemon.result()
+        assertEquals("d9", result.id)
+        assertFalse(result.ok)
+        assertTrue(result.error!!, "tool" in result.error!!)
+    }
+
+    @Test
+    fun `a reply that can't be built is a failed result`() {
+        registry.add("deep", Tool(null) { (1..200_000).fold(JsonArray(emptyList())) { inner, _ -> JsonArray(listOf(inner)) } })
+        val socket = connect()
+        socket.send(Call("d1", "deep").toJson().toString())
+        assertFalse(daemon.result().ok)
+    }
+
+    @Test
+    fun `a dispatch or tool list that throws doesn't escape the client`() {
+        client.stop()
+        val warnings = LinkedBlockingQueue<String>()
+        var broken = false
+        server.enqueue(MockResponse().withWebSocketUpgrade(daemon))
+        client = DaemonClient(
+            "ws://${server.hostName}:${server.port}",
+            "s3cret",
+            info = {
+                check(!broken) { "no tool list" }
+                DeviceInfo("dev1", "Demo", "android", 1.0, "android", "load1", registry.list())
+            },
+            dispatch = { error("no dispatch") },
+            warn = { warnings.add(it) },
+        )
+        daemon.sockets.clear()
+        daemon.received.clear()
+        client.start()
+        val socket = connect()
+        socket.send(Call("d1", "bridge.ping").toJson().toString())
+        assertTrue("no dispatch" in daemon.result().error!!)
+        broken = true
+        socket.send(ListTools.toJson().toString())
+        assertTrue(generateSequence { warnings.poll(5, TimeUnit.SECONDS) }.any { "no tool list" in it })
+    }
+
+    @Test
+    fun `backs off after the daemon refuses the token`() {
+        val socket = connect()
+        socket.send(Refusal("unauthorized", "wrong or missing token").toJson().toString())
+        socket.close(1008, "unauthorized")
+        assertNull(daemon.sockets.poll(1500, TimeUnit.MILLISECONDS))
     }
 
     @Test

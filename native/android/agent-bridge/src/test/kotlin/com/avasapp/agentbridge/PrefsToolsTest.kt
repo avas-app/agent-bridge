@@ -1,6 +1,8 @@
 package com.avasapp.agentbridge
 
 import android.content.Context
+import android.content.ContextWrapper
+import android.content.SharedPreferences
 import com.avasapp.agentbridge.internal.Call
 import com.avasapp.agentbridge.internal.LogBuffer
 import com.avasapp.agentbridge.internal.Registry
@@ -15,9 +17,33 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
+import org.robolectric.Shadows.shadowOf
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
+
+/** Fails commits to one file, and counts reads of the undo journal. */
+private class Faults(base: Context) : ContextWrapper(base) {
+    var failing: String? = null
+    var journalReads = 0
+
+    override fun getSharedPreferences(name: String, mode: Int): SharedPreferences {
+        val real = super.getSharedPreferences(name, mode)
+        return object : SharedPreferences by real {
+            private fun read() {
+                if (name.endsWith(".journal")) journalReads++
+            }
+            override fun getAll(): MutableMap<String, *> = real.all.also { read() }
+            override fun contains(key: String): Boolean = real.contains(key).also { read() }
+            override fun edit(): SharedPreferences.Editor {
+                val editor = real.edit()
+                return object : SharedPreferences.Editor by editor {
+                    override fun commit() = name != failing && editor.commit()
+                }
+            }
+        }
+    }
+}
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34])
@@ -47,6 +73,64 @@ class PrefsToolsTest {
         assertEquals(5L, prefs.getLong("since", 0))
         assertEquals("Ada", prefs.getString("name", null))
         assertTrue(!prefs.contains("flag"))
+    }
+
+    private val user get() = context.getSharedPreferences("user", Context.MODE_PRIVATE)
+
+    private fun restore(from: Registry = registry): Result = runBlocking { from.dispatch(Call("r", "prefs.restore"), "dev1") }
+
+    @Test
+    fun `restore leaves a value the app changed since, and says so`() {
+        user.edit().putString("name", "Ada").putString("city", "Bath").commit()
+        call("prefs.set", """["name", "agent", {"file":"user"}]""")
+        call("prefs.set", """["city", "agent", {"file":"user"}]""")
+        user.edit().putString("name", "Grace").commit()
+        val restored = restore()
+        assertEquals("Grace", user.getString("name", null))
+        assertEquals("Bath", user.getString("city", null))
+        assertTrue(restored.value.toString(), "\"skipped\"" in restored.value.toString() && "name" in restored.value.toString())
+        assertNull(restored.pending)
+    }
+
+    @Test
+    fun `an app update drops the journal`() {
+        user.edit().putInt("n", 1).commit()
+        call("prefs.set", """["n", 2, {"file":"user"}]""")
+        @Suppress("DEPRECATION")
+        shadowOf(context.packageManager).getInternalMutablePackageInfo(context.packageName).versionCode = 7
+        val updated = Registry({ Dispatchers.Unconfined }, LogBuffer(), "load2").also { installAppTools(it, context) }
+        assertNull(restore(updated).pending)
+        assertEquals(2, user.getInt("n", 0))
+    }
+
+    @Test
+    fun `a failed restore keeps only its own entry`() {
+        val faults = Faults(context)
+        val flaky = Registry({ Dispatchers.Unconfined }, LogBuffer(), "load2").also { installAppTools(it, faults) }
+        runBlocking {
+            flaky.dispatch(Call("1", "prefs.set", Json.parseToJsonElement("""["a", 1, {"file":"broken"}]""") as JsonArray), "dev1")
+            flaky.dispatch(Call("2", "prefs.set", Json.parseToJsonElement("""["b", 2, {"file":"user"}]""") as JsonArray), "dev1")
+        }
+        faults.failing = "broken"
+        val failed = restore(flaky)
+        assertTrue(!failed.ok && "broken" in failed.error!!)
+        assertTrue(!user.contains("b"))
+        assertEquals("""["prefs"]""", failed.pending.toString())
+        faults.failing = null
+        assertNull(restore(flaky).pending)
+        assertTrue(!context.getSharedPreferences("broken", Context.MODE_PRIVATE).contains("a"))
+    }
+
+    @Test
+    fun `knows what is pending without reading the disk again`() {
+        val faults = Faults(context)
+        val counted = Registry({ Dispatchers.Unconfined }, LogBuffer(), "load2").also { installAppTools(it, faults) }
+        runBlocking { counted.dispatch(Call("1", "prefs.set", Json.parseToJsonElement("""["a", 1]""") as JsonArray), "dev1") }
+        val before = faults.journalReads
+        val reply = runBlocking { counted.dispatch(Call("2", "bridge.ping"), "dev1") }
+        runBlocking { counted.dispatch(Call("3", "bridge.pending"), "dev1") }
+        assertEquals("""["prefs"]""", reply.pending.toString())
+        assertEquals(before, faults.journalReads)
     }
 
     @Test
