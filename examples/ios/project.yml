@@ -1,0 +1,54 @@
+name: AgentBridgeExample
+options:
+  bundleIdPrefix: dev.agentbridge
+  deploymentTarget:
+    iOS: "15.0"
+packages:
+  AgentBridge:
+    path: ../..
+targets:
+  AgentBridgeExample:
+    type: application
+    platform: iOS
+    sources: [App]
+    dependencies:
+      - package: AgentBridge
+        product: AgentBridge
+    info:
+      path: Generated/Info.plist
+      properties:
+        CFBundleDisplayName: Bridge Example
+        UILaunchScreen: {}
+        NSAppTransportSecurity:
+          NSAllowsLocalNetworking: true
+        UIApplicationSceneManifest:
+          UIApplicationSupportsMultipleScenes: false
+          UISceneConfigurations:
+            UIWindowSceneSessionRoleApplication:
+              - UISceneConfigurationName: Default
+                UISceneDelegateClassName: $(PRODUCT_MODULE_NAME).SceneDelegate
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: dev.agentbridge.example
+        TARGETED_DEVICE_FAMILY: "1"
+        SWIFT_VERSION: "5.0"
+        CODE_SIGNING_ALLOWED: "NO"
+  AgentBridgeUIKitTests:
+    type: bundle.unit-test
+    platform: iOS
+    sources: [Tests]
+    dependencies:
+      - target: AgentBridgeExample
+    settings:
+      base:
+        GENERATE_INFOPLIST_FILE: "YES"
+        SWIFT_VERSION: "5.0"
+        CODE_SIGNING_ALLOWED: "NO"
+schemes:
+  AgentBridgeExample:
+    build:
+      targets:
+        AgentBridgeExample: all
+        AgentBridgeUIKitTests: [test]
+    test:
+      targets: [AgentBridgeUIKitTests]
