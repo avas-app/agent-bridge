@@ -1,5 +1,18 @@
 # @avasapp/agent-bridge
 
+## 0.8.0
+
+### Minor Changes
+
+- Dials (beta): tune a screen's values live and write the picks back to source. In the app, `dial.useColor`, `dial.useNumber`, `dial.useEnum`, `dial.useBoolean`, `dial.useText`, `dial.useToken` (a theme token picked by path) and `dial.useVariant` (whole components) from `@avasapp/agent-bridge/dials` return a value you can change while the app runs; each takes a `desc`. The short names (`dial.number`, ...) still work but are deprecated, since the React Compiler memoises them as plain calls. `useDials({ theme, screen, outline })` in the dev bridge file sets up tokens and their readable names, reports which screens render each dial (`navScreen(ref)` or your own listener) and sets the outline colour; the bridge component returns `<DialsOverlay />` to mark the element a dial changes with four corner brackets.
+- `agent-bridge dials serve` opens a web panel (localhost by default; `--tailscale` or `--host` to reach it from another machine; the key is in the link and stays the same across restarts, `--new-key` replaces it) with controls grouped by Screen, Group or File, a filter for the current screen, an outline on the device while you hover, and before and after crops. It starts a bridge session when the project has none (`--metro`, `--device`, `--idle`; `--no-session` skips it) and stops it on exit. A dial left on its default and untouched for two newer rounds of dial calls (or two hours), or one you press Keep on, moves to a collapsed "Kept as is" section.
+- Picks are saved in `.agent-bridge/dials.json` and survive a session end or an app reload. The panel's Commit button reaches the agent through `dials wait`, or through `dials serve --exec '<cmd>'`, which runs a command on each Commit with the request as JSON on stdin (`dials show` prints it). The agent writes the values into source (kept dials get their default back), removes the dial calls, and reports with `dials commit-status`. Other commands: `dials list`, `resume`, `clear`, `check`. `agent-bridge init` now adds `.agent-bridge/` to the app's `.gitignore`. Docs: docs/dials.md; agent workflow: skills/agent-bridge/references/dials.md.
+
+### Patch Changes
+
+- Dials: adding or removing dial calls no longer crashes the app under Fast Refresh with "Rendered fewer/more hooks"; the app reloads itself when that error appears. `dials commit-status done --reload` also reloads through Metro.
+- Dials panel: the device chip shows the simulator's model instead of a name such as `simlock-<uuid>`, and the outline no longer blinks while a slider is dragged.
+
 ## 0.8.0-beta.5
 
 ### Minor Changes
