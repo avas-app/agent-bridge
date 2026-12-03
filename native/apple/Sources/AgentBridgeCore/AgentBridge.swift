@@ -90,7 +90,7 @@ final class Bridge: @unchecked Sendable {
 
     let registry = Registry()
     private let deviceId = randomId()
-    private let defaults = DefaultsStore()
+    private lazy var defaults = DefaultsStore()
     private let lock = NSLock()
     private var client: DaemonClient?
     private var screen: ScreenTools?
@@ -106,7 +106,7 @@ final class Bridge: @unchecked Sendable {
         let target = url ?? URL(string: "ws://localhost:8099")!
         let registry = registry
         let deviceId = deviceId
-        let installId = installId()
+        let installId = BridgeStorage.standard.installId()
         let appName = name ?? AgentBridgeCore.appName()
         let client = DaemonClient(
             options: DaemonClientOptions(url: target, token: token), registry: registry,
@@ -143,14 +143,6 @@ final class Bridge: @unchecked Sendable {
             addBuiltins(tools.tools())
         }
         screen?.engines.append(engine)
-    }
-
-    private func installId() -> String {
-        let key = "agentBridge.installId"
-        if let id = UserDefaults.standard.string(forKey: key) { return id }
-        let id = randomId() + randomId()
-        UserDefaults.standard.set(id, forKey: key)
-        return id
     }
 }
 #endif

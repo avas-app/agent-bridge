@@ -175,6 +175,219 @@ final class UIKitEngineTests: XCTestCase {
         XCTAssertEqual(result["onScreen"], true)
     }
 
+    private func refusal(_ args: [JSON]) async -> String? {
+        do {
+            _ = try await screen.press(args)
+            return nil
+        } catch {
+            return (error as? ToolError)?.message ?? "\(error)"
+        }
+    }
+
+    func testPressFiresTheEventTheControlListensTo() async throws {
+        var fired: [String] = []
+        func listen(_ control: UIControl, _ name: String, _ event: UIControl.Event) {
+            control.addAction(UIAction { _ in fired.append(name) }, for: event)
+        }
+        let primary = add(UIButton(configuration: .filled(), primaryAction: UIAction(title: "P") { _ in fired.append("init") }), y: 100, id: "init")
+        _ = primary
+        listen(add(UIButton(type: .system), y: 150, id: "primary"), "primary", .primaryActionTriggered)
+        listen(add(UIButton(type: .system), y: 200, id: "touch"), "touch", .touchUpInside)
+        let both = add(UIButton(type: .system), y: 250, id: "both")
+        listen(both, "both.touch", .touchUpInside)
+        listen(both, "both.primary", .primaryActionTriggered)
+        listen(add(UIControl(), y: 300, id: "plain"), "plain", .primaryActionTriggered)
+        let plainBoth = add(UIControl(), y: 350, id: "plainBoth")
+        listen(plainBoth, "plainBoth.touch", .touchUpInside)
+        listen(plainBoth, "plainBoth.primary", .primaryActionTriggered)
+
+        for (id, expected) in [("init", ["init"]), ("primary", ["primary"]), ("touch", ["touch"]),
+                               ("both", ["both.primary", "both.touch"]), ("plain", ["plain"]),
+                               ("plainBoth", ["plainBoth.touch"])] {
+            fired = []
+            _ = try await screen.press([.string(id)])
+            XCTAssertEqual(fired.sorted(), expected, id)
+        }
+        _ = add(UIControl(), y: 400, id: "silent")
+        let error = await refusal(["silent"])
+        XCTAssertNotNil(error, "a control nobody listens to was reported as pressed")
+    }
+
+    func testPressUIKitsOwnButtons() async throws {
+        var done = 0
+        let first = UIViewController()
+        let second = UIViewController()
+        first.tabBarItem = UITabBarItem(title: "Alpha", image: nil, tag: 0)
+        second.tabBarItem = UITabBarItem(title: "Beta", image: nil, tag: 1)
+        second.navigationItem.rightBarButtonItem = UIBarButtonItem(title: "Done", primaryAction: UIAction(title: "Done") { _ in done += 1 })
+        let tabs = UITabBarController()
+        tabs.viewControllers = [first, UINavigationController(rootViewController: second)]
+        window.rootViewController = tabs
+        await screen.engines[0].settle()
+        // The unselected tab has no text in a window this fresh.
+        let other = try XCTUnwrap(try elements(["kinds": ["button"]]).first { $0["text"] == nil }?["rect"])
+        let x = other["x"]!.doubleValue! + other["width"]!.doubleValue! / 2
+        let y = other["y"]!.doubleValue! + other["height"]!.doubleValue! / 2
+        _ = try await screen.press([["at": [.number(x), .number(y)]]])
+        XCTAssertEqual(tabs.selectedIndex, 1)
+        await screen.engines[0].settle()
+        _ = try await screen.press(["Done"])
+        XCTAssertEqual(done, 1)
+    }
+
+    func testPressALabelInANonInteractiveStackInsideAControl() async throws {
+        var taps = 0
+        let control = add(UIControl(), y: 100)
+        control.addAction(UIAction { _ in taps += 1 }, for: .touchUpInside)
+        let label = UILabel(frame: CGRect(x: 0, y: 0, width: 100, height: 30))
+        label.text = "Card"
+        label.accessibilityIdentifier = "card"
+        let content = UIView(frame: control.bounds)
+        content.isUserInteractionEnabled = false
+        content.addSubview(label)
+        control.addSubview(content)
+        XCTAssertNil(try element("card")["disabled"])
+        _ = try await screen.press(["card"])
+        XCTAssertEqual(taps, 1)
+    }
+
+    func testPressRefusesValueControls() async throws {
+        let segmented = add(UISegmentedControl(items: ["A", "B"]), y: 100, id: "segments")
+        segmented.selectedSegmentIndex = 0
+        var changes = 0
+        segmented.addAction(UIAction { _ in changes += 1 }, for: .valueChanged)
+        _ = add(UIStepper(), y: 160, id: "stepper")
+        _ = add(UISlider(), y: 220, id: "slider")
+        _ = add(UIDatePicker(), y: 280, id: "date")
+        for id in ["segments", "stepper", "slider", "date"] {
+            let error = await refusal([.string(id)])
+            XCTAssertTrue(error?.contains("value") == true, "\(id): \(error ?? "pressed")")
+        }
+        XCTAssertEqual(changes, 0)
+    }
+
+    func testPressRefusesDisabledAndNonInteractiveAncestors() async throws {
+        var taps = 0
+        func container(y: CGFloat, _ view: UIView, in parent: UIView) -> UIView {
+            _ = add(parent, y: y, height: 50)
+            view.frame = CGRect(x: 0, y: 0, width: 200, height: 44)
+            parent.addSubview(view)
+            return view
+        }
+        let covered = UIButton(type: .system, primaryAction: UIAction(title: "Covered") { _ in taps += 1 })
+        let off = UIView()
+        off.isUserInteractionEnabled = false
+        covered.accessibilityIdentifier = "covered"
+        _ = container(y: 100, covered, in: off)
+
+        let toggle = UISwitch()
+        toggle.accessibilityIdentifier = "toggle"
+        let offToo = UIView()
+        offToo.isUserInteractionEnabled = false
+        _ = container(y: 160, toggle, in: offToo)
+
+        let inside = UILabel()
+        inside.text = "Inside"
+        inside.accessibilityIdentifier = "inside"
+        let control = UIControl()
+        control.isEnabled = false
+        control.addAction(UIAction { _ in taps += 1 }, for: .touchUpInside)
+        _ = container(y: 220, inside, in: control)
+
+        let dead = add(UISwitch(), y: 280, id: "dead")
+        dead.isEnabled = false
+
+        let free = add(UILabel(), y: 340, id: "free")
+        free.text = "Free"
+
+        for id in ["covered", "toggle", "inside", "dead"] {
+            XCTAssertEqual(try element(id)["disabled"], true, id)
+            let error = await refusal([.string(id)])
+            XCTAssertTrue(error?.contains("disabled") == true, "\(id): \(error ?? "pressed")")
+        }
+        XCTAssertNil(try element("free")["disabled"])
+        XCTAssertEqual(taps, 0)
+        XCTAssertFalse(toggle.isOn)
+        XCTAssertFalse(dead.isOn)
+        _ = try await screen.press(["covered", ["force": true]])
+        XCTAssertEqual(taps, 1)
+    }
+
+    func testFillReportsWhatTheFieldShows() async throws {
+        final class Delegate: NSObject, UITextFieldDelegate, UITextViewDelegate {
+            var asked = 0
+            var mode = "accept"
+            func textField(_ field: UITextField, shouldChangeCharactersIn range: NSRange, replacementString string: String) -> Bool {
+                asked += 1
+                if mode == "upper" { field.text = string.uppercased() }
+                return mode == "accept"
+            }
+            func textView(_ view: UITextView, shouldChangeTextIn range: NSRange, replacementText text: String) -> Bool {
+                asked += 1
+                return mode == "accept"
+            }
+            func textFieldShouldReturn(_ field: UITextField) -> Bool {
+                field.text = ""
+                return false
+            }
+        }
+        let delegate = Delegate()
+        let field = add(UITextField(), y: 100, id: "name")
+        field.delegate = delegate
+        field.autocorrectionType = .no
+        field.autocapitalizationType = .none
+        let area = add(UITextView(), y: 200, height: 100, id: "notes")
+        area.delegate = delegate
+        area.autocorrectionType = .no
+        area.autocapitalizationType = .none
+
+        for (id, input) in [("name", field as UIView), ("notes", area)] {
+            func shown() -> String { (input as? UITextField)?.text ?? (input as? UITextView)?.text ?? "" }
+            delegate.asked = 0
+            var result = try await screen.fill([.string(id), "old"])
+            XCTAssertEqual(delegate.asked, 1, id)
+            XCTAssertEqual(result["filled"], "old", id)
+            XCTAssertNil(result["warning"], id)
+            delegate.asked = 0
+            _ = try await screen.fill([.string(id), ""])
+            XCTAssertEqual(delegate.asked, 1, "\(id) delete")
+            XCTAssertEqual(shown(), "", id)
+            _ = try await screen.fill([.string(id), "old"])
+            delegate.mode = "reject"
+            result = try await screen.fill([.string(id), "new"])
+            XCTAssertEqual(shown(), "old", id)
+            XCTAssertEqual(result["filled"], "old", id)
+            XCTAssertTrue(result["warning"]?.stringValue?.contains("rejected") == true, id)
+            delegate.mode = "accept"
+        }
+
+        delegate.mode = "upper"
+        var result = try await screen.fill(["name", "abc"])
+        XCTAssertEqual(result["filled"], "ABC")
+        XCTAssertTrue(result["warning"]?.stringValue?.contains("changed") == true)
+
+        delegate.mode = "accept"
+        result = try await screen.fill(["name", "sent", ["submit": true]])
+        XCTAssertEqual(result["filled"], "sent")
+        XCTAssertNil(result["warning"])
+
+        field.isSecureTextEntry = true
+        result = try await screen.fill(["name", "pw"])
+        XCTAssertEqual(result["filled"], "••")
+        XCTAssertNil(result["warning"])
+    }
+
+    func testDefaultsJournalWithTheStandardDomain() throws {
+        let storage = BridgeStorage(directory: FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString))
+        defer { UserDefaults.standard.removeObject(forKey: "journal-test") }
+        UserDefaults.standard.set(1.5, forKey: "journal-test")
+        try DefaultsStore(storage: storage).set("journal-test", ["a": [1, true, "x"]])
+        let relaunched = DefaultsStore(storage: storage)
+        XCTAssertEqual(relaunched.changed, ["journal-test"])
+        XCTAssertEqual(try relaunched.restore().restored, ["journal-test"])
+        XCTAssertEqual(UserDefaults.standard.double(forKey: "journal-test"), 1.5)
+    }
+
     func testCoveredByAPresentedController() async throws {
         let button = add(UIButton(type: .system), y: 100, id: "under")
         button.setTitle("Under", for: .normal)

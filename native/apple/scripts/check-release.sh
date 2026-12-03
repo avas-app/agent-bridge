@@ -1,20 +1,24 @@
 #!/bin/sh
-# The runtime marker must be in a Debug build of the package and nowhere in a Release one.
+# The runtime marker must be in a Debug build of examples/ios and nowhere in a Release one.
+# Needs Xcode and XcodeGen.
 set -eu
-cd "$(dirname "$0")/../../.."
+cd "$(dirname "$0")/../../../examples/ios"
 marker=AGENT_BRIDGE_NATIVE_RUNTIME
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
-for config in debug release; do
-  swift build -c "$config" --scratch-path "$work/$config" >/dev/null
+xcodegen generate >/dev/null
+for config in Debug Release; do
+  xcodebuild build -project AgentBridgeExample.xcodeproj -scheme AgentBridgeExample -configuration "$config" \
+    -destination 'generic/platform=iOS Simulator' -derivedDataPath "$work/$config" -quiet >"$work/$config.log" 2>&1 ||
+    { cat "$work/$config.log" >&2; exit 1; }
+  [ -x "$work/$config/Build/Products/$config-iphonesimulator/AgentBridgeExample.app/AgentBridgeExample" ] ||
+    { echo "no $config app binary" >&2; exit 1; }
 done
-objects() { find "$work/$1" -name '*.o' -path '*AgentBridge*'; }
-for config in debug release; do
-  [ -n "$(objects $config)" ] || { echo "no $config objects found" >&2; exit 1; }
-done
-objects debug | tr '\n' '\0' | xargs -0 grep -l "$marker" >/dev/null || { echo "$marker missing from the Debug build" >&2; exit 1; }
-if objects release | tr '\n' '\0' | xargs -0 grep -l "$marker"; then
-  echo "$marker found in the Release build" >&2
+# The whole bundle: Xcode puts a Debug app's code in a separate dylib.
+has_marker() { grep -r -a -l "$marker" "$work/$1/Build/Products/$1-iphonesimulator/AgentBridgeExample.app"; }
+has_marker Debug >/dev/null || { echo "$marker missing from the Debug app" >&2; exit 1; }
+if has_marker Release; then
+  echo "$marker found in the Release app" >&2
   exit 1
 fi
-echo "$marker: in Debug, not in Release"
+echo "$marker: in the Debug app, not in the Release app"

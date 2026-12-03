@@ -30,10 +30,10 @@ final class UIKitNode: ScreenNode {
 
     func press(action: String?) throws -> String? {
         if let action { return try perform(action) }
-        if deliver(to: view) { return via(view) }
+        if try deliver(to: view) { return via(view) }
         var up = view.superview
         while let parent = up, !(parent is UIWindow) {
-            if parent is UIControl || isSelectableCell(parent), deliver(to: parent) { return "ancestor" }
+            if parent is UIControl || isSelectableCell(parent), try deliver(to: parent) { return "ancestor" }
             up = parent.superview
         }
         if view.accessibilityActivate() { return "accessibilityActivate" }
@@ -48,20 +48,22 @@ final class UIKitNode: ScreenNode {
         return "accessibilityActivate"
     }
 
-    private func deliver(to view: UIView) -> Bool {
+    private func deliver(to view: UIView) throws -> Bool {
         if let toggle = view as? UISwitch {
             toggle.setOn(!toggle.isOn, animated: false)
             toggle.sendActions(for: .valueChanged)
             return true
         }
         if let field = view as? UITextField { return field.becomeFirstResponder() }
+        if holdsValue(view) {
+            throw ToolError("\(String(describing: type(of: view))) holds a value that a press can't change, and setting it isn't supported yet; use a real tap")
+        }
         if let control = view as? UIControl {
             let events = control.allControlEvents
-            control.sendActions(for: .touchUpInside)
-            // A UIButton fires its primary action on touchUpInside by itself.
-            if !(control is UIButton) && events.contains(.primaryActionTriggered) && !events.contains(.touchUpInside) {
-                control.sendActions(for: .primaryActionTriggered)
-            }
+            // One event only: a UIButton adds its primary action to touchUpInside by itself.
+            if events.contains(.touchUpInside) { control.sendActions(for: .touchUpInside) }
+            else if events.contains(.primaryActionTriggered) { control.sendActions(for: .primaryActionTriggered) }
+            else { return control.accessibilityActivate() }
             return true
         }
         if let cell = view as? UITableViewCell, isSelectableCell(cell), let table = enclosing(UITableView.self, cell),
@@ -100,46 +102,52 @@ final class UIKitNode: ScreenNode {
         if !input.isFirstResponder && !input.becomeFirstResponder() {
             throw ToolError("The input refused to become first responder")
         }
-        var refused = false
+        let before = shownText
         if let all = input.textRange(from: input.beginningOfDocument, to: input.endOfDocument) {
             input.selectedTextRange = all
         }
         if text.isEmpty {
-            if input.hasText { refused = !replace(input, with: "") }
+            if input.hasText { replace(input, with: "") }
         } else if options.type {
             var first = true
             for character in text {
                 if !first { await Task.yield() }
-                if !replace(input, with: String(character)) { refused = true }
+                replace(input, with: String(character))
                 first = false
             }
         } else {
-            refused = !replace(input, with: text)
+            replace(input, with: text)
         }
+        // Read before submitting: a return handler may clear the field.
+        let now = shownText
+        let secure = (view as? UITextField)?.isSecureTextEntry == true || (view as? UITextView)?.isSecureTextEntry == true
         if options.submit { submit() }
-        let now = (view as? UITextField)?.text ?? (view as? UITextView)?.text ?? ""
         return FillOutcome(
-            filled: text,
-            warning: refused ? "the input's delegate refused the change; it now shows \(now.count) character(s)"
-                : now != text && !options.submit ? "the input shows other text than was typed" : nil)
+            filled: secure ? String(repeating: "•", count: now.count) : now,
+            warning: now == text ? nil
+                : now == before ? "the input rejected the change (its delegate, most likely)"
+                : "the input changed what was typed (its delegate or a formatter)")
+    }
+
+    private var shownText: String {
+        (view as? UITextField)?.text ?? (view as? UITextView)?.text ?? ""
     }
 
     /// Replaces the selection as the keyboard would, asking the delegate first.
-    private func replace(_ input: UIView & UITextInput, with text: String) -> Bool {
+    private func replace(_ input: UIView & UITextInput, with text: String) {
         let selected = input.selectedTextRange
         let range = NSRange(
             location: selected.map { input.offset(from: input.beginningOfDocument, to: $0.start) } ?? 0,
             length: selected.map { input.offset(from: $0.start, to: $0.end) } ?? 0)
         if let field = input as? UITextField,
            field.delegate?.textField?(field, shouldChangeCharactersIn: range, replacementString: text) == false {
-            return false
+            return
         }
         if let view = input as? UITextView,
            view.delegate?.textView?(view, shouldChangeTextIn: range, replacementText: text) == false {
-            return false
+            return
         }
         if text.isEmpty { input.deleteBackward() } else { input.insertText(text) }
-        return true
     }
 
     private func submit() {
@@ -148,8 +156,35 @@ final class UIKitNode: ScreenNode {
             field.sendActions(for: .editingDidEndOnExit)
             field.sendActions(for: .primaryActionTriggered)
         } else if let text = view as? UITextView {
-            _ = replace(text, with: "\n")
+            replace(text, with: "\n")
         }
+    }
+}
+
+private func holdsValue(_ view: UIView) -> Bool {
+    view is UISegmentedControl || view is UIStepper || view is UISlider || view is UIDatePicker || view is UIPageControl
+}
+
+/// Whether a press stops at this view. UIKit's decorative inner controls listen to nothing.
+@MainActor
+private func takesPress(_ view: UIView) -> Bool {
+    if let control = view as? UIControl {
+        return !control.isEnabled || control is UISwitch || control is UITextField || holdsValue(control)
+            || !control.allControlEvents.isDisjoint(with: [.touchUpInside, .primaryActionTriggered])
+    }
+    return isSelectableCell(view)
+}
+
+/// Whether the user couldn't press this: the view that would fire, or one above it, is disabled
+/// or takes no touches. With nothing to fire, `pressable` says the view itself is what gets pressed.
+@MainActor
+func isPressBlocked(_ view: UIView, pressable: Bool) -> Bool {
+    let firing = sequence(first: view, next: \.superview).first(where: takesPress)
+    guard let start = firing ?? (pressable ? view : nil) else { return false }
+    return sequence(first: start, next: \.superview).contains { v in
+        if (v as? UIControl)?.isEnabled == false { return true }
+        // Labels and images take no touches by default.
+        return !v.isUserInteractionEnabled && !(v === view && firing == nil && (v is UILabel || v is UIImageView))
     }
 }
 

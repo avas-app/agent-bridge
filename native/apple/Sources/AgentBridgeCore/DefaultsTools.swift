@@ -1,17 +1,62 @@
 #if DEBUG
 import Foundation
 
-/// `defaults.*` over UserDefaults. The first change to a key remembers what was
-/// stored under it, which `defaults.restore` puts back.
+/// `defaults.*` over UserDefaults. Each key the agent changes is journaled with
+/// what was there and what the agent wrote; `defaults.restore` puts the old value
+/// back only while the agent's is still the one stored.
 final class DefaultsStore: @unchecked Sendable {
+    private static let reserved = "agentBridge."
+
+    /// A missing `original` or `written` means the key was absent.
+    private struct Change {
+        var original: Any?
+        var written: Any?
+    }
+
     private let defaults: UserDefaults
     private let domain: String?
+    private let file: URL
+    private let version: String
     private let lock = NSLock()
-    private var originals: [String: Any?] = [:]
+    private var changes: [String: Change] = [:]
 
-    init(_ defaults: UserDefaults = .standard, domain: String? = Bundle.main.bundleIdentifier) {
+    init(
+        _ defaults: UserDefaults = .standard, domain: String? = Bundle.main.bundleIdentifier,
+        storage: BridgeStorage = .standard, version: String = appVersion()
+    ) {
         self.defaults = defaults
         self.domain = domain
+        file = storage.directory.appendingPathComponent("defaults-journal.plist")
+        self.version = version
+        load()
+    }
+
+    private func load() {
+        guard let data = try? Data(contentsOf: file) else { return }
+        let plist = try? PropertyListSerialization.propertyList(from: data, format: nil) as? [String: Any]
+        // An update may have changed what the keys mean: old values must not come back.
+        guard plist?["version"] as? String == version, let saved = plist?["changes"] as? [String: [String: Any]] else {
+            try? FileManager.default.removeItem(at: file)
+            return
+        }
+        changes = saved.mapValues { Change(original: $0["original"], written: $0["written"]) }
+    }
+
+    private func save(_ changes: [String: Change]) throws {
+        if changes.isEmpty {
+            if FileManager.default.fileExists(atPath: file.path) { try FileManager.default.removeItem(at: file) }
+            return
+        }
+        let saved = changes.mapValues { change -> [String: Any] in
+            var m: [String: Any] = [:]
+            m["original"] = change.original
+            m["written"] = change.written
+            return m
+        }
+        let data = try PropertyListSerialization.data(
+            fromPropertyList: ["version": version, "changes": saved], format: .binary, options: 0)
+        try FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try data.write(to: file, options: .atomic)
     }
 
     /// What the app itself stored: not a registered or system-wide fallback.
@@ -20,40 +65,63 @@ final class DefaultsStore: @unchecked Sendable {
         return defaults.persistentDomain(forName: domain)?[key]
     }
 
-    func get(_ key: String) -> JSON {
-        defaults.object(forKey: key).map(JSON.init(plist:)) ?? .null
+    private static func same(_ a: Any?, _ b: Any?) -> Bool {
+        guard let a, let b else { return a == nil && b == nil }
+        return (a as AnyObject).isEqual(b as AnyObject)
+    }
+
+    private func check(_ key: String) throws {
+        if key.hasPrefix(Self.reserved) { throw ToolError("\(key) is agent-bridge's own key") }
+    }
+
+    func get(_ key: String) throws -> JSON {
+        try check(key)
+        return defaults.object(forKey: key).map(JSON.init(plist:)) ?? .null
     }
 
     func set(_ key: String, _ value: JSON) throws {
-        let plist = try value.plist()
+        try write(key, try value.plist())
+    }
+
+    func remove(_ key: String) throws {
+        try write(key, nil)
+    }
+
+    private func write(_ key: String, _ value: Any?) throws {
+        try check(key)
         lock.lock(); defer { lock.unlock() }
-        remember(key)
-        defaults.set(plist, forKey: key)
+        let current = stored(key)
+        var next = changes
+        // A value the app wrote since the agent's is the newer original.
+        let original: Any? = next[key].flatMap { Self.same(current, $0.written) ? $0 : nil }.map(\.original) ?? current
+        next[key] = Change(original: original, written: value)
+        // Journaled first, so a kill in between never leaves a change without its undo.
+        try save(next)
+        changes = next
+        if let value { defaults.set(value, forKey: key) } else { defaults.removeObject(forKey: key) }
     }
 
-    func remove(_ key: String) {
-        lock.lock(); defer { lock.unlock() }
-        remember(key)
-        defaults.removeObject(forKey: key)
-    }
-
-    private func remember(_ key: String) {
-        if originals.index(forKey: key) == nil { originals.updateValue(stored(key), forKey: key) }
-    }
-
+    /// The keys `restore` would put back.
     var changed: [String] {
         lock.lock(); defer { lock.unlock() }
-        return originals.keys.sorted()
+        return changes.filter { Self.same(stored($0.key), $0.value.written) }.keys.sorted()
     }
 
-    func restore() -> [String] {
+    func restore() throws -> (restored: [String], skipped: [String]) {
         lock.lock(); defer { lock.unlock() }
-        for (key, value) in originals {
-            if let value { defaults.set(value, forKey: key) } else { defaults.removeObject(forKey: key) }
+        var restored: [String] = []
+        var skipped: [String] = []
+        for (key, change) in changes.sorted(by: { $0.key < $1.key }) {
+            guard Self.same(stored(key), change.written) else {
+                skipped.append(key)
+                continue
+            }
+            if let value = change.original { defaults.set(value, forKey: key) } else { defaults.removeObject(forKey: key) }
+            restored.append(key)
         }
-        let keys = originals.keys.sorted()
-        originals.removeAll()
-        return keys
+        changes = [:]
+        try save(changes)
+        return (restored, skipped)
     }
 
     func tools() -> [String: Tool] {
@@ -64,24 +132,29 @@ final class DefaultsStore: @unchecked Sendable {
         return [
             "defaults.get": Tool(
                 description: "Read a UserDefaults value: [key]. Null when unset.", maxArgs: 1,
-                run: .background { args in self.get(try key(args, "defaults.get")) }),
+                run: .background { args in try self.get(try key(args, "defaults.get")) }),
             "defaults.set": Tool(
                 description: "Write a UserDefaults value: [key, value]. bridge.restore puts the old one back.", maxArgs: 2,
                 run: .background { args in
                     let name = try key(args, "defaults.set")
                     guard args.count == 2 else { throw ToolError("defaults.set takes a key and a value") }
                     try self.set(name, args[1])
-                    return self.get(name)
+                    return try self.get(name)
                 }),
             "defaults.remove": Tool(
                 description: "Remove a UserDefaults value: [key]. bridge.restore puts it back.", maxArgs: 1,
                 run: .background { args in
-                    self.remove(try key(args, "defaults.remove"))
+                    try self.remove(try key(args, "defaults.remove"))
                     return true
                 }),
             "defaults.restore": Tool(
-                description: "Put back every UserDefaults key changed through defaults.set and defaults.remove.",
-                run: .background { _ in ["restored": .array(self.restore().map(JSON.string))] },
+                description: "Put back every UserDefaults key changed through defaults.set and defaults.remove, except those the app has changed since (reported as skipped).",
+                run: .background { _ in
+                    let done = try self.restore()
+                    var out: [String: JSON] = ["restored": .array(done.restored.map(JSON.string))]
+                    if !done.skipped.isEmpty { out["skipped"] = .array(done.skipped.map(JSON.string)) }
+                    return .object(out)
+                },
                 pending: {
                     let keys = self.changed
                     return keys.isEmpty ? nil : .array(keys.map(JSON.string))

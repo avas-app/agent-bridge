@@ -200,7 +200,9 @@ private struct Walk {
         else if traits.contains(.searchField) { e.role = "search" }
         else if traits.contains(.image) { e.role = "image" }
         if traits.contains(.adjustable) || view is UISlider { e.actions = ["increment", "decrement"] }
-        if (view as? UIControl)?.isEnabled == false || traits.contains(.notEnabled) { e.disabled = true }
+        if traits.contains(.notEnabled) || isPressBlocked(view, pressable: e.kind == .button || e.kind == .input) {
+            e.disabled = true
+        }
         if (view as? UIControl)?.isSelected == true || (view as? UITableViewCell)?.isSelected == true
             || (view as? UICollectionViewCell)?.isSelected == true || traits.contains(.selected) {
             e.selected = true

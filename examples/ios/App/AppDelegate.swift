@@ -33,7 +33,6 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
     }
 
     private func startBridge(_ counter: CounterViewController) {
-        #if DEBUG
         AgentBridge.register("counter.set", description: "Set the counter: [number].") { args in
             guard let value = args.first?.intValue else { throw ToolError("counter.set takes a whole number") }
             counter.set(value)
@@ -44,6 +43,5 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
             return ["count": 0]
         }
         AgentBridge.start()
-        #endif
     }
 }

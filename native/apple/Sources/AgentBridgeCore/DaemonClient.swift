@@ -9,6 +9,8 @@ struct DaemonClientOptions: Sendable {
     /// How long a welcomed connection must last before the backoff starts over.
     var stableAfter: TimeInterval = 10
     var welcomeTimeout: TimeInterval = 10
+    var mismatchRetry: TimeInterval = 30
+    var log: @Sendable (String) -> Void = { NSLog("agent-bridge: %@", $0) }
 }
 
 /// Dials out to `agent-bridge daemon`, reconnecting with backoff and saying hello again each time.
@@ -25,6 +27,7 @@ actor DaemonClient {
     private var loop: Task<Void, Never>?
     private var listener: UUID?
     private var warned = false
+    private var mismatched = false
     private var stopped = false
 
     init(options: DaemonClientOptions, registry: Registry, device: @escaping @Sendable () -> DeviceInfo) {
@@ -62,7 +65,7 @@ actor DaemonClient {
                 warned = false
             }
             if Task.isCancelled { break }
-            try? await Task.sleep(nanoseconds: UInt64(delay * 1_000_000_000))
+            try? await Task.sleep(nanoseconds: UInt64((mismatched ? options.mismatchRetry : delay) * 1_000_000_000))
             delay = min(delay * 2, options.maxRetry)
         }
     }
@@ -73,6 +76,7 @@ actor DaemonClient {
         ws.maximumMessageSize = Self.maxFrame
         socket = ws
         welcomed = nil
+        mismatched = false
         ws.resume()
         let watchdog = Task { [timeout = options.welcomeTimeout] in
             try? await Task.sleep(nanoseconds: UInt64(timeout * 1_000_000_000))
@@ -95,9 +99,27 @@ actor DaemonClient {
                 case .data(let d): text = String(decoding: d, as: UTF8.self)
                 @unknown default: continue
                 }
-                guard let message = try? WireMessage.parse(text, from: .daemon) else { continue }
+                let message: WireMessage
+                do {
+                    guard let parsed = try WireMessage.parse(text, from: .daemon) else { continue }
+                    message = parsed
+                } catch {
+                    let fields = try? JSON.parse(text)
+                    switch fields?["type"]?.stringValue {
+                    case "welcome":
+                        return mismatch(errorText(error))
+                    case "call":
+                        guard let id = fields?["id"]?.stringValue, !id.isEmpty else { continue }
+                        var result = ResultMessage(id: id, from: info.deviceId, ok: false, error: errorText(error), ms: 0)
+                        result.loadId = registry.loadId
+                        send(WireMessage.result(result).json.text, on: ws)
+                    default: break
+                    }
+                    continue
+                }
                 switch message {
-                case .welcome:
+                case .welcome(let version):
+                    if version != protocolVersion { return mismatch("it speaks version \(version)") }
                     watchdog.cancel()
                     welcomed = Date()
                     // Tools registered between the hello and now.
@@ -138,7 +160,7 @@ actor DaemonClient {
     }
 
     private func sendTools(always: Bool) {
-        guard let socket, welcomed != nil else { return }
+        guard let socket, always || welcomed != nil else { return }
         let tools = registry.list()
         if !always && tools == listed { return }
         listed = tools
@@ -153,7 +175,13 @@ actor DaemonClient {
     private func warn(_ text: String) {
         if warned { return }
         warned = true
-        NSLog("agent-bridge: %@", text)
+        options.log(text)
+    }
+
+    /// Not rate-limited: retries are slow, and only an update of either side fixes it.
+    private func mismatch(_ why: String) {
+        mismatched = true
+        options.log("protocol mismatch with the daemon at \(options.url.absoluteString): \(why), this app speaks \(protocolVersion). Update the agent-bridge CLI or this package.")
     }
 }
 #endif

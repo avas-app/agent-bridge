@@ -7,7 +7,9 @@ final class ClientTests: XCTestCase {
     private var client: DaemonClient!
     private var registry: Registry!
 
-    private func connect(token: String? = nil) async throws -> (TestServer.Connection, JSON) {
+    private func connect(
+        token: String? = nil, mismatchRetry: TimeInterval = 30, log: (@Sendable (String) -> Void)? = nil
+    ) async throws -> (TestServer.Connection, JSON) {
         server = try TestServer()
         let url = try await server.start()
         registry = Registry(loadId: "load1")
@@ -17,8 +19,11 @@ final class ClientTests: XCTestCase {
             throw ToolError("boom")
         }))
         let registry = registry!
+        var options = DaemonClientOptions(url: url, token: token, firstRetry: 0.05)
+        options.mismatchRetry = mismatchRetry
+        if let log { options.log = log }
         client = DaemonClient(
-            options: DaemonClientOptions(url: url, token: token, firstRetry: 0.05), registry: registry,
+            options: options, registry: registry,
             device: {
                 DeviceInfo(
                     deviceId: "dev1", installId: "inst1", name: "Test", platform: "ios", protocolVersion: 1,
@@ -120,6 +125,41 @@ final class ClientTests: XCTestCase {
         XCTAssertEqual(ids, ["b", "a"])
     }
 
+    func testACallWithBadFieldsStillGetsAResult() async throws {
+        let (connection, _) = try await connect()
+        connection.send(#"{"type":"welcome","protocolVersion":1}"#)
+        for (id, fields) in [("a", #""tool":"echo","args":1"#), ("b", #""tool":"echo","journalAck":2"#),
+                             ("c", #""tool":"echo","journalKey":false"#), ("d", #""args":[]"#)] {
+            connection.send(#"{"type":"call","id":"\#(id)",\#(fields)}"#)
+            let result = try await connection.next()
+            XCTAssertEqual(result["type"], "result")
+            XCTAssertEqual(result["id"], .string(id))
+            XCTAssertEqual(result["ok"], false)
+            XCTAssertTrue(result["error"]?.stringValue?.hasPrefix("Invalid message:") == true)
+            XCTAssertNotNil(try WireMessage.parse(result.text, from: .app))
+        }
+    }
+
+    func testAWelcomeWithoutAVersionWarnsEveryTimeAndBacksOff() async throws {
+        let warnings = Warnings()
+        var (connection, _) = try await connect(mismatchRetry: 0.5, log: warnings.add)
+        for round in 1...2 {
+            connection.send(#"{"type":"welcome"}"#)
+            let sent = Date()
+            connection = try await server.accept()
+            _ = try await connection.next()
+            XCTAssertGreaterThanOrEqual(Date().timeIntervalSince(sent), 0.45)
+            XCTAssertEqual(warnings.all.filter { $0.contains("protocol") }.count, round)
+        }
+    }
+
+    func testListToolsBeforeTheWelcome() async throws {
+        let (connection, _) = try await connect()
+        connection.send(#"{"type":"listTools"}"#)
+        let listed = try await connection.next(2)
+        XCTAssertEqual(listed["type"], "toolsChanged")
+    }
+
     func testReconnectKeepsDeviceId() async throws {
         let (first, hello) = try await connect()
         first.send(#"{"type":"welcome","protocolVersion":1}"#)
@@ -138,4 +178,11 @@ final class ClientTests: XCTestCase {
         let again = try await second.next()
         XCTAssertEqual(again["type"], "hello")
     }
+}
+
+private final class Warnings: @unchecked Sendable {
+    private let lock = NSLock()
+    private var lines: [String] = []
+    var all: [String] { lock.lock(); defer { lock.unlock() }; return lines }
+    @Sendable func add(_ line: String) { lock.lock(); lines.append(line); lock.unlock() }
 }

@@ -13,7 +13,9 @@ final class RegistryTests: XCTestCase {
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
         defer { defaults.removePersistentDomain(forName: suite) }
         defaults.set("before", forKey: "kept")
-        for (name, tool) in DefaultsStore(defaults, domain: suite).tools() { registry.add(name, tool) }
+        let storage = temporaryStorage()
+        defer { try? FileManager.default.removeItem(at: storage.directory) }
+        for (name, tool) in DefaultsStore(defaults, domain: suite, storage: storage).tools() { registry.add(name, tool) }
 
         var result = await call(registry, "defaults.set", ["kept", "after"])
         XCTAssertEqual(result.value, "after")
@@ -29,6 +31,102 @@ final class RegistryTests: XCTestCase {
         XCTAssertNil(result.pending)
         XCTAssertEqual(defaults.string(forKey: "kept"), "before")
         XCTAssertNil(defaults.object(forKey: "new"))
+    }
+
+    private func temporaryStorage() -> BridgeStorage {
+        BridgeStorage(directory: FileManager.default.temporaryDirectory.appendingPathComponent("agent-bridge-\(UUID().uuidString)"))
+    }
+
+    private func withDefaults(_ run: (UserDefaults, String, BridgeStorage) async throws -> Void) async throws {
+        let suite = "agent-bridge-tests-\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        let storage = temporaryStorage()
+        defer {
+            defaults.removePersistentDomain(forName: suite)
+            try? FileManager.default.removeItem(at: storage.directory)
+        }
+        try await run(defaults, suite, storage)
+    }
+
+    private func defaultsRegistry(_ store: DefaultsStore) -> Registry {
+        let registry = Registry()
+        for (name, tool) in store.tools() { registry.add(name, tool) }
+        return registry
+    }
+
+    func testRestoreKeepsAValueTheAppChangedSince() async throws {
+        try await withDefaults { defaults, suite, storage in
+            defaults.set("before", forKey: "a")
+            defaults.set("before", forKey: "b")
+            let registry = defaultsRegistry(DefaultsStore(defaults, domain: suite, storage: storage))
+            _ = await call(registry, "defaults.set", ["a", "agent"])
+            _ = await call(registry, "defaults.set", ["b", "agent"])
+            _ = await call(registry, "defaults.remove", ["c"])
+            defaults.set("app", forKey: "a")
+            defaults.set("app", forKey: "c")
+            let pending = await call(registry, "bridge.pending")
+            XCTAssertEqual(pending.value, ["defaults": ["b"]])
+            let result = await call(registry, "defaults.restore")
+            XCTAssertEqual(result.value, ["restored": ["b"], "skipped": ["a", "c"]])
+            XCTAssertNil(result.pending)
+            XCTAssertEqual(defaults.string(forKey: "a"), "app")
+            XCTAssertEqual(defaults.string(forKey: "b"), "before")
+            XCTAssertEqual(defaults.string(forKey: "c"), "app")
+        }
+    }
+
+    func testAnAppsNewerValueBecomesTheOriginal() async throws {
+        try await withDefaults { defaults, suite, storage in
+            defaults.set("before", forKey: "a")
+            let registry = defaultsRegistry(DefaultsStore(defaults, domain: suite, storage: storage))
+            _ = await call(registry, "defaults.set", ["a", "agent"])
+            defaults.set("app", forKey: "a")
+            _ = await call(registry, "defaults.set", ["a", "again"])
+            _ = await call(registry, "defaults.restore")
+            XCTAssertEqual(defaults.string(forKey: "a"), "app")
+        }
+    }
+
+    func testTheJournalSurvivesARelaunchButNotAnUpdate() async throws {
+        try await withDefaults { defaults, suite, storage in
+            func launch(_ version: String) -> Registry {
+                defaultsRegistry(DefaultsStore(defaults, domain: suite, storage: storage, version: version))
+            }
+            defaults.set(Data([1]), forKey: "blob")
+            var registry = launch("1.0 (1)")
+            _ = await call(registry, "defaults.set", ["blob", 2])
+            _ = await call(registry, "defaults.set", ["new", true])
+            defaults.removePersistentDomain(forName: "unrelated")
+
+            registry = launch("1.0 (1)")
+            var result = await call(registry, "bridge.pending")
+            XCTAssertEqual(result.value, ["defaults": ["blob", "new"]])
+            _ = await call(registry, "bridge.restore")
+            XCTAssertEqual(defaults.data(forKey: "blob"), Data([1]))
+            XCTAssertNil(defaults.object(forKey: "new"))
+
+            _ = await call(registry, "defaults.set", ["new", true])
+            result = await call(launch("1.0 (2)"), "bridge.pending")
+            XCTAssertEqual(result.value, [:])
+            result = await call(launch("1.0 (1)"), "bridge.pending")
+            XCTAssertEqual(result.value, [:], "an update drops the journal for good")
+        }
+    }
+
+    func testInstallIdIsOutOfReachOfDefaults() async throws {
+        try await withDefaults { defaults, suite, storage in
+            let id = storage.installId()
+            XCTAssertEqual(id.count, 16)
+            defaults.removePersistentDomain(forName: suite)
+            XCTAssertEqual(BridgeStorage(directory: storage.directory).installId(), id)
+            let registry = defaultsRegistry(DefaultsStore(defaults, domain: suite, storage: storage))
+            for (tool, args) in [("defaults.get", ["agentBridge.installId"]), ("defaults.remove", ["agentBridge.installId"]),
+                                 ("defaults.set", ["agentBridge.x", "y"])] as [(String, [JSON])] {
+                let result = await call(registry, tool, args)
+                XCTAssertFalse(result.ok, tool)
+                XCTAssertTrue(result.error?.contains("agent-bridge's own") == true, result.error ?? "")
+            }
+        }
     }
 
     func testNullAndTooManyArgumentsAreRefused() async {

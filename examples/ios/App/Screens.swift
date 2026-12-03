@@ -41,7 +41,9 @@ final class CounterViewController: UIViewController {
 
     override func viewDidLoad() {
         super.viewDidLoad()
-        stack([value, button("counter-add", "Add one") { [unowned self] in set(count + 1) }], in: self)
+        let double = UIButton(primaryAction: UIAction(title: "Double") { [unowned self] _ in set(count * 2) })
+        double.accessibilityIdentifier = "counter-double"
+        stack([value, button("counter-add", "Add one") { [unowned self] in set(count + 1) }, double], in: self)
     }
 }
 
