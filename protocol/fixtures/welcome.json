@@ -1,0 +1,21 @@
+{
+  "from": "daemon",
+  "type": "welcome",
+  "valid": [
+    {
+      "name": "accepted",
+      "message": {
+        "type": "welcome",
+        "protocolVersion": 1
+      }
+    }
+  ],
+  "invalid": [
+    {
+      "name": "no protocolVersion",
+      "message": {
+        "type": "welcome"
+      }
+    }
+  ]
+}

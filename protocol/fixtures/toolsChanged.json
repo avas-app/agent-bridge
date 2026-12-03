@@ -1,0 +1,45 @@
+{
+  "from": "app",
+  "type": "toolsChanged",
+  "valid": [
+    {
+      "name": "two tools",
+      "message": {
+        "type": "toolsChanged",
+        "tools": [
+          {
+            "name": "bridge.ping",
+            "description": "Answers pong"
+          },
+          {
+            "name": "counter.add"
+          }
+        ]
+      }
+    },
+    {
+      "name": "none",
+      "message": {
+        "type": "toolsChanged",
+        "tools": []
+      }
+    }
+  ],
+  "invalid": [
+    {
+      "name": "no tools",
+      "message": {
+        "type": "toolsChanged"
+      }
+    },
+    {
+      "name": "tools are names only",
+      "message": {
+        "type": "toolsChanged",
+        "tools": [
+          "bridge.ping"
+        ]
+      }
+    }
+  ]
+}

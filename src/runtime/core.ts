@@ -16,6 +16,11 @@ installRootTracking()
 
 const randomId = () => Math.random().toString(36).slice(2, 10)
 
+// On globalThis, so Fast Refresh and the other entries' copies keep it; a JS reload makes a new one.
+const INSTALL = Symbol.for('@avasapp/agent-bridge/install-id')
+const installId = () =>
+  ((globalThis as { [INSTALL]?: string })[INSTALL] ??= randomId() + randomId())
+
 export function startBridge(
   options: AgentBridgeOptions & { host: Host },
 ): () => void {
@@ -39,14 +44,17 @@ export function startBridge(
   const registry = createRegistry(allTools, logs.capture, loadId)
   const info = (): DeviceInfo => ({
     deviceId,
+    installId: installId(),
     name: options.name ?? host.platform,
     platform: host.platform,
+    runtime: host.runtime,
     protocol: PROTOCOL_VERSION,
     loadId,
     tools: registry.list(),
   })
   const context: TransportContext = {
     info,
+    devServerHost: () => host.devServerHost?.(),
     dispatch: (call) => registry.dispatch(call, deviceId),
   }
   const stops = (options.transports ?? [cdpTransport()]).map((t) =>

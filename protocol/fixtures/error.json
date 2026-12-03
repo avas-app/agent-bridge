@@ -1,0 +1,46 @@
+{
+  "from": "daemon",
+  "type": "error",
+  "valid": [
+    {
+      "name": "wrong token",
+      "message": {
+        "type": "error",
+        "code": "unauthorized",
+        "message": "wrong or missing token"
+      }
+    },
+    {
+      "name": "unsupported version",
+      "message": {
+        "type": "error",
+        "code": "protocol",
+        "message": "this daemon speaks protocol 1, the app 2"
+      }
+    },
+    {
+      "name": "deviceId in use",
+      "message": {
+        "type": "error",
+        "code": "duplicate",
+        "message": "an app with deviceId k3j9x1ab is already connected and answering"
+      }
+    }
+  ],
+  "invalid": [
+    {
+      "name": "no code",
+      "message": {
+        "type": "error",
+        "message": "nope"
+      }
+    },
+    {
+      "name": "no message",
+      "message": {
+        "type": "error",
+        "code": "unauthorized"
+      }
+    }
+  ]
+}

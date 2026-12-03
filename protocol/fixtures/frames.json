@@ -1,0 +1,15 @@
+{
+  "description": "Raw text frames. `invalid` ones are rejected from either side; `unknown` ones are ignored.",
+  "invalid": [
+    "",
+    "not json",
+    "[]",
+    "null",
+    "{}",
+    "{\"type\":7}"
+  ],
+  "unknown": [
+    "{\"type\":\"somethingNewer\",\"x\":1}",
+    "{\"type\":\"toString\"}"
+  ]
+}

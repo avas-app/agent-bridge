@@ -6,6 +6,10 @@
 - **In the app:** the bridge only calls tools and scenarios the app registered. Arguments and scenario options arrive as JSON data. Over CDP the client evaluates one fixed call with the message as a JSON string; the Expo transport sends plain JSON. Nothing the agent sends is evaluated as code.
 - **Who can reach it:** anyone who can reach Metro's debugger can already run any code in a dev build. The bridge adds no new way in, and release builds carry none of it (`assert-absent` checks).
 
+## The daemon
+
+`agent-bridge daemon` listens on `127.0.0.1` with no token, and refuses web pages from other origins. Any other `--host` needs `--token` (at least 16 characters; `--token auto` makes a random one), a wrong one is answered only after 500 ms, an address that sends 5 wrong ones is locked out for a minute (doubling each time), each remote address may hold only 4 sockets before hello (apps on this machine never share that pool), and the socket is plain `ws://`, so keep it on a network you trust (such as Tailscale). The CLI side is a unix socket only your user can open.
+
 ## Storage values
 
 `mmkv.get` and `asyncStorage.get` return values as they are, so wire only storage without secrets. `secureStore.get` returns `[redacted, N chars]` unless called with `{full:true}`, `secureStore.list` never shows values, and `bridge.pending` shows no keys or values for it. `secureStore.set` and `secureStore.delete` still work, and `*.restore` keeps the old value in memory until it runs. `agent-bridge init` leaves all of these commented out.

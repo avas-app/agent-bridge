@@ -7,6 +7,7 @@ import { onRestore } from './undo'
 
 // Exported so the marker survives minification in every non-release bundle.
 export { cdpTransport, RUNTIME_MARKER }
+export { daemonTransport, type DaemonTransportOptions } from './daemon-transport'
 // For app side effects a scenario must hold off, e.g. a realtime connection.
 export { createGate }
 export type { Gate } from './gate'
@@ -35,5 +36,6 @@ export type {
   DeviceInfo,
   LogEntry,
   ResultMessage,
+  Runtime,
   ToolInfo,
 } from '../shared/protocol'

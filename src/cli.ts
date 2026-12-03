@@ -17,6 +17,7 @@ import { checkRunFlags, failedRun, loadFlows, logToStderr, selectFlows, writeRep
 import { resolveFlowFiles } from './client/flow-files'
 import { renderJson, renderJunit } from './client/flow-report'
 import { parseCallArgv, readArgFile, runBatch } from './client/batch'
+import { daemonStatus } from './client/daemon'
 import { metroHost } from './client/discover'
 import { logLine } from './client/log-lines'
 import { assertListening, noAppHint } from './client/metro-hint'
@@ -37,6 +38,7 @@ import {
 import { hookMarker, projectRoot } from './client/session/state'
 import { connectSession } from './client/session/client'
 import { dialsCommand } from './client/dials/cli'
+import { appDaemonCommand } from './daemon/cli'
 import { nodeIo, runInit } from './init/index'
 import { mcpMain } from './mcp/run'
 import { bundlesWithBridge } from './shared/assert-absent'
@@ -46,7 +48,7 @@ const HELP = `agent-bridge: drive a running React Native app from an agent
 Usage
   agent-bridge init                       Set up this app: install, write the dev-only bridge
                                           file and a smoke flow, print the line to mount it
-  agent-bridge devices                    Apps connected to Metro
+  agent-bridge devices                    Apps connected to the daemon or to Metro
   agent-bridge tools                      Tools the app exposes
   agent-bridge call <tool> [args]         Call a tool. args: a JSON array, or one JSON value
   agent-bridge call <tool> @args.json     Same, read from a file (@- is stdin): no argv size limit
@@ -65,6 +67,10 @@ Usage
   agent-bridge mcp                        Serve the app's tools as an MCP server on stdio (add to your agent's MCP
                                           config). Uses this project's session, or starts one and
                                           runs bridge.restore on exit (--keep: don't)
+  agent-bridge daemon [--host <addr>] [--port <n>] [--token <secret>|auto]
+                                          For apps that dial out with daemonTransport() (see docs/protocol.md).
+                                          Listens on 127.0.0.1:8099; any other --host needs --token
+                                          (16+ characters, or auto to make one)
   agent-bridge assert-absent <files...>   Fail if a release bundle contains the bridge
 
 Sessions: one connection for all of an agent's calls
@@ -92,7 +98,7 @@ Dials: tune values live from a web panel (see docs/dials.md)
 Options
   --metro <host:port>    Metro dev server (env AGENT_BRIDGE_METRO, default localhost:8081)
   --device <text>        Pick an app when several are connected
-  --transport <name>     auto (default), expo or cdp
+  --transport <name>     auto (default), daemon, expo or cdp
   --timeout <ms>         Per-call timeout (default 10000)
   --on-activity <cmd>    Shell command run after a call, at most once a minute (env AGENT_BRIDGE_ON_ACTIVITY)
   --out <file>           call: write the result to a file and print its size and shape
@@ -177,6 +183,7 @@ async function main() {
       port: { type: 'string' },
       host: { type: 'string' },
       tailscale: { type: 'boolean' },
+      token: { type: 'string' },
       'new-key': { type: 'boolean' },
       'no-reload': { type: 'boolean' },
       reload: { type: 'boolean' },
@@ -262,16 +269,21 @@ async function main() {
       return
     case 'devices': {
       const devices = await listDevices(options)
-      if (!devices.length) {
+      const daemon = devices.length ? null : await daemonStatus()
+      if (daemon) {
+        console.log('No apps connected.')
+        console.error(`The daemon is waiting for apps on ${daemon.listening}.`)
+      } else if (!devices.length) {
         const metro = metroHost(options.metro)
         await assertListening(metro)
         console.log('No apps connected.')
         console.error(await noAppHint(metro))
       }
+      const width = Math.max(5, ...devices.map((d) => d.transport.length))
       for (const d of devices) {
         const extra =
           d.tools !== undefined ? `  ${d.tools} tools  ${d.deviceId}` : ''
-        console.log(`${d.transport.padEnd(5)} ${d.name}${extra}`)
+        console.log(`${d.transport.padEnd(width)} ${d.name}${extra}`)
       }
       return
     }
@@ -427,6 +439,8 @@ async function main() {
       return dialsCommand(rest[0], rest.slice(1), values, withBridge)
     case 'session':
       return sessionCommand(rest[0], values)
+    case 'daemon':
+      return appDaemonCommand(values)
     case DAEMON_COMMAND:
       return daemonMain(values)
     case 'assert-absent': {

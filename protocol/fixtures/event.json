@@ -1,0 +1,39 @@
+{
+  "from": "app",
+  "type": "event",
+  "valid": [
+    {
+      "name": "with data",
+      "message": {
+        "type": "event",
+        "name": "screen.changed",
+        "data": {
+          "route": "/home"
+        }
+      }
+    },
+    {
+      "name": "without data",
+      "message": {
+        "type": "event",
+        "name": "app.background"
+      }
+    }
+  ],
+  "invalid": [
+    {
+      "name": "no name",
+      "message": {
+        "type": "event",
+        "data": 1
+      }
+    },
+    {
+      "name": "empty name",
+      "message": {
+        "type": "event",
+        "name": ""
+      }
+    }
+  ]
+}

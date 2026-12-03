@@ -15,13 +15,23 @@ export type DevToolsHook = {
 
 export type CommitState = { commits: number; listeners: Set<() => void> }
 
-// The state lives on the installed wrapper, so a Fast Refresh of this module
-// finds the same counter instead of wrapping twice.
-const STATE = Symbol.for('@avasapp/agent-bridge/commits')
+type Handler = (...args: unknown[]) => unknown
+
+type Install = {
+  state: CommitState
+  /** Our wrappers, and others' handlers seen to call one of them. */
+  inChain: WeakSet<Handler>
+  /** The wrapper handling the commit now. */
+  running?: Handler
+  nested: boolean
+}
+
+// On the hook, so a Fast Refresh of this module finds the same counter.
+const INSTALL = Symbol.for('@avasapp/agent-bridge/commits')
 // On the hook, so every wrapper and every bundled copy of this file sees the same roots.
 const ROOTS = Symbol.for('@avasapp/agent-bridge/roots')
 
-type Tracked = DevToolsHook & { [ROOTS]?: Set<FiberRoot> }
+type Tracked = DevToolsHook & { [ROOTS]?: Set<FiberRoot>; [INSTALL]?: Install }
 
 export const devToolsHook = () =>
   (globalThis as { __REACT_DEVTOOLS_GLOBAL_HOOK__?: DevToolsHook })
@@ -29,44 +39,69 @@ export const devToolsHook = () =>
 
 function record(hook: Tracked, root: unknown) {
   const r = root as
-    | (FiberRoot & { current?: { memoizedState?: { element?: unknown } | null } })
+    | (FiberRoot & { current?: { child?: unknown; memoizedState?: { element?: unknown } | null } })
     | null
     | undefined
   if (!r?.current) return
   const state = r.current.memoizedState
   const roots = (hook[ROOTS] ??= new Set())
-  if (state && state.element === null) roots.delete(r)
+  const empty = r.current.child === null && !r.pendingLanes
+  if (empty || (state && state.element === null)) roots.delete(r)
   else roots.add(r)
 }
 
+/**
+ * Wraps `onCommitFiberRoot`. Another tool's handler on top may or may not call
+ * ours, which only a commit can tell: wrap it, and step back out if it does.
+ */
 export function installCommitHook(): CommitState | null {
   const hook = devToolsHook() as Tracked | undefined
   if (!hook) return null
-  const current = hook.onCommitFiberRoot as
-    | (((...args: unknown[]) => unknown) & { [STATE]?: CommitState })
-    | undefined
-  const existing = current?.[STATE]
-  if (existing) return existing
-  const state: CommitState = { commits: 0, listeners: new Set() }
-  const wrapped = function (this: unknown, ...args: unknown[]) {
-    state.commits += 1
-    try {
-      if (!hook.getFiberRoots) record(hook, args[1])
-    } catch {
-      // Tracking must never break React's commit.
+  const install = (hook[INSTALL] ??= {
+    state: { commits: 0, listeners: new Set() },
+    inChain: new WeakSet(),
+    nested: false,
+  })
+  const below = hook.onCommitFiberRoot as Handler | undefined
+  if (below && install.inChain.has(below)) return install.state
+  const wrapped: Handler = function (this: unknown, ...args) {
+    const outer = install.running
+    if (outer && outer !== wrapped) {
+      install.nested = true
+      return below?.apply(this, args)
     }
-    for (const listener of state.listeners) {
-      try {
-        listener()
-      } catch {
-        // A listener must never break React's commit.
+    install.running = wrapped
+    install.nested = false
+    try {
+      count(hook, install.state, args[1])
+      return below?.apply(this, args)
+    } finally {
+      install.running = outer
+      if (install.nested && below && hook.onCommitFiberRoot === wrapped) {
+        install.inChain.add(below)
+        hook.onCommitFiberRoot = below
       }
     }
-    return current?.apply(this, args)
   }
-  Object.defineProperty(wrapped, STATE, { value: state })
+  install.inChain.add(wrapped)
   hook.onCommitFiberRoot = wrapped
-  return state
+  return install.state
+}
+
+function count(hook: Tracked, state: CommitState, root: unknown) {
+  state.commits += 1
+  try {
+    if (!hook.getFiberRoots) record(hook, root)
+  } catch {
+    // Tracking must never break React's commit.
+  }
+  for (const listener of state.listeners) {
+    try {
+      listener()
+    } catch {
+      // A listener must never break React's commit.
+    }
+  }
 }
 
 /**

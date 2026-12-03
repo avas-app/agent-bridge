@@ -70,11 +70,19 @@ export function failedResult(id: string, from: string, error: unknown): ResultMe
 
 export type ToolInfo = { name: string; description?: string }
 
+export const RUNTIMES = ['rn', 'nitroui', 'ios', 'android', 'web'] as const
+
+export type Runtime = (typeof RUNTIMES)[number]
+
 export type DeviceInfo = {
   deviceId: string
+  /** Same across reconnects and, where the app can store it, restarts. Daemon only. */
+  installId?: string
   name: string
   platform: string
   protocol: number
+  /** What the app is built with. Absent over Expo and CDP. */
+  runtime?: Runtime
   /** Same as ResultMessage.loadId. Absent from older runtimes. */
   loadId?: string
   tools: ToolInfo[]
