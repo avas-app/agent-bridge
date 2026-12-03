@@ -41,6 +41,10 @@ export function textOf(fiber: Fiber): { text: string; host: Fiber | null } | nul
     while (host && host.tag !== HOST_COMPONENT) host = host.return
     return { text: fiber.memoizedProps, host }
   }
+  if (fiber.tag === HOST_COMPONENT) {
+    const adapted = activeHost()?.screen?.text?.(fiber)
+    if (adapted !== undefined) return adapted ? { text: adapted, host: fiber } : null
+  }
   const children = (fiber.memoizedProps as { children?: unknown } | null)
     ?.children
   if (

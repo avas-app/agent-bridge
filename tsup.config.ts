@@ -2,6 +2,7 @@ import { defineConfig } from 'tsup'
 
 const appEntries = {
   'runtime/index': 'src/runtime/index.ts',
+  'nitro-ui/index': 'src/nitro-ui/index.ts',
   'expo/index': 'src/expo/index.ts',
   'adapters/tanstack-query': 'src/adapters/tanstack-query.ts',
   'adapters/zustand': 'src/adapters/zustand.ts',
@@ -23,6 +24,7 @@ const appEntries = {
 
 const noopEntries = {
   'noop/index': 'src/noop/index.ts',
+  'noop/nitro-ui': 'src/noop/nitro-ui.ts',
   'noop/expo': 'src/noop/expo.ts',
   'noop/tanstack-query': 'src/noop/tanstack-query.ts',
   'noop/zustand': 'src/noop/zustand.ts',
@@ -54,6 +56,10 @@ export default defineConfig([
       'react',
       'react-native-view-shot',
       'react-native',
+      'nitro-ui-core',
+      'nitro-ui-dev',
+      'nitro-networking',
+      'nitro-ui-renderer/hybrids',
       'expo/devtools',
       '@tanstack/query-core',
     ],

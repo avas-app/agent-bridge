@@ -59,10 +59,25 @@ export type AdoptResult = {
 /** Tools by name. Namespace them with a dot, e.g. `query.pin`. */
 export type Tools = Record<string, ToolDefinition>
 
+/** The part of the standard WebSocket the transports use. */
+export type Socket = {
+  readyState: number
+  send: (data: string) => void
+  close: () => void
+  onopen: (() => void) | null
+  onmessage: ((event: { data: unknown }) => void) | null
+  onclose: (() => void) | null
+  onerror: (() => void) | null
+}
+
+export type SocketConstructor = new (url: string) => Socket
+
 export type TransportContext = {
   info: () => DeviceInfo
   /** host:port of the dev server the app's code came from, when the host knows it. */
   devServerHost?: () => string | null | undefined
+  /** The host's WebSocket, when there is no global one. */
+  webSocket?: SocketConstructor
   dispatch: (call: CallMessage) => Promise<ResultMessage>
 }
 

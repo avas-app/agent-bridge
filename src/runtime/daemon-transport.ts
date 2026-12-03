@@ -4,24 +4,13 @@ import {
   DAEMON_PORT,
   parseDaemonMessage,
 } from '../shared/wire'
-import type { Transport, TransportContext } from './types'
+import type { Socket, SocketConstructor, Transport, TransportContext } from './types'
 
 export type DaemonTransportOptions = {
   /** Default: `ws://<dev-server host>:8099`, else `ws://localhost:8099`. */
   url?: string
   /** Needed when the daemon was started with `--token`. */
   token?: string
-}
-
-/** The part of the standard WebSocket this uses; React Native and nitro-networking both have it. */
-type Socket = {
-  readyState: number
-  send: (data: string) => void
-  close: () => void
-  onopen: (() => void) | null
-  onmessage: ((event: { data: unknown }) => void) | null
-  onclose: (() => void) | null
-  onerror: (() => void) | null
 }
 
 const OPEN = 1
@@ -67,7 +56,8 @@ export function daemonTransport(options: DaemonTransportOptions = {}): Transport
       }
 
       function connect() {
-        const WebSocket = (globalThis as { WebSocket?: new (url: string) => Socket }).WebSocket
+        const WebSocket =
+          context.webSocket ?? (globalThis as { WebSocket?: SocketConstructor }).WebSocket
         let ws: Socket
         try {
           if (!WebSocket) throw new Error('there is no global WebSocket')

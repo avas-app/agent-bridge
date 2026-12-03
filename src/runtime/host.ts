@@ -2,6 +2,7 @@
 // react-native, so another renderer can plug in its own host.
 import type { Fiber, Rect } from './find-text-core'
 import type { ViewShot } from './tools/screen-capture'
+import type { SocketConstructor, Tools } from './types'
 
 /**
  * How the screen tools read and drive host elements that aren't React Native's.
@@ -23,6 +24,10 @@ export type ScreenAdapter = {
   instance?: (fiber: Fiber) => object | null | undefined
   /** Writes the text of an input that keeps its own; undefined when not handled. */
   setText?: (fiber: Fiber, text: string) => boolean | undefined
+  /** The text a host fiber displays, null for none, or undefined to read React Native or DOM shaped fibers. */
+  text?: (fiber: Fiber) => string | null | undefined
+  /** Set when nothing here can scroll: what `{scroll:true}` fails with. */
+  scrollError?: string
 }
 
 export type Host = {
@@ -37,6 +42,10 @@ export type Host = {
   reload: () => void
   /** host:port of the dev server the JS came from, when the host can tell. */
   devServerHost?: () => string | null
+  /** The WebSocket `daemonTransport()` uses where there is no global one. */
+  webSocket?: SocketConstructor
+  /** Built-in tools this host adds or replaces. */
+  tools?: () => Tools
   /** react-native-view-shot or the like, for `screen.capture`. */
   viewShot?: () => ViewShot | undefined
   screen?: ScreenAdapter

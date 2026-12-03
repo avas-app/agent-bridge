@@ -6,7 +6,7 @@ async function reactNativeImports(...entrypoints: string[]) {
   const result = await Bun.build({
     entrypoints: entrypoints.map((e) => `${import.meta.dir}/${e}`),
     outdir: undefined,
-    external: ['react'],
+    external: ['react', 'nitro-ui-core', 'nitro-ui-dev', 'nitro-networking', 'nitro-ui-renderer/hybrids'],
     plugins: [
       {
         name: 'spot-react-native',
@@ -25,6 +25,10 @@ async function reactNativeImports(...entrypoints: string[]) {
 
 test('the core never imports react-native', async () => {
   expect(await reactNativeImports('../core.ts', '../public.ts', '../../network/core.ts')).toEqual([])
+})
+
+test('the NitroUI entry never imports react-native', async () => {
+  expect(await reactNativeImports('../../nitro-ui/index.ts', '../../noop/nitro-ui.ts')).toEqual([])
 })
 
 test('the React Native entry does, so the check can see it', async () => {

@@ -23,6 +23,7 @@ export function builtinTools(
     ...logTools(logs),
     ...restoreTools(getTools),
     ...screenTools(),
+    ...activeHost()?.tools?.(),
     ...captureTools(() => activeHost()?.viewShot?.()),
     // Only when the app defines scenarios, so `tools` doesn't list empty ones.
     ...(getScenarios && scenarioTools(getScenarios, getTools)),

@@ -1,6 +1,7 @@
 // The screen tools' logic, given a way to read the fiber roots and the window
 // size. tools/screen.ts wires it to React Native.
 import { type Fiber, measureHost } from '../find-text-core'
+import { activeHost } from '../host'
 import {
   fillInput,
   isSlider,
@@ -145,7 +146,13 @@ export function createScreen(env: {
     return { found: current, metrics }
   }
 
+  const refuseScroll = () => {
+    const message = activeHost()?.screen?.scrollError
+    if (message) throw new Error(message)
+  }
+
   const reveal = async (found: Found): Promise<Found> => {
+    refuseScroll()
     const shown = (await bringIntoView(found)).found
     if (!shown.onScreen)
       throw new Error(
@@ -339,6 +346,7 @@ export function createScreen(env: {
         '{at:[x,y]} is a point on the screen and can\'t be scrolled to; drop {scroll:true} or target by text or testID',
       )
     const has = rendered(target, options.index)
+    if (options.scroll && !has()) refuseScroll()
     if (options.scroll && !has()) {
       const paged = await pageFor(has, pagingBudget(options.scroll))
       note = paged.note

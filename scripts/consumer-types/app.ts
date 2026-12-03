@@ -7,6 +7,7 @@ import { createStore } from 'zustand/vanilla'
 import { configureStore } from '@reduxjs/toolkit'
 import { createStore as createJotaiStore, atom } from 'jotai'
 
+import { startAgentBridge, daemonTransport } from '@avasapp/agent-bridge/nitro-ui'
 import { ablyTools } from '@avasapp/agent-bridge/ably'
 import { socketIoTools } from '@avasapp/agent-bridge/socket.io'
 import { queryTools } from '@avasapp/agent-bridge/tanstack-query'
@@ -36,3 +37,5 @@ export const label: string = dial.useText('label', 'x') + dial.useColor('tint', 
 
 // @ts-expect-error not a QueryClient
 queryTools({})
+
+startAgentBridge({ transports: [daemonTransport()], tools: { ping: () => 'pong' } })
