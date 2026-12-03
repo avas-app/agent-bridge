@@ -32,6 +32,13 @@ const escape = (s: string) => s.replace(/[.*+?^${}()|[\]\\/]/g, '\\$&')
 
 const ROUTE = /^(?:([A-Za-z]+)\s+)?(\/\S*)$/
 
+// A /\/+$/ regex backtracks on long runs of slashes.
+function trimSlashes(text: string): string {
+  let end = text.length
+  while (text[end - 1] === '/') end--
+  return text.slice(0, end)
+}
+
 /**
  * Compiles "GET /plants/:id" against `baseUrl`. `:name` matches one path
  * segment, `*` the rest of the path; any query string or hash is allowed.
@@ -47,7 +54,7 @@ export function compileRoute(
   if (!parsed)
     throw new Error(`Bad route "${route}": use "METHOD /path" or "/path"`)
   const [, method, rawPath] = parsed as unknown as [string, string | undefined, string]
-  const path = loose && rawPath.length > 1 ? rawPath.replace(/\/+$/, '') : rawPath
+  const path = loose && rawPath.length > 1 ? trimSlashes(rawPath) : rawPath
   const names: string[] = []
   const pattern = (path === '/' && loose ? '' : path)
     .split(loose ? /(\/:[A-Za-z_][A-Za-z0-9_]*(?=\/|$)|\*)/ : /(:[A-Za-z_][A-Za-z0-9_]*|\*)/)
@@ -69,7 +76,7 @@ export function compileRoute(
     .join('')
   // Without a base URL, any origin (or none) before the path.
   const base = baseUrl
-    ? escape(baseUrl.replace(/\/+$/, ''))
+    ? escape(trimSlashes(baseUrl))
     : '(?:[a-z][a-z0-9+.-]*://[^/?#]*)?'
   return {
     method: method?.toUpperCase(),

@@ -7,6 +7,8 @@ import {
   measureHost,
   textOf,
 } from '../find-text-core'
+import { activeHost, instanceOf } from '../host'
+import { hasFabric } from '../measure'
 import { webViewNameOf } from './webview-mark'
 
 export type ElementKind = 'button' | 'input' | 'text' | 'view' | 'webview'
@@ -90,23 +92,19 @@ type Rec = Found & {
   parts: { host: Fiber; text: string }[]
 }
 
-const propsOf = (fiber: Fiber): Props | null =>
-  fiber.memoizedProps && typeof fiber.memoizedProps === 'object'
+const propsOf = (fiber: Fiber): Props | null => {
+  const adapted = activeHost()?.screen?.props?.(fiber)
+  if (adapted !== undefined) return adapted
+  return fiber.memoizedProps && typeof fiber.memoizedProps === 'object'
     ? (fiber.memoizedProps as Props)
     : null
-
-type Node = Record<string, unknown>
-
-const nodeOf = (fiber: Fiber): Node | null => {
-  const n = fiber.stateNode
-  return n && typeof n === 'object' ? (n as Node) : null
 }
 
 const SCROLL_METHODS = ['scrollTo', 'scrollToOffset']
 
 /** Whether the fiber's instance (or host node) can be told to scroll. */
 function scrolls(fiber: Fiber): boolean {
-  const node = nodeOf(fiber)
+  const node = instanceOf(fiber)
   if (!node || !SCROLL_METHODS.some((m) => isFn(node[m]))) return false
   // DOM-like nodes all have scrollTo; only ones with overflow scroll.
   if (typeof node.scrollHeight === 'number' && typeof node.clientHeight === 'number')
@@ -722,11 +720,12 @@ export function collectScreen(
     if (own) rec.scroller = own
     rec.onScreen = isOnScreen(rec, rect, window, bars)
   }
+  const active = activeHost()
   const unmeasured =
     order.length > 0 &&
     !measured &&
     !hasDom(order) &&
-    !(globalThis as { nativeFabricUIManager?: unknown }).nativeFabricUIManager
+    !(active ? (active.canMeasure?.() ?? true) : hasFabric())
   // A text-only element whose glyphs were all icons has nothing to show.
   // A WebView's props reach a wrapper component and the native host under it,
   // which are two hosts for one element: keep the outermost.

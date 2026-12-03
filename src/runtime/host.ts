@@ -1,0 +1,66 @@
+// Everything the bridge needs from the platform it runs on. Imports no
+// react-native, so another renderer can plug in its own host.
+import type { Fiber, Rect } from './find-text-core'
+import type { ViewShot } from './tools/screen-capture'
+
+/**
+ * How the screen tools read and drive host elements that aren't React Native's.
+ * The tools understand React Native shaped props (onPress, onLongPress,
+ * onChangeText, onValueChange, testID, accessibilityState, style, ...), so a
+ * host translates its own elements into that shape.
+ */
+export type ScreenAdapter = {
+  /**
+   * The props the tools see for a fiber, or undefined to read its own. Return
+   * the same functions for the same fiber props: handler identity says whether
+   * two fibers are one control.
+   */
+  props?: (fiber: Fiber) => Record<string, unknown> | null | undefined
+  /**
+   * The object with `scrollTo` or `scrollToOffset` (and optionally
+   * `scrollToEnd`) for a fiber, or undefined to use its `stateNode`.
+   */
+  instance?: (fiber: Fiber) => object | null | undefined
+  /** Writes the text of an input that keeps its own; undefined when not handled. */
+  setText?: (fiber: Fiber, text: string) => boolean | undefined
+}
+
+export type Host = {
+  /** Shown in `agent-bridge devices`, e.g. `ios`. */
+  platform: string
+  runtime: 'rn' | 'nitroui' | 'web'
+  window: () => { width: number; height: number }
+  /** Where a host fiber is in the window, synchronously; null when not displayed. */
+  measure: (fiber: Fiber) => Rect | null
+  /** False when nothing at all can be measured here. Defaults to true. */
+  canMeasure?: () => boolean
+  reload: () => void
+  /** host:port of the dev server the JS came from, when the host can tell. */
+  devServerHost?: () => string | null
+  /** react-native-view-shot or the like, for `screen.capture`. */
+  viewShot?: () => ViewShot | undefined
+  screen?: ScreenAdapter
+}
+
+// On globalThis: each package entry bundles its own copy of this file.
+const KEY = Symbol.for('@avasapp/agent-bridge/host')
+
+type Holder = { [KEY]?: Host }
+
+export const activeHost = (): Host | undefined => (globalThis as Holder)[KEY]
+
+export function setHost(host: Host | undefined): void {
+  ;(globalThis as Holder)[KEY] = host
+}
+
+export function requireHost(): Host {
+  const host = activeHost()
+  if (!host) throw new Error('No agent-bridge host: start the bridge first')
+  return host
+}
+
+export function instanceOf(fiber: Fiber): Record<string, unknown> | null {
+  const adapted = activeHost()?.screen?.instance?.(fiber)
+  const node = adapted === undefined ? fiber.stateNode : adapted
+  return node && typeof node === 'object' ? (node as Record<string, unknown>) : null
+}

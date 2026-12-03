@@ -9,6 +9,7 @@ import {
   propsOf,
   viewportOf,
 } from './elements'
+import { instanceOf } from '../host'
 import { describe, type Target } from './targets'
 
 type Fn = (...args: unknown[]) => unknown
@@ -49,13 +50,8 @@ export function parseScroll(arg: Target | Record<string, unknown>): ScrollComman
   return { kind: key as 'toEnd' | 'toStart' }
 }
 
-const nodeOf = (fiber: Fiber): Node | null => {
-  const n = fiber.stateNode
-  return n && typeof n === 'object' ? (n as Node) : null
-}
-
 const method = (fiber: Fiber, name: string): Fn | null => {
-  const node = nodeOf(fiber)
+  const node = instanceOf(fiber)
   const fn = node?.[name]
   return typeof fn === 'function' ? (fn as Fn).bind(node) : null
 }
@@ -128,7 +124,7 @@ export type Metrics = {
 export function metricsOf(s: Scrollable): Metrics | null {
   const horizontal = isHorizontal(s)
   const host = scrollNode(s)
-  const node = nodeOf(host)
+  const node = instanceOf(host)
   const view = measureHost(host)
   if (node && typeof node.scrollTop === 'number' && typeof node.scrollHeight === 'number') {
     const size = horizontal
