@@ -1,4 +1,6 @@
+import { activeHost } from '../runtime/host'
 import { signalRequestStarted } from '../shared/mock-signal'
+import { hostOf, URL_PARTS } from '../shared/url'
 import { compactBody, FULL_BUDGET, MAX_FULL_BODY, truncateBody } from './body'
 import { keepHeaders, redactHeaders } from './headers'
 import { type Compiled, compileMatch, operationName } from './match'
@@ -102,9 +104,6 @@ export function resetNetworkState(): void {
 
 // ---- URLs and skip rules ----
 
-const URL_PARTS = /^(?:[a-z][a-z0-9+.-]*:)?(?:\/\/([^/?#]*))?([^?#]*)/i
-
-export const hostOf = (url: string) => URL_PARTS.exec(url)?.[1] ?? ''
 const pathOf = (url: string) => URL_PARTS.exec(url)?.[2] ?? ''
 
 // Metro and Expo dev-server endpoints. Matched on the whole path, so an API's
@@ -121,25 +120,20 @@ export function isSkipped(state: NetworkState, url: string): boolean {
   )
 }
 
-/** Metro's host:port from the bundle URL, on native. Null on web and in tests. */
+export { hostOf }
+
+let devHostFallback: (() => string | null) | undefined
+
+/** How to find the dev server before a bridge has set a host. */
+export const setDevHostFallback = (fallback: () => string | null) => {
+  devHostFallback = fallback
+}
+
+/** host:port of the dev server, so its requests are never logged or mocked. */
 export function deriveDevHost(): string | null {
+  const active = activeHost()
   try {
-    // Required lazily so this file loads without React Native (tests, web).
-    // oxlint-disable-next-line no-require-imports
-    const rn = require('react-native') as {
-      TurboModuleRegistry?: { get?: (name: string) => unknown }
-      NativeModules?: Record<string, unknown>
-    }
-    type SourceCode = {
-      scriptURL?: string
-      getConstants?: () => { scriptURL?: string }
-    }
-    const module = (rn.TurboModuleRegistry?.get?.('SourceCode') ??
-      rn.NativeModules?.SourceCode) as SourceCode | undefined
-    const scriptURL = module?.getConstants?.().scriptURL ?? module?.scriptURL
-    return typeof scriptURL === 'string' && /^https?:/i.test(scriptURL)
-      ? hostOf(scriptURL) || null
-      : null
+    return (active ? active.devServerHost?.() : devHostFallback?.()) ?? null
   } catch {
     return null
   }

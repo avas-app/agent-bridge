@@ -1,19 +1,17 @@
-import { Dimensions } from 'react-native'
-
+import { devToolsHook, installRootTracking } from '../commit-hook'
 import { fiberRoots } from '../find-text-core'
+import { requireHost } from '../host'
 import { createScreen, type SnapshotOptions, type Target } from '../screen'
 import type { Tools } from '../types'
 import { TOOL_DESCRIPTIONS } from './descriptions'
 
-const devToolsHook = () =>
-  (globalThis as Record<string, unknown>).__REACT_DEVTOOLS_GLOBAL_HOOK__ as
-    | Parameters<typeof fiberRoots>[0]
-    | undefined
-
 export function screenTools(): Tools {
   const screen = createScreen({
-    roots: () => fiberRoots(devToolsHook()),
-    window: () => Dimensions.get('window'),
+    roots: () => {
+      installRootTracking()
+      return fiberRoots(devToolsHook())
+    },
+    window: () => requireHost().window(),
   })
   return {
     'screen.findText': {

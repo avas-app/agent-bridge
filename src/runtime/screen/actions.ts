@@ -1,6 +1,7 @@
 // Calls an element's handlers the way React Native would after a real tap or
 // keystroke, with minimal synthetic events (like Testing Library's fireEvent).
 import { type Fiber, type Rect } from '../find-text-core'
+import { activeHost } from '../host'
 import { actionFiberOf, firstHost, type Found, isSwitchFiber, pressFiberOf, propsOf } from './elements'
 import { describe } from './targets'
 
@@ -37,6 +38,8 @@ type NativeProps = { setNativeProps?: (p: object) => void }
 // An input with no `value` prop keeps its text natively, so write it there.
 // Fabric hosts hold the instance at stateNode.canonical.publicInstance (null until first used).
 function setNativeText(found: Found, text: string): boolean {
+  const adapted = activeHost()?.screen?.setText?.(found.host, text)
+  if (adapted !== undefined) return adapted
   for (const fiber of [found.host, found.input]) {
     const node = fiber?.stateNode as
       | (NativeProps & { canonical?: { publicInstance?: NativeProps | null } })

@@ -1,4 +1,5 @@
 import type { CallMessage, DeviceInfo, ResultMessage } from '../shared/protocol'
+import type { Host } from './host'
 import type { OptionsSchema } from './options-schema'
 
 // oxlint-disable-next-line no-explicit-any -- tools take whatever JSON the agent sends
@@ -111,4 +112,6 @@ export type AgentBridgeOptions = {
   name?: string
   /** Defaults to CDP only. Add `expoTransport()` on Expo. */
   transports?: Transport[]
+  /** The platform the bridge runs on. Defaults to React Native. Read once, at start. */
+  host?: Host
 }
