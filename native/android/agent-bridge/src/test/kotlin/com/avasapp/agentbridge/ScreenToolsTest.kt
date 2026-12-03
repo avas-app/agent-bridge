@@ -1,0 +1,224 @@
+package com.avasapp.agentbridge
+
+import android.app.Activity
+import android.app.AlertDialog
+import android.os.Looper
+import android.view.View
+import android.view.ViewGroup
+import android.view.inputmethod.EditorInfo
+import android.widget.Button
+import android.widget.CheckBox
+import android.widget.EditText
+import android.widget.LinearLayout
+import android.widget.ScrollView
+import android.widget.TextView
+import androidx.recyclerview.widget.LinearLayoutManager
+import androidx.recyclerview.widget.RecyclerView
+import com.avasapp.agentbridge.internal.screen.ScreenTools
+import com.avasapp.agentbridge.internal.screen.ViewEngine
+import kotlinx.coroutines.runBlocking
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertThrows
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.Robolectric
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows.shadowOf
+import org.robolectric.annotation.Config
+
+private class Rows : RecyclerView.Adapter<RecyclerView.ViewHolder>() {
+    override fun getItemCount() = 100
+    override fun onCreateViewHolder(parent: ViewGroup, viewType: Int) = object : RecyclerView.ViewHolder(
+        TextView(parent.context).apply { layoutParams = RecyclerView.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 50) },
+    ) {}
+    override fun onBindViewHolder(holder: RecyclerView.ViewHolder, position: Int) {
+        (holder.itemView as TextView).text = "Item $position"
+    }
+}
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [34], qualifiers = "w400dp-h800dp-mdpi")
+class ScreenToolsTest {
+    private val activity = Robolectric.buildActivity(Activity::class.java)
+        .apply { get().setTheme(android.R.style.Theme_Material_Light_NoActionBar) }
+        .setup()
+        .get()
+    private var count = 0
+    private var submitted: String? = null
+    private val tools = ScreenTools(ViewEngine(), frame = { idle() })
+
+    private fun idle() = shadowOf(Looper.getMainLooper()).idle()
+
+    private fun show(vararg views: View, height: Int = 40) {
+        val column = LinearLayout(activity).apply { orientation = LinearLayout.VERTICAL }
+        for (view in views) column.addView(view, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, height))
+        activity.setContentView(column)
+        idle()
+    }
+
+    private fun form(): Array<View> {
+        val title = TextView(activity).apply { text = "Count: 0" }
+        val add = Button(activity).apply {
+            tag = "add"
+            text = "Add"
+            setOnClickListener { title.text = "Count: ${++count}" }
+        }
+        val name = EditText(activity).apply {
+            tag = "name"
+            hint = "Name"
+            isSingleLine = true
+            imeOptions = EditorInfo.IME_ACTION_SEND
+            setOnEditorActionListener { v, action, _ ->
+                if (action == EditorInfo.IME_ACTION_SEND) submitted = v.text.toString()
+                true
+            }
+        }
+        val agree = CheckBox(activity).apply { text = "Agree" }
+        val card = LinearLayout(activity).apply {
+            contentDescription = "Open card"
+            setOnClickListener { count = 99 }
+            addView(TextView(activity).apply { text = "Card title" }, LinearLayout.LayoutParams(100, 20))
+        }
+        val off = Button(activity).apply {
+            id = androidx.recyclerview.R.id.item_touch_helper_previous_elevation
+            text = "Off"
+            isEnabled = false
+            setOnClickListener { count = -1 }
+        }
+        return arrayOf(title, add, name, agree, card, off)
+    }
+
+    private fun args(json: String) = Json.parseToJsonElement(json) as JsonArray
+    private fun text(options: String = """{"format":"text"}"""): String = tools.snapshot(args("[$options]")).jsonPrimitive.content
+    private fun press(json: String): JsonElement = runBlocking { tools.press(args(json)) }
+    private fun fill(json: String): JsonElement = runBlocking { tools.fill(args(json)) }
+    private fun scroll(json: String): JsonElement = runBlocking { tools.scroll(args(json)) }
+
+    @Test
+    fun `snapshot reads like the JS runtime's`() {
+        show(*form())
+        assertEquals(
+            """
+            text "Count: 0"
+            button #add "Add"
+            input #name placeholder="Name" value=""
+            checkbox "Agree" unchecked
+            button "Card title" label="Open card"
+            button #item_touch_helper_previous_elevation "Off" disabled
+            """.trimIndent(),
+            text(),
+        )
+        val add = tools.snapshot(args("[]")).jsonObject.getValue("elements").jsonArray[1].jsonObject
+        assertEquals("view", add.getValue("source").jsonPrimitive.content)
+        assertEquals("android.widget.Button", add.getValue("native").jsonPrimitive.content)
+        val rect = add.getValue("rect").jsonObject.mapValues { it.value.jsonPrimitive.content.toInt() }
+        assertEquals(mapOf("x" to 0, "y" to top() + 40, "width" to 400, "height" to 40), rect)
+    }
+
+    /** Where the content starts under the status bar. */
+    private fun top(): Int {
+        val at = IntArray(2)
+        (activity.findViewById<ViewGroup>(android.R.id.content)).getLocationInWindow(at)
+        return at[1]
+    }
+
+    @Test
+    fun `presses by testID, text, label and point`() {
+        show(*form())
+        press("""["add"]""")
+        press("""[{"text":"Add"}]""")
+        assertEquals(2, count)
+        assertTrue("\"Count: 2\"" in text())
+        press("""[{"at":[10,${top() + 60}]}]""")
+        assertEquals(3, count)
+        press("""["Open card"]""")
+        assertEquals(99, count)
+        press("""["Agree"]""")
+        assertTrue("checkbox \"Agree\" checked" in text())
+    }
+
+    @Test
+    fun `refuses a disabled button unless forced`() {
+        show(*form())
+        assertThrows(IllegalArgumentException::class.java) { press("""["Off"]""") }
+        press("""["Off", {"force":true}]""")
+        assertEquals(-1, count)
+    }
+
+    @Test
+    fun `refuses to press through a disabled ancestor`() {
+        val row = LinearLayout(activity).apply {
+            setOnClickListener { count = 1 }
+            setOnLongClickListener { count = 2; true }
+            isEnabled = false
+            addView(TextView(activity).apply { tag = "inner"; text = "Inner" }, LinearLayout.LayoutParams(100, 20))
+        }
+        val box = LinearLayout(activity).apply {
+            isEnabled = false
+            addView(Button(activity).apply { tag = "boxed"; setOnClickListener { count = 3 } }, LinearLayout.LayoutParams(100, 40))
+        }
+        show(row, box)
+        for (call in listOf("""["inner"]""", """["inner", {"long":true}]""", """["boxed"]""")) {
+            val error = assertThrows(IllegalArgumentException::class.java) { press(call) }
+            assertTrue(error.message!!, "disabled" in error.message!!)
+        }
+        assertEquals(0, count)
+        press("""["inner", {"force":true}]""")
+        assertEquals(1, count)
+    }
+
+    @Test
+    fun `fills and submits`() {
+        show(*form())
+        val reply = fill("""["Name", "Ada", {"submit":true}]""").jsonObject
+        assertEquals("Ada", reply.getValue("filled").jsonPrimitive.content)
+        assertEquals("Ada", submitted)
+        assertTrue("input #name placeholder=\"Name\" value=\"Ada\"" in text())
+        assertThrows(IllegalArgumentException::class.java) { fill("""["add", "x"]""") }
+    }
+
+    @Test
+    fun `scrolls a ScrollView to a target and to either end`() {
+        val column = LinearLayout(activity).apply { orientation = LinearLayout.VERTICAL }
+        repeat(60) { i -> column.addView(TextView(activity).apply { text = "Line $i" }, LinearLayout.LayoutParams(200, 50)) }
+        activity.setContentView(ScrollView(activity).apply { addView(column) })
+        idle()
+        assertTrue("\"Line 50\"" !in text())
+        assertEquals("true", scroll("""["Line 50"]""").jsonObject.getValue("onScreen").toString())
+        assertTrue("\"Line 50\"" in text())
+        assertEquals("0.0", scroll("""[{"toStart":true}]""").jsonObject.getValue("offset").toString())
+        scroll("""[{"by":100}]""")
+        assertTrue("\"Line 0\"" !in text())
+    }
+
+    @Test
+    fun `pages a RecyclerView to a row it has not bound`() {
+        activity.setContentView(RecyclerView(activity).apply {
+            layoutManager = LinearLayoutManager(activity)
+            adapter = Rows()
+        })
+        idle()
+        assertEquals("true", scroll("""["Item 80"]""").jsonObject.getValue("onScreen").toString())
+        scroll("""[{"toStart":true}]""")
+        assertTrue("\"Item 0\"" in text())
+        scroll("""[{"toEnd":true}]""")
+        assertTrue("\"Item 99\"" in text())
+    }
+
+    @Test
+    fun `a dialog hides what is behind it`() {
+        show(*form())
+        AlertDialog.Builder(activity).setMessage("Sure?").setPositiveButton("Yes", null).show()
+        idle()
+        val shown = text()
+        assertTrue(shown, "\"Sure?\"" in shown && "#add" !in shown && "hidden: on screens not in front" in shown)
+        assertThrows(IllegalArgumentException::class.java) { press("""["add"]""") }
+    }
+}
