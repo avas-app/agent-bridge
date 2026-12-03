@@ -17,7 +17,9 @@ import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.longOrNull
 import kotlinx.serialization.json.put
 
-private const val JOURNAL = "com.avasapp.agentbridge.journal"
+/** Prefix of agent-bridge's own preference files. */
+internal const val OWN_PREFS = "com.avasapp.agentbridge"
+private const val JOURNAL = "$OWN_PREFS.journal"
 private const val HELP = "SharedPreferences; {file} names another one than the default."
 
 /**
@@ -30,7 +32,7 @@ internal class PrefsTools(private val context: Context) {
 
     private fun fileOf(options: JsonElement?): String {
         val file = ((options as? JsonObject)?.get("file") as? JsonPrimitive)?.content ?: "${context.packageName}_preferences"
-        require(file != JOURNAL) { "$JOURNAL is agent-bridge's own" }
+        require(file != JOURNAL && file != "$OWN_PREFS.install") { "$file is agent-bridge's own" }
         return file
     }
 

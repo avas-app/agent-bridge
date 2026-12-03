@@ -7,6 +7,7 @@ import com.avasapp.agentbridge.internal.DAEMON_PORT
 import com.avasapp.agentbridge.internal.DaemonClient
 import com.avasapp.agentbridge.internal.DeviceInfo
 import com.avasapp.agentbridge.internal.LogBuffer
+import com.avasapp.agentbridge.internal.OWN_PREFS
 import com.avasapp.agentbridge.internal.PROTOCOL_VERSION
 import com.avasapp.agentbridge.internal.Registry
 import com.avasapp.agentbridge.internal.Tool
@@ -28,11 +29,11 @@ public enum class LogLevel { ERROR, WARN }
  */
 public object AgentBridge {
     private const val TAG = "AgentBridge"
+    private const val INSTALL_FILE = "$OWN_PREFS.install"
 
     /** `agent-bridge assert-absent` fails when a release build contains this. */
     private const val RUNTIME_MARKER = "AGENT_BRIDGE_NATIVE_RUNTIME"
 
-    private val deviceId = randomId()
     private val loadId = randomId()
     private val logs = LogBuffer()
     private val registry = Registry({ Dispatchers.Main }, logs, loadId)
@@ -64,13 +65,15 @@ public object AgentBridge {
             ScreenTools(ViewEngine()).register(registry)
             installed = true
         }
+        val deviceId = randomId()
+        val installId = installId(app)
         val address = url ?: "ws://${defaultHost()}:$DAEMON_PORT"
         val appName = name ?: app.applicationInfo.loadLabel(app.packageManager).toString().ifBlank { app.packageName }
         Log.i(TAG, "$RUNTIME_MARKER connecting to $address")
         val next = DaemonClient(
             address,
             token,
-            info = { DeviceInfo(deviceId, appName, "android", PROTOCOL_VERSION.toDouble(), "android", loadId, registry.list()) },
+            info = { DeviceInfo(deviceId, appName, "android", PROTOCOL_VERSION.toDouble(), "android", loadId, registry.list(), installId) },
             dispatch = { registry.dispatch(it, deviceId) },
             warn = { Log.w(TAG, it) },
         )
@@ -133,6 +136,11 @@ public object AgentBridge {
     @JvmOverloads
     public fun log(level: LogLevel, message: String, error: Throwable? = null) {
         logs.record(level.name.lowercase(), message, error)
+    }
+
+    private fun installId(context: Context): String {
+        val own = context.getSharedPreferences(INSTALL_FILE, Context.MODE_PRIVATE)
+        return own.getString("installId", null) ?: (randomId() + randomId()).also { own.edit().putString("installId", it).apply() }
     }
 
     private fun randomId() = UUID.randomUUID().toString().replace("-", "").take(8)

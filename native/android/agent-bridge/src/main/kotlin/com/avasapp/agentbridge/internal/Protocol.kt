@@ -28,6 +28,7 @@ internal data class DeviceInfo(
     val runtime: String?,
     val loadId: String?,
     val tools: List<ToolInfo>,
+    val installId: String? = null,
 )
 
 internal sealed interface Message {
@@ -43,6 +44,7 @@ internal data class Hello(val protocolVersion: Long, val token: String?, val dev
         token?.let { put("token", it) }
         put("device", buildJsonObject {
             put("deviceId", device.deviceId)
+            device.installId?.let { put("installId", it) }
             put("name", device.name)
             put("platform", device.platform)
             put("protocol", number(device.protocol))
@@ -181,7 +183,7 @@ private fun device(value: JsonElement?): DeviceInfo {
     need(runtime == null || runtime in RUNTIMES, "device.runtime must be one of ${RUNTIMES.joinToString()}")
     return DeviceInfo(
         d.text("deviceId"), d.text("name"), d.text("platform"), d.double("protocol"),
-        runtime, d.optionalString("loadId"), tools(d["tools"]),
+        runtime, d.optionalString("loadId"), tools(d["tools"]), d.optionalString("installId"),
     )
 }
 

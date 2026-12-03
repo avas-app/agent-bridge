@@ -16,6 +16,8 @@ import okhttp3.WebSocket
 import okhttp3.WebSocketListener
 
 private const val NORMAL_CLOSE = 1000
+private const val MAX_HELLO_BYTES = 64 * 1024
+private const val MAX_FRAME_BYTES = 16 * 1024 * 1024
 
 /** Dials out to `agent-bridge daemon`, reconnecting with backoff and saying hello again each time. */
 internal class DaemonClient(
@@ -26,6 +28,8 @@ internal class DaemonClient(
     private val warn: (String) -> Unit,
     private val firstRetryMs: Long = 250,
     private val maxRetryMs: Long = 3000,
+    /** How long a welcomed connection must last before the backoff and the warning start over. */
+    private val stableMs: Long = 10_000,
 ) {
     private val http = OkHttpClient.Builder()
         .pingInterval(10, TimeUnit.SECONDS)
@@ -91,7 +95,19 @@ internal class DaemonClient(
         private var listed: List<ToolInfo>? = null
         private var welcomed = false
 
+        private var stable: Job? = null
+
         private fun send(message: AppMessage): Boolean = socket.send(message.toJson().toString())
+
+        // Past the daemon's frame limit the socket would be cut, so say why instead.
+        private fun reply(result: Result) {
+            val text = result.toJson().toString()
+            if (text.toByteArray().size <= MAX_FRAME_BYTES) {
+                socket.send(text)
+            } else {
+                send(Result(result.id, result.from, false, result.ms, error = "The result is too large to send"))
+            }
+        }
 
         @Synchronized
         fun sendTools(always: Boolean) {
@@ -105,7 +121,11 @@ internal class DaemonClient(
         override fun onOpen(webSocket: WebSocket, response: Response) {
             socket = webSocket
             synchronized(this) {
-                val device = info()
+                var device = info()
+                if (Hello(PROTOCOL_VERSION.toLong(), token, device).toJson().toString().toByteArray().size > MAX_HELLO_BYTES) {
+                    // The full list follows in toolsChanged, after welcome.
+                    device = device.copy(tools = device.tools.map { ToolInfo(it.name) })
+                }
                 listed = device.tools
                 send(Hello(PROTOCOL_VERSION.toLong(), token, device))
             }
@@ -119,9 +139,13 @@ internal class DaemonClient(
             }
             when (message) {
                 is Welcome -> {
-                    synchronized(this@DaemonClient) {
-                        delayMs = firstRetryMs
-                        warned = false
+                    stable?.cancel()
+                    stable = scope.launch {
+                        delay(stableMs)
+                        synchronized(this@DaemonClient) {
+                            delayMs = firstRetryMs
+                            warned = false
+                        }
                     }
                     synchronized(this) { welcomed = true }
                     sendTools(always = false)
@@ -129,21 +153,24 @@ internal class DaemonClient(
                 is Refusal -> warnOnce("the daemon at $url refused this app: ${message.message}")
                 is ListTools -> sendTools(always = true)
                 is Call -> scope.launch {
-                    val result = dispatch(message)
-                    // A result too big for the socket's queue still has to be answered.
-                    if (!send(result)) send(Result(result.id, result.from, false, result.ms, error = "The result is too large to send"))
+                    reply(dispatch(message))
                     sendTools(always = false)
                 }
                 null -> {}
             }
         }
 
-        override fun onClosing(webSocket: WebSocket, code: Int, reason: String) {
-            webSocket.close(NORMAL_CLOSE, null)
+        private fun gone() {
+            stable?.cancel()
             dropped(this)
         }
 
-        override fun onClosed(webSocket: WebSocket, code: Int, reason: String) = dropped(this)
+        override fun onClosing(webSocket: WebSocket, code: Int, reason: String) {
+            webSocket.close(NORMAL_CLOSE, null)
+            gone()
+        }
+
+        override fun onClosed(webSocket: WebSocket, code: Int, reason: String) = gone()
 
         override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) {
             if (t is UnknownServiceException) {
@@ -151,7 +178,7 @@ internal class DaemonClient(
             } else {
                 warnOnce("can't reach the daemon at $url: ${t.message}")
             }
-            dropped(this)
+            gone()
         }
     }
 }
