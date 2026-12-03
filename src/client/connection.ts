@@ -9,7 +9,14 @@ export type TransportName = 'daemon' | 'expo' | 'cdp'
  * bridge start, but the name it gives, its platform and (over CDP) the
  * debugger target don't change.
  */
-export type AppPin = { name: string; platform: string; runtime?: string; target?: string }
+export type AppPin = {
+  name: string
+  platform: string
+  runtime?: string
+  target?: string
+  /** Preferred, not required: an app that keeps it only in memory gets a new one on reload. */
+  installId?: string
+}
 
 export const describePin = (pin: AppPin) =>
   `${pin.name} (${[pin.platform, pin.runtime, pin.target].filter(Boolean).join(', ')})`

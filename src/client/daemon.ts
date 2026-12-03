@@ -27,7 +27,9 @@ type Request = DaemonRequest extends infer R ? (R extends DaemonRequest ? Omit<R
 
 type Link = {
   request: (req: Request, waitMs?: number) => Promise<DaemonResponse>
-  send: (req: Request, reply: (res: DaemonResponse) => void) => void
+  send: (req: Request, reply: (res: DaemonResponse) => void) => number
+  /** Stops waiting for the reply to a `call`, and tells the daemon to. */
+  cancel: (id: number) => void
   onPush: (listener: (push: DaemonPush) => void) => void
   onClose: (listener: () => void) => void
   close: () => void
@@ -48,6 +50,11 @@ function openLink(signal?: AbortSignal): Promise<Link> {
       const id = ++seq
       waiting.set(id, reply)
       socket.write(`${JSON.stringify({ ...req, id })}\n`)
+      return id
+    }
+    const cancel: Link['cancel'] = (request) => {
+      if (waiting.delete(request) && !socket.destroyed)
+        socket.write(`${JSON.stringify({ op: 'cancel', request, id: ++seq })}\n`)
     }
     socket.on('error', (error) =>
       reject(new NoDaemon(`No agent-bridge daemon answers on ${path} (${error.message}). Start one with \`agent-bridge daemon\`.`)),
@@ -73,6 +80,7 @@ function openLink(signal?: AbortSignal): Promise<Link> {
     socket.once('connect', () =>
       resolve({
         send,
+        cancel,
         request: (req, waitMs = 0) =>
           new Promise((done, fail) => {
             const timer = setTimeout(() => {
@@ -126,7 +134,12 @@ export async function connectDaemon(
     )
     const all = listed.apps ?? []
     const connected = all.map(label).join('; ') || 'none'
-    const candidates = pin ? all.filter((d) => matchesPin(d, pin)) : all
+    let candidates = all
+    if (pin) {
+      candidates = all.filter((d) => matchesPin(d, pin) && !listed.rivals?.includes(d.deviceId))
+      const same = candidates.filter((d) => pin.installId && d.installId === pin.installId)
+      if (same.length) candidates = same
+    }
     if (pin && !candidates.length)
       throw new NoDaemonApp(`${describePin(pin)} is not connected to the daemon; connected: ${connected}`)
     const wanted = device?.toLowerCase()
@@ -162,17 +175,25 @@ export async function connectDaemon(
     return {
       transport: 'daemon',
       device: attached,
-      pin: { name: attached.name, platform: attached.platform, runtime: attached.runtime },
+      pin: {
+        name: attached.name,
+        platform: attached.platform,
+        runtime: attached.runtime,
+        ...(attached.installId && { installId: attached.installId }),
+      },
       onEvent: (listener) => events.push(listener),
       call(tool, args, timeoutMs, extra) {
         if (lost) return Promise.resolve<ResultMessage>({ id: '', from: '', ok: false, error: lost, ms: 0 })
         const call: CallMessage = { id: newCallId(), tool, args, ...extra }
         const reply = pending.wait(call.id, tool, timeoutMs)
-        link.send({ op: 'call', call }, (res) => {
+        const request = link.send({ op: 'call', call }, (res) => {
           if (res.result) pending.settle(res.result)
           else pending.settle({ id: call.id, from: '', ok: false, error: res.error ?? 'No result', ms: 0 })
         })
-        return reply
+        return reply.catch((error: unknown) => {
+          link.cancel(request)
+          throw error
+        })
       },
       close: link.close,
     }

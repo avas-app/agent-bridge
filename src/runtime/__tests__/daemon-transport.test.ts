@@ -99,6 +99,31 @@ describe('daemonTransport', () => {
     expect(gaps[2]).toBeGreaterThanOrEqual(950)
   })
 
+  test('a welcome that does not last keeps the backoff growing, and warns once', async () => {
+    const real = console.warn
+    const warnings: unknown[] = []
+    console.warn = (...args) => void warnings.push(args)
+    cleanups.push(() => {
+      console.warn = real
+    })
+    const s = await server()
+    start(context(), { url: `ws://127.0.0.1:${s.port}` })
+    const gaps: number[] = []
+    for (let i = 0; i < 3; i++) {
+      const c = await until(() => s.connections[i])
+      await until(() => c.messages[0])
+      c.ws.send(JSON.stringify({ type: 'welcome', protocolVersion: 1 }))
+      c.ws.send(JSON.stringify({ type: 'error', code: 'duplicate', message: 'no' }))
+      await Bun.sleep(30)
+      const dropped = Date.now()
+      c.ws.terminate()
+      await until(() => s.connections[i + 1])
+      gaps.push(Date.now() - dropped)
+    }
+    expect(gaps[2]).toBeGreaterThanOrEqual(950)
+    expect(warnings).toHaveLength(1)
+  })
+
   test('keeps trying while the daemon is down', async () => {
     const s = await server()
     await s.close()

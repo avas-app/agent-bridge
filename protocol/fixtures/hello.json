@@ -88,6 +88,31 @@
           "tools": []
         }
       }
+    },
+    {
+      "name": "with an install id",
+      "message": {
+        "type": "hello",
+        "protocolVersion": 1,
+        "device": {
+          "deviceId": "k3j9x1ab",
+          "name": "Demo",
+          "platform": "ios",
+          "protocol": 1,
+          "loadId": "p0q8r7s6",
+          "runtime": "ios",
+          "tools": [
+            {
+              "name": "bridge.ping",
+              "description": "Answers pong"
+            },
+            {
+              "name": "counter.add"
+            }
+          ],
+          "installId": "r4nd0mins7a11id0"
+        }
+      }
     }
   ],
   "invalid": [
@@ -236,6 +261,31 @@
           ]
         },
         "token": 42
+      }
+    },
+    {
+      "name": "installId is not a string",
+      "message": {
+        "type": "hello",
+        "protocolVersion": 1,
+        "device": {
+          "deviceId": "k3j9x1ab",
+          "name": "Demo",
+          "platform": "ios",
+          "protocol": 1,
+          "loadId": "p0q8r7s6",
+          "runtime": "ios",
+          "tools": [
+            {
+              "name": "bridge.ping",
+              "description": "Answers pong"
+            },
+            {
+              "name": "counter.add"
+            }
+          ],
+          "installId": 7
+        }
       }
     }
   ]

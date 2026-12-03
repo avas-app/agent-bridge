@@ -3,7 +3,8 @@ import { spawn } from 'node:child_process'
 import { existsSync, mkdtempSync, rmSync, statSync } from 'node:fs'
 import { networkInterfaces, tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { createConnection } from 'node:net'
+import { createConnection, createServer } from 'node:net'
+import { createInterface } from 'node:readline'
 import { PassThrough } from 'node:stream'
 import WebSocket from 'ws'
 
@@ -14,8 +15,9 @@ import { connectSession } from '../../client/session/client'
 import { runSessionDaemon } from '../../client/session/daemon'
 import { startMcpServer } from '../../mcp/server'
 import type { DeviceInfo } from '../../shared/protocol'
-import { type AppDaemon, runAppDaemon } from '../server'
+import { type AppDaemon, runAppDaemon, waitUntil } from '../server'
 import { daemonSocket } from '../protocol'
+import { connectDaemon } from '../../client/daemon'
 
 const stateDir = mkdtempSync(join(tmpdir(), 'ab-daemon-'))
 const previous = process.env.AGENT_BRIDGE_STATE_DIR
@@ -30,6 +32,7 @@ afterAll(() => {
 
 /** Nothing listens here, so the Metro transports fail at once. */
 const METRO = '127.0.0.1:1'
+const TOKEN = 'a-long-test-token'
 
 const cleanups: Array<() => unknown> = []
 afterEach(async () => {
@@ -143,19 +146,19 @@ describe('agent-bridge daemon', () => {
   test('refuses another --host without a token', async () => {
     await expect(runAppDaemon({ host: '0.0.0.0', port: 0 })).rejects.toThrow('needs --token')
     expect(existsSync(daemonSocket())).toBe(false)
-    const d = await daemon({ host: '0.0.0.0', token: 's3cret' })
+    const d = await daemon({ host: '0.0.0.0', token: TOKEN })
     expect(d.url).toBe(`ws://0.0.0.0:${d.port}`)
   })
 
   test('refuses a wrong or missing token', async () => {
-    const d = await daemon({ token: 's3cret' })
+    const d = await daemon({ token: TOKEN })
     for (const token of ['nope', undefined]) {
       const app = fakeApp(d, { token })
       await expect(app.welcomed).rejects.toThrow('wrong or missing token')
       expect(app.received).toEqual([{ type: 'error', code: 'unauthorized', message: 'wrong or missing token' }])
     }
     expect(await listDevices({ metro: METRO })).toEqual([])
-    await fakeApp(d, { token: 's3cret' }).welcomed
+    await fakeApp(d, { token: TOKEN }).welcomed
     expect(await listDevices({ metro: METRO })).toHaveLength(1)
   })
 
@@ -231,7 +234,6 @@ describe('agent-bridge daemon', () => {
     const d = await daemon()
     const app = fakeApp(d)
     await app.welcomed
-    const { connectDaemon } = await import('../../client/daemon')
     const conn = await connectDaemon()
     cleanups.push(() => conn.close())
     const event = new Promise((resolve) => conn.onEvent?.((name, data) => resolve([name, data])))
@@ -316,5 +318,196 @@ describe('agent-bridge daemon', () => {
       expect(await code).toBe(0)
       expect(existsSync(daemonSocket())).toBe(false)
     }
+  })
+
+  test('drops an app that does not answer when a client attaches', async () => {
+    const d = await daemon()
+    const dead = fakeApp(d, { deaf: true })
+    await dead.welcomed
+    await expect(connectDaemon()).rejects.toThrow('did not answer')
+    await dead.closed
+    expect(await listDevices({ metro: METRO })).toEqual([])
+  })
+
+  test('limits what a socket can send, before and after hello', async () => {
+    const d = await daemon()
+    const raw = async () => {
+      const ws = new WebSocket(d.url)
+      cleanups.push(() => ws.terminate())
+      ws.on('error', () => {})
+      const closed = new Promise<boolean>((resolve) => ws.once('close', () => resolve(true)))
+      await new Promise((resolve) => ws.once('open', resolve))
+      return { ws, closed }
+    }
+    const big = await raw()
+    big.ws.send(JSON.stringify({ type: 'newer', pad: 'x'.repeat(65 * 1024) }))
+    expect(await Promise.race([big.closed, Bun.sleep(1000).then(() => false)])).toBe(true)
+
+    const app = fakeApp(d)
+    await app.welcomed
+    app.send({ type: 'event', name: 'shot', data: 'x'.repeat(5 * 1024 * 1024) })
+    await Bun.sleep(200)
+    expect(app.ws.readyState).toBe(WebSocket.OPEN)
+    app.send({ type: 'event', name: 'flood', data: 'x'.repeat(17 * 1024 * 1024) })
+    await app.closed
+  })
+
+  test('caps the sockets waiting to say hello', async () => {
+    const d = await daemon()
+    let open = 0
+    for (let i = 0; i < 20; i++) {
+      const ws = new WebSocket(d.url)
+      cleanups.push(() => ws.terminate())
+      ws.on('error', () => {})
+      ws.on('open', () => open++)
+      ws.on('close', () => open--)
+    }
+    await Bun.sleep(300)
+    expect(open).toBe(16)
+  })
+
+  test('wants a long token, and is slow to refuse a wrong one', async () => {
+    await expect(runAppDaemon({ port: 0, token: 'fifteen-chars-x' })).rejects.toThrow('at least 16')
+    const d = await daemon({ token: TOKEN })
+    const started = Date.now()
+    const app = fakeApp(d, { token: 'a-wrong-test-token' })
+    app.ws.once('open', () => app.send({ type: 'hello', protocolVersion: 1, token: TOKEN, device: app.info }))
+    await expect(app.welcomed).rejects.toThrow('wrong or missing token')
+    expect(Date.now() - started).toBeGreaterThanOrEqual(450)
+    expect(app.received.map((m) => m.type)).toEqual(['error'])
+  })
+
+  test('--token auto makes one and prints it', async () => {
+    const child = spawn(process.execPath, [join(import.meta.dir, '../../cli.ts'), 'daemon', '--port', '0', '--token', 'auto'], {
+      env: { ...process.env, AGENT_BRIDGE_STATE_DIR: stateDir },
+      stdio: ['ignore', 'pipe', 'inherit'],
+    })
+    cleanups.push(() => child.kill('SIGKILL'))
+    let out = ''
+    await new Promise<void>((resolve) =>
+      child.stdout.on('data', (chunk) => {
+        out += chunk
+        if (out.includes('CLI and MCP socket')) resolve()
+      }),
+    )
+    const token = /daemonTransport\(\{ token: '([\w-]+)' \}\)/.exec(out)?.[1] as string
+    expect(token).toHaveLength(32)
+    expect(out.split(token)).toHaveLength(2)
+    const url = /ws:\/\/[\d.:]+/.exec(out)?.[0] as string
+    await fakeApp({ url } as AppDaemon, { token }).welcomed
+    const code = new Promise((resolve) => child.once('exit', resolve))
+    child.kill('SIGTERM')
+    await code
+  })
+
+  test('a pin goes back to its own install when two apps share a name', async () => {
+    const d = await daemon({ probeMs: 200 })
+    const a = fakeApp(d, { installId: 'install-a' })
+    await a.welcomed
+    const b = fakeApp(d, { installId: 'install-b' })
+    await b.welcomed
+    const pin = { name: 'Demo', platform: 'ios', runtime: 'ios', installId: 'install-a' }
+    const first = await connectDaemon(undefined, undefined, pin)
+    cleanups.push(() => first.close())
+    expect(first.pin).toEqual(pin)
+    expect(first.device.deviceId).toBe(a.info.deviceId)
+    await a.close()
+    const waiting = connectDaemon(undefined, undefined, pin)
+    await Bun.sleep(100)
+    const back = fakeApp(d, { installId: 'install-a' })
+    const again = await waiting
+    cleanups.push(() => again.close())
+    expect(again.device.deviceId).toBe(back.info.deviceId)
+  })
+
+  test('a pin never moves to an install that ran beside it, but follows a new one', async () => {
+    const d = await daemon({ probeMs: 100 })
+    const a = fakeApp(d, { installId: 'js-1' })
+    await a.welcomed
+    const session = await runSessionDaemon({ name: 'twin', metro: METRO, idleMs: 0, healthMs: 0, timeoutMs: 2000 })
+    cleanups.push(() => session.stop(true))
+    const client = await connectSession({ name: 'twin' })
+    cleanups.push(() => client.close())
+    await a.close()
+    // A JS reload: a new install id, since it lives in memory.
+    const reloaded = fakeApp(d, { installId: 'js-2' })
+    await reloaded.welcomed
+    await client.call('bridge.ping')
+    const other = fakeApp(d, { installId: 'other' })
+    await other.welcomed
+    await Bun.sleep(200)
+    await reloaded.close()
+    const pin = { name: 'Demo', platform: 'ios', runtime: 'ios', installId: 'js-2' }
+    await expect(connectDaemon(undefined, undefined, pin)).rejects.toThrow('is not connected to the daemon')
+    const call = client.call<{ id: string }>('who').catch((error: Error) => error.message)
+    expect(await call).toBeString()
+  }, 30_000)
+
+  test('forgets a call the client gave up on', async () => {
+    const d = await daemon()
+    const app = fakeApp(d)
+    await app.welcomed
+    const socket = createConnection(d.socket)
+    cleanups.push(() => socket.destroy())
+    let out = ''
+    socket.on('data', (chunk) => {
+      out += chunk
+    })
+    const say = (m: unknown) => socket.write(`${JSON.stringify(m)}\n`)
+    say({ id: 1, op: 'attach', deviceId: app.info.deviceId })
+    await Bun.sleep(100)
+    say({ id: 2, op: 'call', call: { id: 'c1', tool: 'hang' } })
+    await Bun.sleep(100)
+    say({ id: 3, op: 'cancel', request: 2 })
+    await Bun.sleep(50)
+    const sent = app.received.find((m) => m.type === 'call')
+    app.send({ type: 'result', id: sent?.id, from: app.info.deviceId, ok: true, ms: 0 })
+    await Bun.sleep(100)
+    expect(out.trim().split('\n').map((l) => JSON.parse(l).id)).toEqual([1])
+  })
+
+  test('the client tells the daemon when a call times out', async () => {
+    const ops: Array<Record<string, any>> = []
+    const device = { deviceId: 'x', name: 'Demo', platform: 'ios', protocol: 1, tools: [] }
+    const fake = createServer((socket) => {
+      createInterface({ input: socket }).on('line', (line) => {
+        const req = JSON.parse(line)
+        ops.push(req)
+        if (req.op === 'list') socket.write(`${JSON.stringify({ id: req.id, apps: [device] })}\n`)
+        if (req.op === 'attach') socket.write(`${JSON.stringify({ id: req.id, device })}\n`)
+      })
+    })
+    await new Promise<void>((resolve) => fake.listen(daemonSocket(), resolve))
+    cleanups.push(() => new Promise((resolve) => fake.close(resolve)))
+    const conn = await connectDaemon()
+    cleanups.push(() => conn.close())
+    await expect(conn.call('hang', [], 50)).rejects.toThrow('No reply')
+    await Bun.sleep(50)
+    const call = ops.find((o) => o.op === 'call')
+    expect(ops.at(-1)).toMatchObject({ op: 'cancel', request: call?.id })
+  })
+
+  test('another app cannot take over a deviceId that still answers', async () => {
+    const d = await daemon({ probeMs: 100 })
+    const first = fakeApp(d, { deviceId: 'same' })
+    await first.welcomed
+    await expect(fakeApp(d, { deviceId: 'same' }).welcomed).rejects.toThrow('already connected')
+    expect(first.ws.readyState).toBe(WebSocket.OPEN)
+  })
+
+  test('a deviceId that stopped answering is replaced', async () => {
+    const d = await daemon({ probeMs: 100 })
+    const dead = fakeApp(d, { deviceId: 'same', deaf: true })
+    await dead.welcomed
+    await fakeApp(d, { deviceId: 'same' }).welcomed
+    await dead.closed
+  })
+
+  test('does not wait for an app on behalf of a client that already left', async () => {
+    const gone = new AbortController()
+    gone.abort()
+    const started = Date.now()
+    await waitUntil(new Set(), () => false, 2000, gone.signal)
+    expect(Date.now() - started).toBeLessThan(500)
   })
 })

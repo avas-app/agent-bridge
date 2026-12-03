@@ -12,12 +12,16 @@ export type DaemonRequest = { id: number } & (
     }
   | { op: 'attach'; deviceId: string }
   | { op: 'call'; call: CallMessage }
+  /** The client gave up on the `call` it sent with id `request`. Not answered. */
+  | { op: 'cancel'; request: number }
 )
 
 export type DaemonResponse = {
   id: number
   error?: string
   apps?: DeviceInfo[]
+  /** With `pin`: deviceIds that match its name but ran beside its install, so are another app. */
+  rivals?: string[]
   /** Where apps connect, with `apps`. */
   listening?: string
   device?: DeviceInfo

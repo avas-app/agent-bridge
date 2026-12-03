@@ -11,6 +11,8 @@ Nothing else here depends on WebSocket.
 
 - A receiver ignores a `type` it doesn't know, and extra fields.
 - A malformed message from a connected app is ignored; a malformed first message is refused.
+- A frame may be at most 16 MiB, and `hello` at most 64 KiB. At most 16 sockets may be
+  waiting to say `hello` at once; more are cut.
 - The daemon sends WebSocket pings every 5 s and drops an app that stops answering.
 - Without `--token`, the daemon rejects an upgrade whose `Origin` header is not a
   loopback or emulator host (`localhost`, `127.0.0.1`, `[::1]`, `10.0.2.2`, `10.0.3.2`).
@@ -19,10 +21,12 @@ Nothing else here depends on WebSocket.
 ## Connection
 
 1. The app opens the socket and sends `hello`.
-2. The daemon answers `welcome`, or `error` and closes (code 1008).
+2. The daemon answers `welcome`, or `error` and closes (code 1008). After a wrong token it
+   waits 500 ms first.
 3. The daemon sends `call` and `listTools`; the app sends `result`, `toolsChanged` and `event`.
 4. When the socket drops, the app reconnects with backoff (the JS transport waits
-   250 ms, doubling to 3 s, and resets after `welcome`) and sends `hello` again.
+   250 ms, doubling to 3 s, and starts over once a welcomed connection has lasted 10 s)
+   and sends `hello` again.
    Calls that were in flight are already failed; never replay their results.
 
 ## App → daemon
@@ -40,6 +44,7 @@ DeviceInfo:
 | field | | |
 |---|---|---|
 | `deviceId` | string | random, new on every bridge start; unchanged when only the socket reconnects |
+| `installId` | string, optional | random, made once per install and kept as long as the app can: native SDKs store it, the JS runtime keeps it in memory, so a JS reload changes it |
 | `name` | string | the app's name |
 | `platform` | string | `ios`, `android`, `web`, … |
 | `protocol` | number | same as `protocolVersion` |
@@ -48,9 +53,14 @@ DeviceInfo:
 | `tools` | `{ name, description? }[]` | |
 
 `name`, `platform` and `runtime` form the app's **pin**: how the CLI finds the same
-app again after a reload or restart. Give two apps that run side by side different names.
+app again after a reload or restart. Among apps with one pin, the same `installId` wins,
+and one that has run beside it is never taken for it. Still, give two apps that run side
+by side different names.
 When an app connects with the pin of one already connected, the daemon sends the older
-one `listTools` and drops it if no `toolsChanged` arrives within 2 s.
+one `listTools` and drops it if no `toolsChanged` arrives within 2 s. A `hello` with the
+`deviceId` of a connected app gets the same check first: if that app answers, the
+newcomer is refused with `duplicate`. An app that doesn't answer `listTools` within 1 s
+when a client attaches is dropped too.
 
 ### `result`
 
@@ -74,7 +84,7 @@ nothing is stored.
 ## Daemon → app
 
 - `welcome`: `protocolVersion`.
-- `error`: `code` (`unauthorized`, `protocol` or `bad-message`) and `message`.
+- `error`: `code` (`unauthorized`, `protocol`, `bad-message` or `duplicate`) and `message`.
 - `call`: `id`, `tool`, optional `args` (array), and optional `journalAck` / `journalKey`
   strings that only the JS runtime's undo journal uses. Reply with exactly one `result`.
   Calls may overlap, and replies may come in any order.

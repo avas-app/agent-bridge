@@ -27,6 +27,8 @@ type Socket = {
 const OPEN = 1
 const FIRST_RETRY_MS = 250
 const MAX_RETRY_MS = 3000
+/** How long a welcomed connection must last before the backoff and the warning start over. */
+const STABLE_MS = 10_000
 
 function defaultUrl(context: TransportContext) {
   const server = context.devServerHost?.() || 'localhost'
@@ -48,6 +50,7 @@ export function daemonTransport(options: DaemonTransportOptions = {}): Transport
       let timer: ReturnType<typeof setTimeout> | undefined
       let delay = FIRST_RETRY_MS
       let stopped = false
+      let stable: ReturnType<typeof setTimeout> | undefined
       let warned = false
 
       const warn = (text: string) => {
@@ -104,8 +107,11 @@ export function daemonTransport(options: DaemonTransportOptions = {}): Transport
             return
           }
           if (message?.type === 'welcome') {
-            delay = FIRST_RETRY_MS
-            warned = false
+            clearTimeout(stable)
+            stable = setTimeout(() => {
+              delay = FIRST_RETRY_MS
+              warned = false
+            }, STABLE_MS)
           } else if (message?.type === 'error') {
             warn(`the daemon at ${url} refused this app: ${message.message}`)
           } else if (message?.type === 'listTools') {
@@ -127,6 +133,7 @@ export function daemonTransport(options: DaemonTransportOptions = {}): Transport
         ws.onclose = () => {
           if (socket !== ws) return
           socket = null
+          clearTimeout(stable)
           retry()
         }
       }
@@ -135,6 +142,7 @@ export function daemonTransport(options: DaemonTransportOptions = {}): Transport
       return () => {
         stopped = true
         clearTimeout(timer)
+        clearTimeout(stable)
         const open = socket
         socket = null
         open?.close()

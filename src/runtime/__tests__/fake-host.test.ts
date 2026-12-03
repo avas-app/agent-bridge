@@ -97,3 +97,14 @@ test('a host that is not React Native drives snapshot, press, fill and scroll', 
   await call('screen.scroll', { toStart: true }, { within: 'list' })
   expect(scrolledTo).toMatchObject({ y: 0 })
 })
+
+test('the install id stays across bridge restarts in one load, unlike the deviceId', () => {
+  const seen: Array<ReturnType<TransportContext['info']>> = []
+  const transports = [{ name: 'spy', start: (c: TransportContext) => (seen.push(c.info()), () => {}) }]
+  const host: Host = { platform: 'test', runtime: 'web', window: () => ({ width: 1, height: 1 }), measure: () => null, reload: () => {} }
+  startBridge({ host, transports })()
+  startBridge({ host, transports })()
+  expect(seen[0]?.installId).toMatch(/^[a-z0-9]{8,}$/)
+  expect(seen[1]?.installId).toBe(seen[0]?.installId as string)
+  expect(seen[1]?.deviceId).not.toBe(seen[0]?.deviceId)
+})

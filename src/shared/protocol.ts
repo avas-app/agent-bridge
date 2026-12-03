@@ -76,6 +76,8 @@ export type Runtime = (typeof RUNTIMES)[number]
 
 export type DeviceInfo = {
   deviceId: string
+  /** Same across reconnects and, where the app can store it, restarts. Daemon only. */
+  installId?: string
   name: string
   platform: string
   protocol: number

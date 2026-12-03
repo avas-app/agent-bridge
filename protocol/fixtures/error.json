@@ -17,6 +17,14 @@
         "code": "protocol",
         "message": "this daemon speaks protocol 1, the app 2"
       }
+    },
+    {
+      "name": "deviceId in use",
+      "message": {
+        "type": "error",
+        "code": "duplicate",
+        "message": "an app with deviceId k3j9x1ab is already connected and answering"
+      }
     }
   ],
   "invalid": [

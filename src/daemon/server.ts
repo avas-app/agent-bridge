@@ -47,7 +47,12 @@ export type AppDaemon = {
   stop: () => Promise<void>
 }
 
-type Client = { send: (message: DaemonResponse | DaemonPush) => void; app?: App }
+type Client = {
+  send: (message: DaemonResponse | DaemonPush) => void
+  app?: App
+  /** Drops a call still in flight, by the client's request id. */
+  calls: Map<number, () => void>
+}
 
 type App = {
   ws: WebSocket
@@ -58,6 +63,15 @@ type App = {
   refreshed: Set<() => void>
   probe?: Promise<void>
 }
+
+/** Fits the largest reply, a `screen.capture` of about 4 MB of base64, with room to spare. */
+const MAX_FRAME = 16 * 1024 * 1024
+const MAX_HELLO = 64 * 1024
+/** Sockets that haven't said a good hello; with MAX_FRAME, bounds what strangers can make the daemon buffer. */
+const MAX_WAITING = 16
+const MIN_TOKEN = 16
+const REFUSE_MS = 500
+const ATTACH_MS = 1000
 
 export const isLoopback = (host: string) =>
   host === 'localhost' || host === '::1' || /^127(\.\d{1,3}){3}$/.test(host)
@@ -101,10 +115,35 @@ const listen = (start: (done: () => void) => void, server: NodeJS.EventEmitter) 
     })
   })
 
+/** Resolves once `ready` holds, checked whenever a listener is called, or after `ms` or an abort. */
+export const waitUntil = (
+  listeners: Set<() => void>,
+  ready: () => boolean,
+  ms: number,
+  signal: AbortSignal,
+) =>
+  new Promise<void>((resolve) => {
+    if (signal.aborted) return resolve()
+    const done = () => {
+      clearTimeout(timer)
+      listeners.delete(check)
+      signal.removeEventListener('abort', done)
+      resolve()
+    }
+    const check = () => {
+      if (ready()) done()
+    }
+    const timer = setTimeout(done, ms)
+    signal.addEventListener('abort', done)
+    listeners.add(check)
+    check()
+  })
+
 export async function runAppDaemon(options: AppDaemonOptions = {}): Promise<AppDaemon> {
   const host = options.host ?? '127.0.0.1'
   const { token } = options
-  if (token === '') throw new Error('--token must not be empty')
+  if (token !== undefined && token.length < MIN_TOKEN)
+    throw new Error(`--token must be at least ${MIN_TOKEN} characters; --token auto makes one`)
   if (!isLoopback(host) && token === undefined)
     throw new Error(
       `--host ${host} is reachable by other machines, so it needs --token <secret>; apps pass the same one to daemonTransport({ token })`,
@@ -120,6 +159,11 @@ export async function runAppDaemon(options: AppDaemonOptions = {}): Promise<AppD
   /** Every pin seen since the daemon started, so a client can wait for an app that is reloading. */
   const known: DeviceInfo[] = []
   const arrivals = new Set<() => void>()
+  /** Pairs of install ids seen answering side by side, so a pin to one never moves to the other. */
+  const rivals = new Set<string>()
+  const pair = (a: string, b: string) => JSON.stringify([a, b].sort())
+  const isRival = (pin: AppPin, d: DeviceInfo) =>
+    !!pin.installId && !!d.installId && rivals.has(pair(pin.installId, d.installId))
   let seq = 0
 
   const toApp = (ws: WebSocket, message: DaemonMessage) => ws.send(JSON.stringify(message))
@@ -152,12 +196,11 @@ export async function runAppDaemon(options: AppDaemonOptions = {}): Promise<AppD
     })
 
   // A reload can leave the old socket open with no JS behind it, which still answers WebSocket pings.
-  const probe = (app: App) => {
-    app.probe ??= refresh(app, probeMs).then((ok) => {
+  const probe = (app: App) =>
+    (app.probe ??= refresh(app, probeMs).then((ok) => {
       app.probe = undefined
-      if (!ok) drop(app, 'did not answer after another app with its pin connected')
-    })
-  }
+      if (!ok) drop(app, 'did not answer after another app connected in its place')
+    }))
 
   const receive = (app: App, message: AppMessage) => {
     if (message.type === 'result') {
@@ -176,29 +219,71 @@ export async function runAppDaemon(options: AppDaemonOptions = {}): Promise<AppD
   const wss = new WebSocketServer({
     host,
     port: options.port ?? DAEMON_PORT,
+    maxPayload: MAX_FRAME,
     // Without a token, a web page open in a browser on this machine must not pose as an app.
     verifyClient: ({ origin }: { origin?: string }) =>
       token !== undefined || localOrigin(origin || undefined),
   })
   const alive = new WeakSet<WebSocket>()
+  let waiting = 0
   wss.on('connection', (ws) => {
+    ws.on('error', () => {})
+    if (waiting >= MAX_WAITING) return ws.terminate()
+    waiting++
+    let held = true
+    const release = () => {
+      if (held) waiting--
+      held = false
+    }
     let app: App | undefined
+    let greeted = false
+    let penalised = false
     alive.add(ws)
     const refuse = (code: RefusalCode, message: string) => {
+      greeted = true
       log(`refused an app: ${message}`)
       toApp(ws, { type: 'error', code, message })
       ws.close(1008, code)
     }
     const helloTimer = setTimeout(() => ws.terminate(), options.helloMs ?? 5000)
+    const join = async (device: DeviceInfo) => {
+      const same = apps.get(device.deviceId)
+      if (same) {
+        await probe(same)
+        if (ws.readyState !== ws.OPEN) return
+        if (apps.has(device.deviceId))
+          return refuse('duplicate', `an app with deviceId ${device.deviceId} is already connected and answering`)
+      }
+      const pin: AppPin = { name: device.name, platform: device.platform, runtime: device.runtime }
+      const twins = [...apps.values()].filter((a) => matchesPin(a.device, pin))
+      app = { ws, device, clients: new Set(), pending: new Map(), refreshed: new Set() }
+      apps.set(device.deviceId, app)
+      if (!known.some((d) => matchesPin(d, pin))) known.push(device)
+      toApp(ws, { type: 'welcome', protocolVersion: PROTOCOL_VERSION })
+      log(`connected: ${label(device)}, ${device.tools.length} tools`)
+      for (const twin of twins)
+        void probe(twin).then(() => {
+          const a = twin.device.installId
+          const b = device.installId
+          if (apps.get(twin.device.deviceId) === twin && a && b && a !== b) rivals.add(pair(a, b))
+        })
+      for (const arrived of arrivals) arrived()
+    }
     ws.on('pong', () => alive.add(ws))
-    ws.on('error', () => {})
     ws.on('close', () => {
       clearTimeout(helloTimer)
+      // A refused guess keeps its slot for the whole delay, so hanging up early buys nothing.
+      if (!penalised) release()
       if (app) drop(app, 'socket closed')
     })
     ws.on('message', (data) => {
       if (ws.readyState !== ws.OPEN) return
       alive.add(ws)
+      if (!app) {
+        if (greeted) return
+        if ((data as Buffer).length > MAX_HELLO)
+          return refuse('bad-message', `hello must be under ${MAX_HELLO / 1024} KiB`)
+      }
       let message: AppMessage | null
       try {
         message = parseAppMessage(String(data))
@@ -214,26 +299,25 @@ export async function runAppDaemon(options: AppDaemonOptions = {}): Promise<AppD
         return
       }
       if (message.type !== 'hello') return refuse('bad-message', 'the first message must be hello')
-      if (token !== undefined && !sameToken(message.token, token))
-        return refuse('unauthorized', 'wrong or missing token')
+      if (token !== undefined && !sameToken(message.token, token)) {
+        greeted = true
+        penalised = true
+        clearTimeout(helloTimer)
+        setTimeout(() => {
+          release()
+          if (ws.readyState === ws.OPEN) refuse('unauthorized', 'wrong or missing token')
+        }, REFUSE_MS)
+        return
+      }
       if (message.protocolVersion !== PROTOCOL_VERSION)
         return refuse(
           'protocol',
           `this daemon speaks protocol ${PROTOCOL_VERSION}, the app ${message.protocolVersion}`,
         )
+      greeted = true
       clearTimeout(helloTimer)
-      const { device } = message
-      const same = apps.get(device.deviceId)
-      if (same) drop(same, 'it connected again')
-      const pin: AppPin = { name: device.name, platform: device.platform, runtime: device.runtime }
-      const twins = [...apps.values()].filter((a) => matchesPin(a.device, pin))
-      app = { ws, device, clients: new Set(), pending: new Map(), refreshed: new Set() }
-      apps.set(device.deviceId, app)
-      if (!known.some((d) => matchesPin(d, pin))) known.push(device)
-      toApp(ws, { type: 'welcome', protocolVersion: PROTOCOL_VERSION })
-      log(`connected: ${label(device)}, ${device.tools.length} tools`)
-      for (const twin of twins) probe(twin)
-      for (const arrived of arrivals) arrived()
+      release()
+      void join(message.device)
     })
   })
   const heartbeat = setInterval(() => {
@@ -246,34 +330,26 @@ export async function runAppDaemon(options: AppDaemonOptions = {}): Promise<AppD
     }
   }, options.heartbeatMs ?? 5000)
 
-  /** Resolves once an app matching `pin` is connected, or after `ms`. */
-  const arrival = (pin: AppPin, ms: number, signal: AbortSignal) =>
-    new Promise<void>((resolve) => {
-      const done = () => {
-        clearTimeout(timer)
-        arrivals.delete(check)
-        signal.removeEventListener('abort', done)
-        resolve()
-      }
-      const check = () => {
-        if ([...apps.values()].some((a) => matchesPin(a.device, pin))) done()
-      }
-      const timer = setTimeout(done, ms)
-      signal.addEventListener('abort', done)
-      arrivals.add(check)
-      check()
-    })
-
   const handle = async (client: Client, req: DaemonRequest, gone: AbortSignal) => {
     if (req.op === 'list') {
       const { pin, waitMs } = req
-      if (pin && waitMs && known.some((d) => matchesPin(d, pin)))
-        await arrival(pin, waitMs, gone)
+      if (pin && waitMs && known.some((d) => matchesPin(d, pin))) {
+        const back = () =>
+          [...apps.values()].some((a) => matchesPin(a.device, pin) && !isRival(pin, a.device))
+        await waitUntil(arrivals, back, waitMs, gone)
+      }
       await Promise.all([...apps.values()].map((a) => a.probe))
-      client.send({ id: req.id, apps: [...apps.values()].map((a) => a.device), listening: url })
+      const devices = [...apps.values()].map((a) => a.device)
+      const others = pin && devices.filter((d) => isRival(pin, d)).map((d) => d.deviceId)
+      client.send({ id: req.id, apps: devices, rivals: others, listening: url })
     } else if (req.op === 'attach') {
       const app = apps.get(req.deviceId)
-      if (app) await refresh(app, 1000)
+      if (app && !(await refresh(app, ATTACH_MS)) && apps.get(req.deviceId) === app) {
+        const error = `${app.device.name} did not answer within ${ATTACH_MS} ms, so the daemon dropped it; it can reconnect once its code runs`
+        drop(app, 'did not answer when a client attached')
+        client.send({ id: req.id, error })
+        return
+      }
       if (!app || apps.get(req.deviceId) !== app) {
         client.send({ id: req.id, error: `No app with id ${req.deviceId} is connected` })
         return
@@ -292,14 +368,18 @@ export async function runAppDaemon(options: AppDaemonOptions = {}): Promise<AppD
       }
       // Clients pick their own ids, so two could collide at the app.
       const id = `d${++seq}`
-      const forget = () => app.pending.delete(id)
+      const forget = () => {
+        app.pending.delete(id)
+        client.calls.delete(req.id)
+      }
       app.pending.set(id, (result) => {
         forget()
-        gone.removeEventListener('abort', forget)
         client.send({ id: req.id, result: { ...result, id: call.id } })
       })
-      gone.addEventListener('abort', forget, { once: true })
+      client.calls.set(req.id, forget)
       toApp(app.ws, { ...call, type: 'call', id, to: undefined })
+    } else if (req.op === 'cancel') {
+      client.calls.get(req.request)?.()
     } else {
       const { id, op } = req as { id: number; op: string }
       client.send({ id, error: `Unknown request "${op}"` })
@@ -311,6 +391,7 @@ export async function runAppDaemon(options: AppDaemonOptions = {}): Promise<AppD
     sockets.add(socket)
     const gone = new AbortController()
     const client: Client = {
+      calls: new Map(),
       send: (message) => {
         if (!socket.destroyed) socket.write(`${JSON.stringify(message)}\n`)
       },
@@ -319,6 +400,7 @@ export async function runAppDaemon(options: AppDaemonOptions = {}): Promise<AppD
     socket.on('close', () => {
       sockets.delete(socket)
       client.app?.clients.delete(client)
+      for (const forget of client.calls.values()) forget()
       gone.abort()
     })
     const lines = createInterface({ input: socket })

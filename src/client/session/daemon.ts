@@ -206,7 +206,7 @@ export async function runSessionDaemon(
   claim(conn)
   // Reconnects go to this app only: after a reload it has a new deviceId,
   // and anything else connected by then is someone else's app.
-  const pin = conn.pin
+  let pin = conn.pin
 
   const deviceOf = (c: Connection) => ({
     name: c.device.name,
@@ -352,6 +352,7 @@ export async function runSessionDaemon(
             throw new Error('the old runtime still answers')
           }
           conn = next
+          if (next.pin.installId) pin = { ...pin, ...next.pin }
           break
         } catch (error) {
           if (stopping.signal.aborted || Date.now() >= deadline) {

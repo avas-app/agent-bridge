@@ -23,7 +23,7 @@ export type AppMessage =
   | { type: 'event'; name: string; data?: unknown }
   | { type: 'toolsChanged'; tools: ToolInfo[] }
 
-export type RefusalCode = 'unauthorized' | 'protocol' | 'bad-message'
+export type RefusalCode = 'unauthorized' | 'protocol' | 'bad-message' | 'duplicate'
 
 export type DaemonMessage =
   | { type: 'welcome'; protocolVersion: number }
@@ -59,6 +59,7 @@ function checkDevice(device: unknown) {
   need(text(device.platform), 'device.platform must be a non-empty string')
   need(typeof device.protocol === 'number', 'device.protocol must be a number')
   need(optionalString(device.loadId), 'device.loadId must be a string')
+  need(optionalString(device.installId), 'device.installId must be a string')
   need(
     device.runtime === undefined ||
       (RUNTIMES as readonly unknown[]).includes(device.runtime),
