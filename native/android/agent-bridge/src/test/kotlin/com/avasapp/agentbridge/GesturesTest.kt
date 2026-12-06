@@ -125,4 +125,36 @@ class GesturesTest {
             assertThrows(call, IllegalArgumentException::class.java) { swipe(call) }
         }
     }
+
+    private fun recorder(throwOn: Int = -1): Pair<FrameLayout, MutableList<Int>> {
+        val seen = mutableListOf<Int>()
+        val view = object : FrameLayout(activity) {
+            override fun dispatchTouchEvent(event: MotionEvent): Boolean {
+                seen += event.actionMasked
+                if (seen.size == throwOn) error("boom")
+                return true
+            }
+        }
+        activity.setContentView(view)
+        looper.idle()
+        return view to seen
+    }
+
+    @Test
+    fun `a gesture that fails midway ends with a cancel`() {
+        val (view, seen) = recorder(throwOn = 3)
+        assertThrows(IllegalStateException::class.java) {
+            runBlocking { MotionTouch({ listOf(view) }, pause = {}).drag(10.0, 10.0, 50.0, 50.0, 100, 5) }
+        }
+        assertEquals(MotionEvent.ACTION_CANCEL, seen.last())
+    }
+
+    @Test
+    fun `a gesture stops when its window goes away`() {
+        val (view, seen) = recorder()
+        var pauses = 0
+        val touch = MotionTouch({ listOf(view) }, pause = { if (++pauses == 2) activity.setContentView(FrameLayout(activity)) })
+        assertThrows(IllegalStateException::class.java) { runBlocking { touch.drag(10.0, 10.0, 50.0, 50.0, 100, 5) } }
+        assertEquals(listOf(MotionEvent.ACTION_DOWN, MotionEvent.ACTION_MOVE), seen)
+    }
 }

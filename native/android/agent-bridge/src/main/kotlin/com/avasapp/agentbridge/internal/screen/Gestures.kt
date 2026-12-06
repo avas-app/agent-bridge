@@ -55,6 +55,7 @@ internal class MotionTouch(
         val downTime = SystemClock.uptimeMillis()
         val interval = (durationMs.toDouble() / steps).coerceAtLeast(1.0)
         fun send(action: Int, at: Double, x: Double, y: Double) {
+            check(space.root.isAttachedToWindow) { "The window closed during the gesture" }
             val p = px(x, y)
             val event = MotionEvent.obtain(downTime, downTime + at.roundToInt(), action, p[0], p[1], 0)
             event.source = InputDevice.SOURCE_TOUCHSCREEN
@@ -65,20 +66,21 @@ internal class MotionTouch(
             }
         }
 
-        send(MotionEvent.ACTION_DOWN, 0.0, fromX, fromY)
         var lastX = fromX
         var lastY = fromY
+        var up = false
         try {
+            send(MotionEvent.ACTION_DOWN, 0.0, fromX, fromY)
             for (step in 1..steps) {
                 pause(interval.toLong())
                 lastX = fromX + (toX - fromX) * step / steps
                 lastY = fromY + (toY - fromY) * step / steps
                 send(MotionEvent.ACTION_MOVE, interval * step, lastX, lastY)
             }
-        } catch (error: Throwable) {
-            send(MotionEvent.ACTION_CANCEL, interval * steps, lastX, lastY)
-            throw error
+            up = true
+            send(MotionEvent.ACTION_UP, interval * steps, toX, toY)
+        } finally {
+            if (!up && space.root.isAttachedToWindow) send(MotionEvent.ACTION_CANCEL, interval * steps, lastX, lastY)
         }
-        send(MotionEvent.ACTION_UP, interval * steps, toX, toY)
     }
 }

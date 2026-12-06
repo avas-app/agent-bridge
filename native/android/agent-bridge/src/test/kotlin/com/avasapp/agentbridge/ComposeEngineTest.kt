@@ -193,4 +193,30 @@ class ComposeEngineTest {
             ComposeEngine::class.java.declaredFields.map { it.type }).map { it.name }
         assertTrue(types.toString(), types.none { it.startsWith("androidx.compose") })
     }
+
+    @Test
+    fun `fill reports the text the field kept`() {
+        var short by mutableStateOf("")
+        rule.setContent { BasicTextField(short, { short = it.take(3) }, Modifier.testTag("short")) }
+        assertEquals("Ada", fill("""["short", "Adaline"]""").jsonObject.getValue("filled").jsonPrimitive.content)
+    }
+
+    @Test
+    fun `scrolls to the end of a very long lazy list`() {
+        rule.setContent {
+            Box(Modifier.height(100.dp)) {
+                LazyColumn { items((0 until 200_000).toList()) { BasicText("Row $it", Modifier.height(40.dp)) } }
+            }
+        }
+        scroll("""[{"toEnd":true}]""")
+        assertTrue(text(), "\"Row 199999\"" in text())
+    }
+
+    @Test
+    fun `a linkage error in an action turns the engine off`() {
+        show()
+        assertThrows(IllegalStateException::class.java) { engine.guard { throw NoSuchMethodError("x") } }
+        val shown = text()
+        assertTrue(shown, "#add" !in shown)
+    }
 }

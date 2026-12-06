@@ -250,9 +250,10 @@ internal class ScreenTools(
         }
         if (options.flag("submit")) found.handle.submit()
         settle()
+        val after = reread(found).element
         return buildJsonObject {
-            put("filled", filled)
-            put("element", reread(found).element.toJson())
+            put("filled", after.value ?: filled)
+            put("element", after.toJson())
         }
     }
 

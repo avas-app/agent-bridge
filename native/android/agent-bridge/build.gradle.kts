@@ -29,7 +29,7 @@ dependencies {
     api("org.jetbrains.kotlinx:kotlinx-serialization-json:1.8.1")
     api("org.jetbrains.kotlinx:kotlinx-coroutines-core:1.10.2")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.10.2")
-    api("com.squareup.okhttp3:okhttp:4.12.0")
+    implementation("com.squareup.okhttp3:okhttp:4.12.0")
     compileOnly("androidx.recyclerview:recyclerview:1.4.0")
     compileOnly("androidx.compose.ui:ui:1.8.3")
 

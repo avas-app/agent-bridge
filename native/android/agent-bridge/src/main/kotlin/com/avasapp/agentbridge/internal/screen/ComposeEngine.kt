@@ -58,6 +58,14 @@ internal class ComposeEngine : SubtreeEngine {
         return true
     }
 
+    /** Runs an action on Compose; a linkage error turns the engine off, as a failed read does, instead of repeating. */
+    fun <T> guard(block: () -> T): T = try {
+        block()
+    } catch (error: LinkageError) {
+        fail(error)
+        throw IllegalStateException("Compose can't be driven with this Compose version: $error")
+    }
+
     private fun fail(error: Throwable) {
         broken = true
         Log.w("AgentBridge", "Compose screens can't be read with this Compose version; they show as plain views: $error")

@@ -13,16 +13,18 @@ import kotlinx.serialization.json.intOrNull
 import kotlinx.serialization.json.longOrNull
 import kotlinx.serialization.json.put
 import okhttp3.Interceptor
+import okhttp3.MediaType
 import okhttp3.MediaType.Companion.toMediaTypeOrNull
 import okhttp3.Protocol
 import okhttp3.Response
 import okhttp3.ResponseBody.Companion.toResponseBody
 import okio.Buffer
 import java.io.IOException
+import java.io.InterruptedIOException
 import java.net.URLDecoder
 
 private const val LOG_SIZE = 100
-private const val BODY_LIMIT = 1_000_000L
+private const val BODY_LIMIT = 64_000L
 private const val PREVIEW = 2048
 private val KEYS = listOf("url", "path", "method", "body", "graphql")
 private val RESPONSE_KEYS = listOf("status", "json", "body", "headers", "offline")
@@ -203,6 +205,7 @@ private class Entry(
     var requestHeaders: Map<String, String> = emptyMap(),
     var responseHeaders: Map<String, String> = emptyMap(),
     var error: String? = null,
+    var note: String? = null,
     var mocked: Boolean = false,
     var pending: Boolean = true,
 )
@@ -220,6 +223,12 @@ internal class NetworkMocks {
     var enabled = false
 
     val interceptor = Interceptor { chain -> if (enabled) intercept(chain) else chain.proceed(chain.request()) }
+
+    /** Stops the agent's mocks and log from outliving its session. */
+    fun reset() = synchronized(lock) {
+        mocks.clear()
+        log.clear()
+    }
 
     fun hasMocks() = synchronized(lock) { mocks.isNotEmpty() }
 
@@ -259,28 +268,38 @@ internal class NetworkMocks {
                     .apply { answer.headers.forEach { (k, v) -> addHeader(k, v) } }
                     .body(text.toResponseBody(answer.headers.entries.firstOrNull { it.key.equals("content-type", true) }?.value?.toMediaTypeOrNull()))
                     .build()
-                finish { status = answer.status; responseBody = text; responseHeaders = answer.headers.mapKeys { it.key.lowercase() } }
+                finish { status = answer.status; responseBody = text.take(BODY_LIMIT.toInt()); responseHeaders = answer.headers.mapKeys { it.key.lowercase() } }
                 return response
             }
             val response = chain.proceed(request)
-            val peek = runCatching { response.peekBody(BODY_LIMIT).string() }.getOrNull()
+            // Peeking an unbounded body would hold the response back until it ends: only small, known-length text is read.
+            val reply = response.body
+            val length = reply?.contentLength() ?: -1L
+            val readable = textual(reply?.contentType()) && length in 0..BODY_LIMIT
+            val peek = if (readable) runCatching { response.peekBody(BODY_LIMIT).string() }.getOrNull() else null
             finish {
                 status = response.code
                 responseBody = peek
+                if (peek == null) note = "response body not captured: it is binary, streamed, over 64 KB or of unknown length"
                 responseHeaders = response.headers.toMultimap().mapKeys { it.key.lowercase() }.mapValues { it.value.joinToString(", ") }
             }
             return response
         } catch (error: IOException) {
             finish { this.error = error.message ?: error.javaClass.simpleName }
             throw error
+        } catch (error: InterruptedException) {
+            finish { this.error = "interrupted" }
+            Thread.currentThread().interrupt()
+            throw InterruptedIOException("Request interrupted while waiting for mock ${mock?.id}")
         }
     }
 
     private fun bodyOf(request: okhttp3.Request): String? {
         val body = request.body ?: return null
-        if (body.isOneShot() || body.isDuplex()) return null
+        // Unknown-length, one-shot and multipart bodies would be buffered or consumed before the real send.
+        if (body.isOneShot() || body.isDuplex() || !textual(body.contentType())) return null
         return try {
-            if (body.contentLength() > BODY_LIMIT) return null
+            if (body.contentLength() !in 0..BODY_LIMIT) return null
             val buffer = Buffer()
             body.writeTo(buffer)
             buffer.readUtf8()
@@ -288,6 +307,9 @@ internal class NetworkMocks {
             null
         }
     }
+
+    private fun textual(type: MediaType?) =
+        type == null || (type.type == "text" && type.subtype != "event-stream") || type.subtype.contains("json") || type.subtype == "x-www-form-urlencoded"
 
     private fun record(entry: Entry, mocked: Boolean): Entry = synchronized(lock) {
         val logged = Entry(nextLog++, entry.method, entry.url, entry.startedAt, requestBody = entry.requestBody, requestHeaders = entry.requestHeaders, mocked = mocked)
@@ -312,6 +334,7 @@ internal class NetworkMocks {
             put("responseHeaders", shown(e.responseHeaders))
         }
         e.error?.let { put("error", it) }
+        e.note?.let { put("note", it) }
         if (e.mocked) put("mocked", true)
     }
 

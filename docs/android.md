@@ -44,4 +44,8 @@ OkHttpClient.Builder().addInterceptor(AgentBridge.okHttpInterceptor()).build()
 
 It does nothing in a release build (`agent-bridge-noop` returns a pass-through) and until the bridge starts. A request no mock matches goes to the network.
 
+- OkHttp is the app's to bring: `agent-bridge-noop` only compiles against it, so a release build of an app without OkHttp doesn't pull it in. `agent-bridge` (debug) uses OkHttp for its own socket and adds it as an implementation dependency.
+- The log keeps a body only for text, JSON or form content of a known length up to 64 KB, so streams (SSE, long polls) and downloads reach the app untouched; other entries carry a `note`. A request body is read only on the same terms, never for multipart, one-shot or unknown-length bodies.
+- `AgentBridge.stop()` drops the mocks and the log; `net.restore` removes only the mocks, like the React Native tool.
+
 `net.mock`, `net.mocks`, `net.unmock`, `net.log`, `net.entry`, `net.clear` and `net.restore` match the [React Native tools](built-in-tools.md): same match keys (`"/path"`, `{url, path, method, body, graphql}`), responses (`{status, json, body, headers}` or `{offline:true}`) and options (`times`, `delayMs`, `priority`). `bridge.restore` removes the mocks. `net.strict`, `net.waitFor` and `net.mockFromLog` are not there yet.

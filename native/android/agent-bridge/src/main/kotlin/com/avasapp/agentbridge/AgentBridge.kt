@@ -110,6 +110,7 @@ public object AgentBridge {
     @Synchronized
     public fun stop() {
         network.enabled = false
+        network.reset()
         registry.onChange = null
         client?.stop()
         client = null

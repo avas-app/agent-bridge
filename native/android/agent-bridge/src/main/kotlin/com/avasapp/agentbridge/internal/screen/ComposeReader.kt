@@ -63,7 +63,7 @@ internal object ComposeReader {
             }
             var rec = parent
             element(node, at.window)?.let {
-                rec = Rec(it, ComposeHandle(owner, node, keys.getValue(node.id)), onScreen, here, parent, scroller)
+                rec = Rec(it, ComposeHandle(engine, owner, node, keys.getValue(node.id)), onScreen, here, parent, scroller)
                 out += rec!!
             }
             for (child in node.children) visit(child, rec, scroller, here, inner)
@@ -123,39 +123,40 @@ internal object ComposeReader {
     }
 }
 
-private class ComposeHandle(private val owner: SemanticsOwner, first: SemanticsNode, override val key: Any) : ElementHandle {
+private class ComposeHandle(private val engine: ComposeEngine, private val owner: SemanticsOwner, first: SemanticsNode, override val key: Any) : ElementHandle {
     private val id = first.id
     private var last = first
 
-    private fun node(): SemanticsNode = owner.rootSemanticsNode.find(id)?.also { last = it } ?: last
+    private fun node(): SemanticsNode = requireNotNull(owner.rootSemanticsNode.find(id)) { "This element is no longer on screen" }.also { last = it }
 
     override val canPress get() = last.clickable(false) || last.clickable(true)
     override val isInput get() = last.settable()
 
-    private fun target(long: Boolean) = node().ancestors().firstOrNull { it.clickable(long) }
+    private fun target(long: Boolean) = (runCatching { node() }.getOrNull() ?: last).ancestors().firstOrNull { it.clickable(long) }
 
     override fun blocked(long: Boolean) = target(long)?.ancestors()?.any { it.has(SemanticsProperties.Disabled) } == true
 
-    override fun press(long: Boolean): String? {
+    override fun press(long: Boolean): String? = engine.guard {
+        node()
         val target = requireNotNull(target(long)) {
             if (long) "Nothing here handles a long press" else "Nothing here handles a press: neither the element nor an ancestor has a click action"
         }
         val action = target.config.getOrNull(if (long) SemanticsActions.OnLongClick else SemanticsActions.OnClick)!!.action!!
         action()
         Snapshot.sendApplyNotifications()
-        return if (target.id == id) null else "ancestor"
+        if (target.id == id) null else "ancestor"
     }
 
-    override fun setText(text: String): String {
+    override fun setText(text: String): String = engine.guard {
         val node = node()
         val set = requireNotNull(node.config.getOrNull(SemanticsActions.SetText)?.action) { "This element can't take text" }
         node.config.getOrNull(SemanticsActions.RequestFocus)?.action?.invoke()
         set(AnnotatedString(text))
         Snapshot.sendApplyNotifications()
-        return text
+        text
     }
 
-    override fun submit() {
+    override fun submit() = engine.guard {
         val submit = requireNotNull(node().config.getOrNull(SemanticsActions.OnImeAction)?.action) { "This input has no IME action to submit" }
         submit()
         Snapshot.sendApplyNotifications()
@@ -193,7 +194,7 @@ private class ComposeScroller(
         return if (ahead) range.value() < range.maxValue() else range.value() > 0f
     }
 
-    private fun by(pixels: Float) {
+    private fun by(pixels: Float) = engine.guard {
         val node = requireNotNull(node()) { "This list is no longer on screen" }
         val scroll = requireNotNull(node.config.getOrNull(SemanticsActions.ScrollBy)?.action) { "This list can't be scrolled" }
         range()?.let { r -> engine.scrolled { r.value() } }
@@ -201,12 +202,38 @@ private class ComposeScroller(
         Snapshot.sendApplyNotifications()
     }
 
-    private fun toIndex(index: Int): Boolean {
-        val jump = node()?.config?.getOrNull(SemanticsActions.ScrollToIndex)?.action ?: return false
-        range()?.let { r -> engine.scrolled { r.value() } }
-        jump(index)
-        Snapshot.sendApplyNotifications()
-        return true
+    private fun toIndex(index: Int): Boolean = engine.guard {
+        val jump = node()?.config?.getOrNull(SemanticsActions.ScrollToIndex)?.action
+        if (jump == null) {
+            false
+        } else {
+            range()?.let { r -> engine.scrolled { r.value() } }
+            jump(index)
+            Snapshot.sendApplyNotifications()
+            true
+        }
+    }
+
+    // An index past the end is refused, so a doubling probe and a bisection find the last row.
+    private fun tryIndex(index: Int) = try {
+        toIndex(index)
+    } catch (_: IllegalArgumentException) {
+        false
+    }
+
+    private fun jumpToLast(): Boolean {
+        if (!tryIndex(0)) return false
+        var ok = 0
+        var bad = 1
+        while (bad < Int.MAX_VALUE / 2 && tryIndex(bad)) {
+            ok = bad
+            bad *= 2
+        }
+        while (bad - ok > 1) {
+            val mid = ok + (bad - ok) / 2
+            if (tryIndex(mid)) ok = mid else bad = mid
+        }
+        return tryIndex(ok)
     }
 
     override fun scrollBy(dp: Double) = by((dp * window.density).toFloat())
@@ -217,6 +244,8 @@ private class ComposeScroller(
     override fun scrollToEnd() {
         val info = node()?.config?.getOrNull(SemanticsProperties.CollectionInfo)
         val count = info?.let { if (horizontal) it.columnCount else it.rowCount } ?: -1
-        if (count <= 0 || !toIndex(count - 1)) by(UNLIMITED)
+        // Lazy lists report no count (-1), so they are probed for their last row.
+        if (count > 0 && tryIndex(count - 1)) return
+        if (!jumpToLast()) by(UNLIMITED)
     }
 }
