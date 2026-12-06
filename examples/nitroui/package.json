@@ -14,7 +14,7 @@
   },
   "dependencies": {
     "@avasapp/agent-bridge": "file:../..",
-    "agent-bridge-nitro": "file:../../packages/nitro",
+    "@avasapp/agent-bridge-nitro": "file:../../packages/nitro",
     "@cfworker/json-schema": "^4.1.1",
     "nitro-networking": "0.3.0",
     "nitro-ui-cli": "0.3.0",

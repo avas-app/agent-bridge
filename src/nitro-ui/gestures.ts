@@ -233,7 +233,7 @@ export function gestureTools(native: () => NativeGestures | null, platform: () =
   return {
     'screen.swipe': {
       description:
-        'A quick finger swipe that flings lists and flips pages: "up" | "down" | "left" | "right" (the way the finger moves) or {from: [x,y] | target, to: [x,y] | by: [dx,dy] | direction, distance}; then {duration (ms, 250), steps}. Without from it is centred on the screen; distance defaults to 60% of the screen (or of the from element). On NitroUI it needs agent-bridge-nitro; Android sends touch events, iOS steps the scroll view under the start point (no fling).',
+        'A quick finger swipe that flings lists and flips pages: "up" | "down" | "left" | "right" (the way the finger moves) or {from: [x,y] | target, to: [x,y] | by: [dx,dy] | direction, distance}; then {duration (ms, 250), steps}. Without from it is centred on the screen; distance defaults to 60% of the screen (or of the from element). On NitroUI it needs @avasapp/agent-bridge-nitro; Android sends touch events, iOS steps the scroll view under the start point (no fling).',
       run: async (...args: unknown[]) => {
         const module = need('screen.swipe')
         const p = plan('screen.swipe', args, SWIPE_MS)
@@ -244,7 +244,7 @@ export function gestureTools(native: () => NativeGestures | null, platform: () =
     },
     'screen.pan': {
       description:
-        'A slow finger drag, for sliders, draggable views and pull-to-refresh: the same arguments as screen.swipe, duration 600 ms by default. A view with a pan recognizer under the start gets onPan with Began, Changed and Ended and a translation that reads the distance so far; otherwise a finger is dragged (needs agent-bridge-nitro).',
+        'A slow finger drag, for sliders, draggable views and pull-to-refresh: the same arguments as screen.swipe, duration 600 ms by default. A view with a pan recognizer under the start gets onPan with Began, Changed and Ended and a translation that reads the distance so far; otherwise a finger is dragged (needs @avasapp/agent-bridge-nitro).',
       run: async (...args: unknown[]) => {
         const p = plan('screen.pan', args, PAN_MS)
         const pan = panAt(p)

@@ -1,4 +1,4 @@
-/** What `agent-bridge-nitro` offers: a scroll view found from a window point, and touches. */
+/** What `@avasapp/agent-bridge-nitro` offers: a scroll view found from a window point, and touches. */
 export type ScrollState = {
   offsetX: number
   offsetY: number
@@ -25,7 +25,7 @@ export type NativeGestures = {
 type Proxy = { getHybridClass?: (name: string) => NativeGestures }
 
 export const NATIVE_CLASS = 'agentbridge.AgentBridgeNitro'
-export const PACKAGE = 'agent-bridge-nitro'
+export const PACKAGE = '@avasapp/agent-bridge-nitro'
 
 let loaded: NativeGestures | null = null
 
