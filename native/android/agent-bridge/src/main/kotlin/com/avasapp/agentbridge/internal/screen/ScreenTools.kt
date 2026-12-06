@@ -4,6 +4,7 @@ import com.avasapp.agentbridge.internal.Registry
 import java.text.BreakIterator
 import kotlin.math.abs
 import kotlin.math.roundToInt
+import kotlin.math.roundToLong
 import kotlinx.coroutines.delay
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
@@ -17,6 +18,9 @@ import kotlinx.serialization.json.put
 
 private const val PAGE_LIMIT = 40
 private const val PAGE_STEP = 0.9
+private const val SWIPE_MS = 250.0
+private const val PAN_MS = 600.0
+private val DIRECTIONS = listOf("up", "down", "left", "right")
 
 private const val TARGET_HELP =
     "target is a string (testID, label, placeholder or text) or an object that must match every key it sets: {testID, label, placeholder, text, at:[x,y], index}."
@@ -56,6 +60,7 @@ private fun graphemes(text: String): List<String> {
 internal class ScreenTools(
     private val source: ScreenSource,
     private val frame: suspend () -> Unit = { delay(16) },
+    private val touch: Touch? = null,
 ) {
     /** Waits until no layout pass is due, so the next read sees the result of an action. */
     private suspend fun settle() {
@@ -320,12 +325,93 @@ internal class ScreenTools(
         }
     }
 
+    private fun point(value: JsonElement, name: String): Pair<Double, Double> {
+        val numbers = (value as? JsonArray)?.map { (it as? JsonPrimitive)?.takeIf { p -> !p.isString }?.doubleOrNull }
+        require(numbers != null && numbers.size == 2 && numbers.all { it != null }) { "$name is [x, y] in points; got $value" }
+        return numbers[0]!! to numbers[1]!!
+    }
+
+    private fun number(options: JsonObject, key: String): Double? {
+        val value = options[key].orNull() ?: return null
+        return requireNotNull((value as? JsonPrimitive)?.takeIf { !it.isString }?.doubleOrNull) { "\"$key\" is a number; got $value" }
+    }
+
+    /** One finger drag. [arg] is a direction ("up", the way the finger moves) or {from, to, by, direction, distance}. */
+    private suspend fun drag(tool: String, args: JsonArray, defaultMs: Double): JsonElement {
+        val touch = requireNotNull(touch) { "$tool is not available on this device" }
+        val screen = requireNotNull(touch.screen()) { "No window on screen to touch" }
+        val first = requireNotNull(args.getOrNull(0).orNull()) { "$tool takes a direction (\"up\", \"down\", \"left\", \"right\") or {from, to, by, direction, distance}" }
+        val gesture = if (first is JsonPrimitive) buildJsonObject { put("direction", first) } else first as? JsonObject
+        requireNotNull(gesture) { "$tool takes a direction or an object; got $first" }
+        val unknown = gesture.keys.filter { it !in listOf("from", "to", "by", "direction", "distance") }
+        require(unknown.isEmpty()) { "Unknown $tool key ${unknown.joinToString(", ") { "\"$it\"" }}. Valid: from, to, by, direction, distance" }
+        val options = options(args.getOrNull(1), tool, "duration", "steps")
+
+        val direction = (gesture["direction"].orNull() as? JsonPrimitive)?.content
+        require(direction == null || direction in DIRECTIONS) { "direction is up, down, left or right; got \"$direction\"" }
+        val given = listOf("to", "by", "direction").count { gesture[it].orNull() != null }
+        require(given == 1) { "$tool needs exactly one of to, by or direction" }
+
+        // A target starts the finger at its centre; no start means the middle of the screen.
+        val fromRaw = gesture["from"].orNull()
+        var size = Double.NaN
+        val start: Pair<Double, Double>? = when (fromRaw) {
+            null -> null
+            is JsonArray -> point(fromRaw, "from")
+            else -> {
+                val found = resolve(Target.parse(fromRaw), false, null, false) { true }
+                val rect = requireNotNull(found.element.rect) { "${describe(found.element)} has no position to start from" }
+                size = if (direction == "left" || direction == "right") rect.width else rect.height
+                rect.centerX to rect.centerY
+            }
+        }
+        val vertical = direction == "up" || direction == "down"
+        if (size.isNaN()) size = if (vertical) screen.height else screen.width
+        val distance = number(gesture, "distance") ?: (size * 0.6)
+        require(distance > 0) { "distance is more than 0 points" }
+
+        val to: Pair<Double, Double>
+        val from: Pair<Double, Double>
+        if (direction != null) {
+            val dx = when (direction) { "left" -> -distance; "right" -> distance; else -> 0.0 }
+            val dy = when (direction) { "up" -> -distance; "down" -> distance; else -> 0.0 }
+            from = start ?: ((screen.centerX - dx / 2) to (screen.centerY - dy / 2))
+            to = (from.first + dx) to (from.second + dy)
+        } else {
+            val end = gesture["to"].orNull()
+            from = start ?: (screen.centerX to screen.centerY)
+            to = if (end != null) {
+                point(end, "to")
+            } else {
+                val by = point(gesture.getValue("by"), "by")
+                (from.first + by.first) to (from.second + by.second)
+            }
+        }
+        val duration = number(options, "duration") ?: defaultMs
+        require(duration >= 16) { "duration is at least 16 ms; got $duration" }
+        val steps = options.int("steps") ?: (duration / 16).roundToInt().coerceAtLeast(2)
+        require(steps in 1..500) { "steps is between 1 and 500; got $steps" }
+        touch.drag(from.first, from.second, to.first, to.second, duration.roundToLong(), steps)
+        settle()
+        return buildJsonObject {
+            put("from", JsonArray(listOf(JsonPrimitive(round(from.first)), JsonPrimitive(round(from.second)))))
+            put("to", JsonArray(listOf(JsonPrimitive(round(to.first)), JsonPrimitive(round(to.second)))))
+            put("duration", duration.roundToLong())
+            put("steps", steps)
+        }
+    }
+
+    suspend fun swipe(args: JsonArray) = drag("screen.swipe", args, SWIPE_MS)
+    suspend fun pan(args: JsonArray) = drag("screen.pan", args, PAN_MS)
+
     private fun round(value: Double) = (value * 100).roundToInt() / 100.0
 
     fun register(registry: Registry) {
         registry.builtin("screen.snapshot", "Buttons, inputs, text, and testID or labelled views on screen, with rects. Options: {format:\"json\"|\"text\", all, kinds, within}.") { snapshot(it) }
         registry.builtin("screen.press", "Press a button, then wait for the layout. $TARGET_HELP Options: {force, index, scroll, long}.") { press(it) }
         registry.builtin("screen.fill", "Type into an input, replacing what is there. $TARGET_HELP Options: {submit, type, index, scroll}.") { fill(it) }
+        registry.builtin("screen.swipe", "A quick finger swipe that flings lists and flips pages: \"up\" | \"down\" | \"left\" | \"right\" (the way the finger moves) or {from: [x,y] | target, to: [x,y] | by: [dx,dy] | direction, distance}; then {duration (ms, 250), steps}. Without from it is centred on the screen; distance defaults to 60% of the screen (or of the from element).") { swipe(it) }
+        registry.builtin("screen.pan", "A slow finger drag, for sliders, draggable views and pull-to-refresh: the same arguments as screen.swipe, duration 600 ms by default.") { pan(it) }
         registry.builtin("screen.scroll", "Scroll a list or scroll view: a target (or {to}), {toEnd:true}, {toStart:true} or {by: points}; then {within, index}. $TARGET_HELP") { scroll(it) }
     }
 }

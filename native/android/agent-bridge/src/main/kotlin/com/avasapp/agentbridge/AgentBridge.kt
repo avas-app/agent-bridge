@@ -8,6 +8,7 @@ import com.avasapp.agentbridge.internal.DAEMON_PORT
 import com.avasapp.agentbridge.internal.DaemonClient
 import com.avasapp.agentbridge.internal.DeviceInfo
 import com.avasapp.agentbridge.internal.LogBuffer
+import com.avasapp.agentbridge.internal.NetworkMocks
 import com.avasapp.agentbridge.internal.OWN_PREFS
 import com.avasapp.agentbridge.internal.PROTOCOL_VERSION
 import com.avasapp.agentbridge.internal.Registry
@@ -16,14 +17,17 @@ import com.avasapp.agentbridge.internal.Tool
 import com.avasapp.agentbridge.internal.defaultHost
 import com.avasapp.agentbridge.internal.installAppTools
 import com.avasapp.agentbridge.internal.screen.ResumedActivities
+import com.avasapp.agentbridge.internal.screen.MotionTouch
 import com.avasapp.agentbridge.internal.screen.ScreenTools
 import com.avasapp.agentbridge.internal.screen.ViewEngine
+import com.avasapp.agentbridge.internal.screen.composeEngineOrNull
 import com.avasapp.agentbridge.internal.screen.windowRoots
 import java.util.UUID
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
+import okhttp3.Interceptor
 
 public enum class LogLevel { ERROR, WARN }
 
@@ -39,6 +43,7 @@ public object AgentBridge {
     private val deviceId = randomId()
     private val logs = LogBuffer()
     private val registry = Registry({ Dispatchers.Main }, logs, loadId)
+    private val network = NetworkMocks()
     private var client: DaemonClient? = null
     private var installed = false
 
@@ -62,11 +67,14 @@ public object AgentBridge {
             return
         }
         stop()
+        network.enabled = true
         if (!installed) {
             installAppTools(registry, app)
             val activities = ResumedActivities()
             (app as? Application)?.registerActivityLifecycleCallbacks(activities)
-            ScreenTools(ViewEngine({ windowRoots(activities::decorViews) })).register(registry)
+            val roots = { windowRoots(activities::decorViews) }
+            ScreenTools(ViewEngine(roots, listOfNotNull(composeEngineOrNull())), touch = MotionTouch(roots)).register(registry)
+            network.register(registry)
             installed = true
         }
         val installId = installId(app)
@@ -91,9 +99,17 @@ public object AgentBridge {
         registry.onChange = next::toolsMaybeChanged
     }
 
+    /**
+     * Add this to the app's OkHttpClient (`addInterceptor`) so the agent can log and mock its requests with `net.*`.
+     * It changes nothing until [start] runs in a debuggable app, and a request no mock matches goes to the network.
+     */
+    @JvmStatic
+    public fun okHttpInterceptor(): Interceptor = network.interceptor
+
     @JvmStatic
     @Synchronized
     public fun stop() {
+        network.enabled = false
         registry.onChange = null
         client?.stop()
         client = null

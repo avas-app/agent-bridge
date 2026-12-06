@@ -4,6 +4,7 @@ public final class com/avasapp/agentbridge/AgentBridge {
 	public static final fun log (Lcom/avasapp/agentbridge/LogLevel;Ljava/lang/String;)V
 	public static final fun log (Lcom/avasapp/agentbridge/LogLevel;Ljava/lang/String;Ljava/lang/Throwable;)V
 	public static synthetic fun log$default (Lcom/avasapp/agentbridge/LogLevel;Ljava/lang/String;Ljava/lang/Throwable;ILjava/lang/Object;)V
+	public static final fun okHttpInterceptor ()Lokhttp3/Interceptor;
 	public static final fun register (Ljava/lang/String;Ljava/lang/String;Lkotlinx/coroutines/CoroutineDispatcher;Lkotlin/jvm/functions/Function2;)V
 	public static synthetic fun register$default (Ljava/lang/String;Ljava/lang/String;Lkotlinx/coroutines/CoroutineDispatcher;Lkotlin/jvm/functions/Function2;ILjava/lang/Object;)V
 	public static final fun registerRestore (Ljava/lang/String;Ljava/lang/String;Lkotlinx/coroutines/CoroutineDispatcher;Lkotlin/jvm/functions/Function0;Lkotlin/jvm/functions/Function1;)V

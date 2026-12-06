@@ -33,6 +33,8 @@ dependencies {
     debugImplementation("dev.avas.agent-bridge:agent-bridge:0.0.0-SNAPSHOT")
     releaseImplementation("dev.avas.agent-bridge:agent-bridge-noop:0.0.0-SNAPSHOT")
     implementation("androidx.recyclerview:recyclerview:1.4.0")
+    implementation("androidx.viewpager2:viewpager2:1.1.0")
+    implementation("com.squareup.okhttp3:okhttp:4.12.0")
     implementation("androidx.activity:activity-compose:1.10.1")
     implementation("androidx.compose.foundation:foundation:1.8.3")
 }

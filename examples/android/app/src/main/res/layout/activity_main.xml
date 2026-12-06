@@ -49,6 +49,17 @@
             android:layout_height="wrap_content" />
 
         <Button
+            android:id="@+id/fetch"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:text="Fetch" />
+
+        <TextView
+            android:id="@+id/fetched"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content" />
+
+        <Button
             android:id="@+id/open_list"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
@@ -59,5 +70,11 @@
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:text="Compose" />
+
+        <Button
+            android:id="@+id/open_pager"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:text="Pager" />
     </LinearLayout>
 </ScrollView>
