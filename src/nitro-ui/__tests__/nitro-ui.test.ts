@@ -188,12 +188,12 @@ test('scroll, swipe and pan name the package when it is not installed', async ()
     view(100, { gestureRecognizers: [pan] }, label('Drag me', 100)),
     label('Below the fold', 900),
   ])
-  expect((await reply('screen.scroll', { toEnd: true })).error).toContain('install @avasapp/agent-bridge-nitro')
+  expect((await reply('screen.scroll', { toEnd: true })).error).toContain('install agent-bridge-nitro')
   expect((await reply('screen.swipe', 'up')).error).toBe(
-    'screen.swipe needs @avasapp/agent-bridge-nitro: install @avasapp/agent-bridge-nitro, rebuild the app, or use agent-device',
+    'screen.swipe needs agent-bridge-nitro: install agent-bridge-nitro, rebuild the app, or use agent-device',
   )
   expect((await reply('screen.press', 'Below the fold', { scroll: true })).error).toContain(
-    'Scrolling is not supported on NitroUI yet; install @avasapp/agent-bridge-nitro',
+    'Scrolling is not supported on NitroUI yet; install agent-bridge-nitro',
   )
 })
 
@@ -304,6 +304,16 @@ test('pan from a point finds the recognizer under it', async () => {
   const { call } = app([view(100, { gestureRecognizers: [pan] }, label('Drag me', 100))])
   await call('screen.pan', { from: [120, 120], to: [220, 120] }, { duration: 32, steps: 2 })
   expect(seen).toEqual([0, 50, 100, 100])
+})
+
+test('pan fails clearly when the recognizer will not take a shadowed state', async () => {
+  let called = 0
+  const pan = recognizer({ onPan: () => called++ })
+  Object.defineProperty(pan, 'state', { get: () => 0, configurable: false })
+  const { reply } = app([view(100, { gestureRecognizers: [pan] }, label('Drag me', 100))])
+  const result = await reply('screen.pan', { from: 'Drag me', by: [40, -20] }, { duration: 32, steps: 2 })
+  expect(result.error).toContain("Could not set the pan recognizer's state")
+  expect(called).toBe(0)
 })
 
 test('pan on a view with no pan recognizer drags a finger, 600 ms by default', async () => {

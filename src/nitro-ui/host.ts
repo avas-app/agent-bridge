@@ -19,7 +19,7 @@ export type NitroModules = {
   WebSocket: new (url: string) => NitroSocket
 }
 
-/** `native` finds `@avasapp/agent-bridge-nitro` when the app has it, and is read on each call. */
+/** `native` finds `agent-bridge-nitro` when the app has it, and is read on each call. */
 export function createNitroHost(nitro: NitroModules, native: () => NativeGestures | null = () => null): Host {
   const serverURL = () => {
     try {

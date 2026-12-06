@@ -30,7 +30,7 @@ android {
     getByName("release") {
       isMinifyEnabled = true
       isShrinkResources = true
-      proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"))
+      proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
       // Caution! In production, you need to generate your own keystore file.
       // See https://developer.android.com/studio/publish/app-signing.
       signingConfig = signingConfigs.getByName("debug")

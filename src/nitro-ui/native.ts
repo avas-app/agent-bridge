@@ -1,4 +1,4 @@
-/** What `@avasapp/agent-bridge-nitro` offers: a scroll view found from a window point, and touches. */
+/** What `agent-bridge-nitro` offers: a scroll view found from a window point, and touches. */
 export type ScrollState = {
   offsetX: number
   offsetY: number
@@ -22,28 +22,26 @@ export type NativeGestures = {
   ) => Promise<void>
 }
 
-type Proxy = {
-  hasHybridClass?: (name: string) => boolean
-  getHybridClass?: (name: string) => NativeGestures
-}
+type Proxy = { getHybridClass?: (name: string) => NativeGestures }
 
 export const NATIVE_CLASS = 'agentbridge.AgentBridgeNitro'
-export const PACKAGE = '@avasapp/agent-bridge-nitro'
+export const PACKAGE = 'agent-bridge-nitro'
 
-let loaded: NativeGestures | null | undefined
+let loaded: NativeGestures | null = null
 
 /**
  * The native module when the app has it and is a debug build, else null. It is
  * found through Nitro's registry, so an app without the package still starts.
+ * Only a hit is kept: the module may register after the first look.
  */
 export function loadNative(): NativeGestures | null {
-  if (loaded !== undefined) return loaded
+  if (loaded) return loaded
   try {
     const proxy = (globalThis as { NitroModulesProxy?: Proxy }).NitroModulesProxy
-    const native = proxy?.hasHybridClass?.(NATIVE_CLASS) ? proxy.getHybridClass?.(NATIVE_CLASS) : undefined
-    loaded = native?.enabled ? native : null
+    const native = proxy?.getHybridClass?.(NATIVE_CLASS)
+    if (native?.enabled) loaded = native
   } catch {
-    loaded = null
+    // not registered: getHybridClass throws for an unknown class
   }
   return loaded
 }

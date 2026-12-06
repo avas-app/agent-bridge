@@ -36,7 +36,7 @@ Import `@avasapp/agent-bridge/nitro-ui` statically, in a module that `src/index.
 | `screen.press` | calls the tap recognizer's `onTap(recognizer, view)` with `recognizer.state` reading `Ended`; a long press with `minimumPressDuration = 0` and no tap runs as below |
 | `screen.press` with `{"long":true}` | calls `onLongPress` twice, with `recognizer.state` reading `Began` then `Ended` |
 | `screen.fill` | `onBeforeTextChange`, then `setText`, then `onTextChanged`. It fails when `onBeforeTextChange` rejects the edit, and `filled` is the text the input kept. NitroUI inputs have no submit event, so press the submit button instead of `{"submit":true}` |
-| `screen.scroll`, `{"scroll":true}` | with [`@avasapp/agent-bridge-nitro`](#scroll-swipe-and-pan): moves the native scroll view of a `ScrollView`, as in React Native |
+| `screen.scroll`, `{"scroll":true}` | with [`agent-bridge-nitro`](#scroll-swipe-and-pan): moves the native scroll view of a `ScrollView`, as in React Native |
 | `screen.swipe`, `screen.pan` | with the same package, see [below](#scroll-swipe-and-pan) |
 | `app.reload` | reloads the runtime from the same dev server |
 | Your own tools, `app.restore`, `logs.*`, scenarios | as in React Native |
@@ -50,7 +50,17 @@ NitroUI views have no `testID` or accessibility props: target inputs by placehol
 NitroUI has no scroll API, so these need the native package in a debug build:
 
 ```sh
-bun add -d @avasapp/agent-bridge-nitro && bun run nitro-ui prepare
+bun add -d agent-bridge-nitro && bun run nitro-ui prepare
+```
+
+The package ships no generated code: `nitro-ui prepare` (your `postinstall`) runs nitrogen for it.
+
+To keep the Kotlin out of a release APK altogether, add this to the app's R8 rules (the example's `android/app/proguard-rules.pro`). Without it the code is still there but refuses to run:
+
+```
+-assumevalues class com.margelo.nitro.agentbridge.Gate {
+  boolean active() return false;
+}
 ```
 
 Rebuild the app once. Without the package, `screen.scroll`, `screen.swipe`, `screen.pan` and `{"scroll":true}` fail with an error that names it. The package does nothing in release builds (Swift under `#if DEBUG`, Kotlin behind the debuggable flag), and the JS side finds it through Nitro's registry, so an app without it starts as before.

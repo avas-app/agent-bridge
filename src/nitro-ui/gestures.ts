@@ -75,17 +75,32 @@ function panOf(fiber: Fiber): { recognizer: PanRecognizer; host: Fiber } | null 
 }
 
 // `state`, `translation` and `velocity` read native touch state, so they are shadowed on the object.
-function shadowed<T extends object>(recognizer: T, values: Record<string, unknown>, call: () => void) {
+function shadowed<T extends object, R>(recognizer: T, values: Record<string, unknown>, call: () => R): R {
   const saved = Object.keys(values).map((key) => [key, Object.getOwnPropertyDescriptor(recognizer, key)] as const)
-  for (const [key, value] of Object.entries(values))
-    Object.defineProperty(recognizer, key, { configurable: true, writable: true, value })
-  try {
-    call()
-  } finally {
+  const restore = () => {
     for (const [key, own] of saved) {
       if (own) Object.defineProperty(recognizer, key, own)
       else delete (recognizer as Record<string, unknown>)[key]
     }
+  }
+  try {
+    for (const [key, value] of Object.entries(values)) {
+      try {
+        Object.defineProperty(recognizer, key, { configurable: true, writable: true, value })
+      } catch {
+        // caught by the read-back below
+      }
+    }
+    // A native recognizer may be sealed or ignore own properties; calling onPan then would read real touch state.
+    const read = recognizer as { state?: unknown; translation?: () => unknown }
+    const took =
+      read.state === values.state &&
+      (typeof values.translation !== 'function' ||
+        JSON.stringify(read.translation?.()) === JSON.stringify((values.translation as () => unknown)()))
+    if (!took) throw new Error('Could not set the pan recognizer\'s state and translation, so screen.pan cannot drive it')
+    return call()
+  } finally {
+    restore()
   }
 }
 
@@ -97,22 +112,22 @@ async function drivePan(
 ): Promise<void> {
   const view = host.stateNode
   if (recognizer.isEnabled === false) throw new Error('The pan recognizer is disabled')
-  if (recognizer.gestureRecognizerShouldBegin?.(recognizer, view) === false)
-    throw new Error("The gesture's gestureRecognizerShouldBegin returned false, so a touch would not fire it")
   const interval = durationMs / steps
   const speed = { x: by.x / (durationMs / 1000), y: by.y / (durationMs / 1000) }
-  const emit = (state: number, i: number) => {
+  const emit = (state: number, i: number, call: () => void) => {
     const moved = { x: (by.x * i) / steps, y: (by.y * i) / steps }
-    shadowed(recognizer, { state, translation: () => moved, velocity: () => speed }, () =>
-      recognizer.onPan?.(recognizer, view),
-    )
+    shadowed(recognizer, { state, translation: () => moved, velocity: () => speed }, call)
   }
-  emit(BEGAN, 0)
+  emit(BEGAN, 0, () => {
+    if (recognizer.gestureRecognizerShouldBegin?.(recognizer, view) === false)
+      throw new Error("The gesture's gestureRecognizerShouldBegin returned false, so a touch would not fire it")
+    recognizer.onPan?.(recognizer, view)
+  })
   for (let i = 1; i <= steps; i++) {
     await wait(interval)
-    emit(CHANGED, i)
+    emit(CHANGED, i, () => recognizer.onPan?.(recognizer, view))
   }
-  emit(ENDED, steps)
+  emit(ENDED, steps, () => recognizer.onPan?.(recognizer, view))
 }
 
 type Gesture = {
@@ -218,7 +233,7 @@ export function gestureTools(native: () => NativeGestures | null): Tools {
   return {
     'screen.swipe': {
       description:
-        'A quick finger swipe that flings lists and flips pages: "up" | "down" | "left" | "right" (the way the finger moves) or {from: [x,y] | target, to: [x,y] | by: [dx,dy] | direction, distance}; then {duration (ms, 250), steps}. Without from it is centred on the screen; distance defaults to 60% of the screen (or of the from element). On NitroUI it needs @avasapp/agent-bridge-nitro; Android sends touch events, iOS moves the scroll view under the start point.',
+        'A quick finger swipe that flings lists and flips pages: "up" | "down" | "left" | "right" (the way the finger moves) or {from: [x,y] | target, to: [x,y] | by: [dx,dy] | direction, distance}; then {duration (ms, 250), steps}. Without from it is centred on the screen; distance defaults to 60% of the screen (or of the from element). On NitroUI it needs agent-bridge-nitro; Android sends touch events, iOS moves the scroll view under the start point.',
       run: async (...args: unknown[]) => {
         const module = need('screen.swipe')
         const p = plan('screen.swipe', args, SWIPE_MS)
@@ -229,7 +244,7 @@ export function gestureTools(native: () => NativeGestures | null): Tools {
     },
     'screen.pan': {
       description:
-        'A slow finger drag, for sliders, draggable views and pull-to-refresh: the same arguments as screen.swipe, duration 600 ms by default. A view with a pan recognizer under the start gets onPan with Began, Changed and Ended and a translation that reads the distance so far; otherwise a finger is dragged (needs @avasapp/agent-bridge-nitro).',
+        'A slow finger drag, for sliders, draggable views and pull-to-refresh: the same arguments as screen.swipe, duration 600 ms by default. A view with a pan recognizer under the start gets onPan with Began, Changed and Ended and a translation that reads the distance so far; otherwise a finger is dragged (needs agent-bridge-nitro).',
       run: async (...args: unknown[]) => {
         const p = plan('screen.pan', args, PAN_MS)
         const pan = panAt(p)
