@@ -61,7 +61,7 @@ final class HybridAgentBridgeNitro: HybridAgentBridgeNitroSpec {
     return stateOf(scroll)
   }
 
-  // Without synthesized touches, a swipe over a scroll view moves it the way the finger would.
+  // Without synthesized touches, a swipe steps the scroll view under the start point; there is no fling.
   static func swipe(fromX: Double, fromY: Double, toX: Double, toY: Double, durationMs: Double, steps: Double) throws -> any Promise<Void> {
     let scroll = try require(CGPoint(x: fromX, y: fromY))
     let state = stateOf(scroll)
@@ -71,13 +71,20 @@ final class HybridAgentBridgeNitro: HybridAgentBridgeNitroSpec {
       y: min(max(0, state.offsetY + fromY - toY), state.maxY) - Double(inset.top)
     )
     let promise: any Promise<Void> = .pending()
-    UIView.animate(
-      withDuration: max(0.05, durationMs / 1000),
-      delay: 0,
-      options: [.curveLinear, .allowUserInteraction, .beginFromCurrentState],
-      animations: { scroll.contentOffset = target },
-      completion: { _ in promise.resolve() }
-    )
+    let count = max(1, Int(steps))
+    let start = scroll.contentOffset
+    let interval = max(0.005, durationMs / 1000 / Double(count))
+    // One offset write per step, so scrollViewDidScroll sees the drag as it goes.
+    for i in 1...count {
+      DispatchQueue.main.asyncAfter(deadline: .now() + interval * Double(i)) {
+        let t = CGFloat(i) / CGFloat(count)
+        scroll.contentOffset = CGPoint(
+          x: start.x + (target.x - start.x) * t,
+          y: start.y + (target.y - start.y) * t
+        )
+        if i == count { promise.resolve() }
+      }
+    }
     return promise
   }
   #else

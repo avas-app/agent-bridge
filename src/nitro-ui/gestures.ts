@@ -217,7 +217,7 @@ function panAt({ from, found }: Plan) {
   return null
 }
 
-export function gestureTools(native: () => NativeGestures | null): Tools {
+export function gestureTools(native: () => NativeGestures | null, platform: () => string = () => 'android'): Tools {
   const need = (tool: string) => {
     const module = native()
     if (!module) throw new Error(MISSING(tool))
@@ -233,13 +233,13 @@ export function gestureTools(native: () => NativeGestures | null): Tools {
   return {
     'screen.swipe': {
       description:
-        'A quick finger swipe that flings lists and flips pages: "up" | "down" | "left" | "right" (the way the finger moves) or {from: [x,y] | target, to: [x,y] | by: [dx,dy] | direction, distance}; then {duration (ms, 250), steps}. Without from it is centred on the screen; distance defaults to 60% of the screen (or of the from element). On NitroUI it needs agent-bridge-nitro; Android sends touch events, iOS moves the scroll view under the start point.',
+        'A quick finger swipe that flings lists and flips pages: "up" | "down" | "left" | "right" (the way the finger moves) or {from: [x,y] | target, to: [x,y] | by: [dx,dy] | direction, distance}; then {duration (ms, 250), steps}. Without from it is centred on the screen; distance defaults to 60% of the screen (or of the from element). On NitroUI it needs agent-bridge-nitro; Android sends touch events, iOS steps the scroll view under the start point (no fling).',
       run: async (...args: unknown[]) => {
         const module = need('screen.swipe')
         const p = plan('screen.swipe', args, SWIPE_MS)
         await module.swipe(p.from.x, p.from.y, p.to.x, p.to.y, p.duration, p.steps)
         await wait(50)
-        return result(p, 'touch')
+        return result(p, platform() === 'ios' ? 'scroll' : 'touch')
       },
     },
     'screen.pan': {
@@ -256,7 +256,7 @@ export function gestureTools(native: () => NativeGestures | null): Tools {
         const module = need('screen.pan')
         await module.swipe(p.from.x, p.from.y, p.to.x, p.to.y, p.duration, p.steps)
         await wait(50)
-        return result(p, 'touch')
+        return result(p, platform() === 'ios' ? 'scroll' : 'touch')
       },
     },
   }

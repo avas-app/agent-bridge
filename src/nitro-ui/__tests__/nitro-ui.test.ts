@@ -320,7 +320,7 @@ test('pan on a view with no pan recognizer drags a finger, 600 ms by default', a
   const { native, calls } = scrolling(WINDOW, 1700)
   const { call } = app([label('Plain', 100)], native)
   const result = await call('screen.pan', { from: 'Plain', by: [0, 50] })
-  expect(result).toMatchObject({ via: 'touch', duration: 600, steps: 38 })
+  expect(result).toMatchObject({ via: 'scroll', duration: 600, steps: 38 })
   expect(calls).toEqual(['swipe 120,120,120,170,600,38'])
 })
 

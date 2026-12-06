@@ -68,7 +68,8 @@ Rebuild the app once. Without the package, `screen.scroll`, `screen.swipe`, `scr
 - `screen.scroll` and `{"scroll":true}` work as in React Native: `{to}`, `{toEnd}`, `{toStart}`, `{by}`. The native module finds the `UIScrollView` or Android scroll view under the middle of the `ScrollView` and moves it.
 - `screen.swipe` and `screen.pan` take what they take on Android: a direction (`"up"`, the way the finger moves) or `{from: [x, y] | target, to: [x, y] | by: [dx, dy] | direction, distance}`, then `{duration, steps}`. Swipe lasts 250 ms and pan 600 ms by default.
 - `screen.pan` on a view with a `PanGestureRecognizer` calls `onPan` with `Began`, `Changed` for each step and `Ended`; `recognizer.translation(view)` and `velocity(view)` read the distance so far. Anywhere else it drags a finger, like `screen.swipe`.
-- A finger drag sends touch events through the window on Android. On iOS it moves the scroll view under the start point, because synthesizing touches needs private API; a swipe that does not start on a scroll view fails.
+- A finger drag sends touch events through the window on Android. On iOS it moves the scroll view under the start point, because synthesizing touches needs private API; a swipe that does not start on a scroll view fails. The offset moves in `steps` writes over `duration`, so `onScroll` fires on each; there is no fling on iOS (Android has one), and the reply says `via: "scroll"`.
+- The module is on only when the build configuration defines `DEBUG`; a custom dev configuration such as "Staging" that maps to release reports it disabled.
 
 Rows a `List` has not rendered are not in the snapshot. The React Native adapters (network mocks, storage, navigation, dials) don't apply.
 

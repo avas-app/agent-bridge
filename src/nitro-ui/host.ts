@@ -65,6 +65,6 @@ export function createNitroHost(nitro: NitroModules, native: () => NativeGesture
     devServerHost: () => serverURL()?.replace(/^[a-z]+:\/\//i, '').split('/')[0] || null,
     webSocket: standardSocket(nitro.WebSocket),
     screen: createNitroScreen(native),
-    tools: () => gestureTools(native),
+    tools: () => gestureTools(native, () => nitro.Platform.OS),
   }
 }
