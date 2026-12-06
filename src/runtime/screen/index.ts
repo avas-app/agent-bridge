@@ -540,6 +540,7 @@ export function createScreen(env: {
       options: { within?: Target; index?: number } = {},
     ): Promise<{ offset?: number; max?: number; element?: ScreenElement; onScreen?: boolean }> {
       const command = parseScroll(arg)
+      refuseScroll()
       const { found: all, scrollables } = await collectSettled()
       // `index` picks among the target's matches; a `within` target carries its own.
       const named = options.within

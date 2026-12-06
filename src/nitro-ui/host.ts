@@ -1,9 +1,9 @@
 import { devToolsHook, hookRoots } from '../runtime/commit-hook'
 import type { Fiber } from '../runtime/find-text-core'
 import type { Host } from '../runtime/host'
-import { TOOL_DESCRIPTIONS } from '../runtime/tools/descriptions'
-import type { Tools } from '../runtime/types'
-import { nitroScreen } from './screen'
+import { gestureTools } from './gestures'
+import { type NativeGestures } from './native'
+import { createNitroScreen } from './screen'
 import { type NitroSocket, standardSocket } from './socket'
 
 type Frame = { x: number; y: number; width: number; height: number }
@@ -19,17 +19,8 @@ export type NitroModules = {
   WebSocket: new (url: string) => NitroSocket
 }
 
-function unsupported(name: string): Tools[string] {
-  const original = (TOOL_DESCRIPTIONS as Record<string, string>)[name]
-  return {
-    description: original ? `Not supported on NitroUI yet: ${original}` : 'Not supported on NitroUI yet.',
-    run: () => {
-      throw new Error(`${name} is not supported on NitroUI yet; use agent-device`)
-    },
-  }
-}
-
-export function createNitroHost(nitro: NitroModules): Host {
+/** `native` finds `@avasapp/agent-bridge-nitro` when the app has it, and is read on each call. */
+export function createNitroHost(nitro: NitroModules, native: () => NativeGestures | null = () => null): Host {
   const serverURL = () => {
     try {
       return nitro.DevBundles.getServerURL() || null
@@ -73,11 +64,7 @@ export function createNitroHost(nitro: NitroModules): Host {
     },
     devServerHost: () => serverURL()?.replace(/^[a-z]+:\/\//i, '').split('/')[0] || null,
     webSocket: standardSocket(nitro.WebSocket),
-    screen: nitroScreen,
-    tools: () => ({
-      'screen.scroll': unsupported('screen.scroll'),
-      'screen.swipe': unsupported('screen.swipe'),
-      'screen.pan': unsupported('screen.pan'),
-    }),
+    screen: createNitroScreen(native),
+    tools: () => gestureTools(native),
   }
 }

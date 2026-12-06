@@ -36,6 +36,8 @@ Import `@avasapp/agent-bridge/nitro-ui` statically, in a module that `src/index.
 | `screen.press` | calls the tap recognizer's `onTap(recognizer, view)` with `recognizer.state` reading `Ended`; a long press with `minimumPressDuration = 0` and no tap runs as below |
 | `screen.press` with `{"long":true}` | calls `onLongPress` twice, with `recognizer.state` reading `Began` then `Ended` |
 | `screen.fill` | `onBeforeTextChange`, then `setText`, then `onTextChanged`. It fails when `onBeforeTextChange` rejects the edit, and `filled` is the text the input kept. NitroUI inputs have no submit event, so press the submit button instead of `{"submit":true}` |
+| `screen.scroll`, `{"scroll":true}` | with [`@avasapp/agent-bridge-nitro`](#scroll-swipe-and-pan): moves the native scroll view of a `ScrollView`, as in React Native |
+| `screen.swipe`, `screen.pan` | with the same package, see [below](#scroll-swipe-and-pan) |
 | `app.reload` | reloads the runtime from the same dev server |
 | Your own tools, `app.restore`, `logs.*`, scenarios | as in React Native |
 
@@ -43,9 +45,22 @@ Screens under a modal are listed as disabled, as are views inside one with `isUs
 
 NitroUI views have no `testID` or accessibility props: target inputs by placeholder and everything else by text.
 
-## Not yet
+## Scroll, swipe and pan
 
-`screen.scroll`, `screen.swipe`, `screen.pan` and `{"scroll":true}` fail with an error; use [agent-device](https://github.com/callstack/agent-device) for those. Rows a `List` has not rendered are not in the snapshot. The React Native adapters (network mocks, storage, navigation, dials) don't apply.
+NitroUI has no scroll API, so these need the native package in a debug build:
+
+```sh
+bun add -d @avasapp/agent-bridge-nitro && bun run nitro-ui prepare
+```
+
+Rebuild the app once. Without the package, `screen.scroll`, `screen.swipe`, `screen.pan` and `{"scroll":true}` fail with an error that names it. The package does nothing in release builds (Swift under `#if DEBUG`, Kotlin behind the debuggable flag), and the JS side finds it through Nitro's registry, so an app without it starts as before.
+
+- `screen.scroll` and `{"scroll":true}` work as in React Native: `{to}`, `{toEnd}`, `{toStart}`, `{by}`. The native module finds the `UIScrollView` or Android scroll view under the middle of the `ScrollView` and moves it.
+- `screen.swipe` and `screen.pan` take what they take on Android: a direction (`"up"`, the way the finger moves) or `{from: [x, y] | target, to: [x, y] | by: [dx, dy] | direction, distance}`, then `{duration, steps}`. Swipe lasts 250 ms and pan 600 ms by default.
+- `screen.pan` on a view with a `PanGestureRecognizer` calls `onPan` with `Began`, `Changed` for each step and `Ended`; `recognizer.translation(view)` and `velocity(view)` read the distance so far. Anywhere else it drags a finger, like `screen.swipe`.
+- A finger drag sends touch events through the window on Android. On iOS it moves the scroll view under the start point, because synthesizing touches needs private API; a swipe that does not start on a scroll view fails.
+
+Rows a `List` has not rendered are not in the snapshot. The React Native adapters (network mocks, storage, navigation, dials) don't apply.
 
 ## Release builds
 

@@ -95,6 +95,11 @@ function Draggable() {
   )
 }
 
+function Finish() {
+  const [done, setDone] = useState(false)
+  return <Button title={done ? 'Finished' : 'Finish'} onPress={() => setDone(true)} />
+}
+
 const rows = Array.from({ length: 40 }, (_, i) => `Row ${i + 1}`)
 
 export function App() {
@@ -134,6 +139,7 @@ export function App() {
               <Text key={row} layout={{ paddingVertical: 14 }}>{row}</Text>
             ))}
           </View>
+          <Finish />
         </ScrollViewContent>
       </ScrollView>
     </View>

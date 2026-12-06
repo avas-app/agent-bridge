@@ -1,0 +1,7 @@
+{
+  "environment": "bare",
+  "cxxNamespace": ["agentbridge"],
+  "apple": { "moduleName": "AgentBridgeNitro" },
+  "android": { "namespace": ["agentbridge"], "cxxLibName": "AgentBridgeNitro" },
+  "ignorePaths": ["**/node_modules", "**/.build", "**/.swiftpm"]
+}
