@@ -14,13 +14,14 @@ public final class TouchSynthesizer: TouchSynthesizing {
     }
 
     public func tap(at point: ScreenPoint) async throws {
-        try await drag(along: [point, point], durationMs: 60)
+        try await drag(along: [point, point], durationMs: 60, fling: true)
     }
 
-    public func drag(along path: [ScreenPoint], durationMs: Int) async throws {
+    public func drag(along path: [ScreenPoint], durationMs: Int, fling: Bool) async throws {
         guard let first = path.first, let last = path.last else { return }
         let start = CGPoint(x: first.x, y: first.y)
         guard let window = targetWindow(start) else { throw ToolError("No window is at \(Int(start.x)),\(Int(start.y))") }
+        if await dragWithHID(path, in: window, durationMs: durationMs, fling: fling) { return }
         let touch = try makeTouch(at: start, in: window)
         try send(touch, phase: .began, at: start)
         let pause = UInt64(max(1, durationMs) / max(1, path.count - 1)) * 1_000_000
@@ -32,13 +33,26 @@ public final class TouchSynthesizer: TouchSynthesizing {
         if path.count > 2 {
             try await Task.sleep(nanoseconds: pause)
             try send(touch, phase: .moved, at: end)
-            // Resting before the lift keeps a scroll view from flinging past the swipe.
-            try await Task.sleep(nanoseconds: 120_000_000)
+            if !fling { try await Task.sleep(nanoseconds: 120_000_000) }
         } else {
             try await Task.sleep(nanoseconds: 40_000_000)
         }
         try send(touch, phase: .ended, at: end)
         UIApplication.shared.sendEvent(touchesEvent(of: touch, clear: true))
+    }
+
+    private func dragWithHID(_ path: [ScreenPoint], in window: UIWindow, durationMs: Int, fling: Bool) async -> Bool {
+        func at(_ p: ScreenPoint) -> CGPoint { CGPoint(x: p.x, y: p.y) }
+        guard let first = path.first, let last = path.last, enqueue(window, phase: .began, at: at(first)) else { return false }
+        let pause = UInt64(max(1, durationMs) / max(1, path.count - 1)) * 1_000_000
+        for point in path.dropFirst() {
+            try? await Task.sleep(nanoseconds: pause)
+            _ = enqueue(window, phase: .moved, at: at(point))
+        }
+        try? await Task.sleep(nanoseconds: path.count > 2 && !fling ? 120_000_000 : 40_000_000)
+        _ = enqueue(window, phase: .ended, at: at(last))
+        try? await Task.sleep(nanoseconds: 50_000_000)
+        return true
     }
 
     private func targetWindow(_ point: CGPoint?) -> UIWindow? {
@@ -72,7 +86,7 @@ public final class TouchSynthesizer: TouchSynthesizing {
         guard let touchClass = NSClassFromString("UITouch") as? NSObject.Type else { throw PrivateAPI.missing("UITouch") }
         let touch = touchClass.init() as! UITouch
         let object = touch as NSObject
-        let view = window.hitTest(point, with: nil)
+        let view = window.hitTest(point, with: touchesEvent(of: nil, clear: true))
         try call(object, "setWindow:", SetObject.self)(touch, NSSelectorFromString("setWindow:"), window)
         try call(object, "setTapCount:", SetInt.self)(touch, NSSelectorFromString("setTapCount:"), 1)
         try call(object, "_setLocationInWindow:resetPrevious:", SetLocation.self)(
@@ -86,6 +100,25 @@ public final class TouchSynthesizer: TouchSynthesizing {
         return touch
     }
 
+    /// UIKit builds the touch from a HID event, which is the only way SwiftUI's own recognizers see it.
+    private func enqueue(_ window: UIWindow, phase: UITouch.Phase, at point: CGPoint) -> Bool {
+        typealias SetSender = @convention(c) (UnsafeMutableRawPointer, UInt64) -> Void
+        typealias SetInfo = @convention(c) (UnsafeMutableRawPointer, UInt32, Bool, Bool, UnsafeMutableRawPointer?, Int, Int) -> Void
+        typealias Enqueue = @convention(c) (AnyObject, Selector, UnsafeMutableRawPointer) -> Void
+        let application = UIApplication.shared as NSObject
+        guard let sender = PrivateAPI.symbol("IOHIDEventSetSenderID"),
+              let info = PrivateAPI.symbol("BKSHIDEventSetDigitizerInfo", in: "/System/Library/PrivateFrameworks/BackBoardServices.framework/BackBoardServices"),
+              let enqueue = PrivateAPI.method(application, "_enqueueHIDEvent:", as: Enqueue.self),
+              let contextId = PrivateAPI.method(window, "_contextId", as: (@convention(c) (AnyObject, Selector) -> UInt32).self),
+              let hid = HIDEvent.make(for: nil, phase: phase, at: point) else { return false }
+        let context = contextId(window, NSSelectorFromString("_contextId"))
+        unsafeBitCast(sender, to: SetSender.self)(hid, 0xDEFACEDBEEFFECE5)
+        unsafeBitCast(info, to: SetInfo.self)(hid, context, false, false, nil, 0, 0)
+        enqueue(application, NSSelectorFromString("_enqueueHIDEvent:"), hid)
+        HIDEvent.release(hid)
+        return true
+    }
+
     private func send(_ touch: UITouch, phase: UITouch.Phase, at point: CGPoint) throws {
         let object = touch as NSObject
         try call(object, "setPhase:", SetInt.self)(touch, NSSelectorFromString("setPhase:"), phase.rawValue)
@@ -93,7 +126,8 @@ public final class TouchSynthesizer: TouchSynthesizing {
         try call(object, "_setLocationInWindow:resetPrevious:", SetLocation.self)(
             touch, NSSelectorFromString("_setLocationInWindow:resetPrevious:"), point, false)
         let event = touchesEvent(of: touch, clear: false)
-        let hid = HIDEvent.make(for: touch, phase: phase, at: point)
+        let size = touch.window?.bounds.size ?? UIScreen.main.bounds.size
+        let hid = HIDEvent.make(for: touch, phase: phase, at: CGPoint(x: point.x / size.width, y: point.y / size.height))
         if let hid {
             PrivateAPI.method(touch as NSObject, "_setHidEvent:", as: SetPointer.self)?(touch, NSSelectorFromString("_setHidEvent:"), hid)
             PrivateAPI.method(event as NSObject, "_setHIDEvent:", as: SetPointer.self)?(event, NSSelectorFromString("_setHIDEvent:"), hid)
@@ -102,7 +136,7 @@ public final class TouchSynthesizer: TouchSynthesizing {
         if let hid { HIDEvent.release(hid) }
     }
 
-    private func touchesEvent(of touch: UITouch, clear: Bool) -> UIEvent {
+    private func touchesEvent(of touch: UITouch?, clear: Bool) -> UIEvent {
         let application = UIApplication.shared as NSObject
         let selector = NSSelectorFromString("_touchesEvent")
         guard application.responds(to: selector), let event = application.perform(selector)?.takeUnretainedValue() as? UIEvent else {
@@ -110,7 +144,7 @@ public final class TouchSynthesizer: TouchSynthesizing {
         }
         let object = event as NSObject
         PrivateAPI.method(object, "_clearTouches", as: NoArgs.self)?(event, NSSelectorFromString("_clearTouches"))
-        if !clear {
+        if !clear, let touch {
             PrivateAPI.method(object, "_addTouch:forDelayedDelivery:", as: AddTouch.self)?(
                 event, NSSelectorFromString("_addTouch:forDelayedDelivery:"), touch, false)
         }
@@ -130,7 +164,7 @@ private enum HIDEvent {
     private typealias SetInteger = @convention(c) (UnsafeMutableRawPointer, UInt32, Int) -> Void
     private typealias Append = @convention(c) (UnsafeMutableRawPointer, UnsafeMutableRawPointer, UInt32) -> Void
 
-    static func make(for touch: UITouch, phase: UITouch.Phase, at point: CGPoint) -> UnsafeMutableRawPointer? {
+    static func make(for touch: UITouch?, phase: UITouch.Phase, at point: CGPoint) -> UnsafeMutableRawPointer? {
         guard let hand = PrivateAPI.symbol("IOHIDEventCreateDigitizerEvent"),
               let finger = PrivateAPI.symbol("IOHIDEventCreateDigitizerFingerEvent"),
               let setFloat = PrivateAPI.symbol("IOHIDEventSetFloatValue"),

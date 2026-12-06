@@ -12,6 +12,7 @@ public protocol TouchSynthesizing: AnyObject {
     /// The area touches can land in.
     var bounds: ScreenRect { get }
     func tap(at point: ScreenPoint) async throws
-    /// One finger down at the first point, along the rest, up at the last.
-    func drag(along path: [ScreenPoint], durationMs: Int) async throws
+    /// One finger down at the first point, along the rest, up at the last. Without `fling` it rests
+    /// before it lifts, so a scroll view stops where the finger did.
+    func drag(along path: [ScreenPoint], durationMs: Int, fling: Bool) async throws
 }

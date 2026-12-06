@@ -26,6 +26,9 @@ extension AgentBridge {
 
 #if DEBUG
 @MainActor
+func makeTouchSynthesizer() -> any TouchSynthesizing { TouchSynthesizer() }
+
+@MainActor
 private enum UIKitSetup { static var done = false }
 
 private func registerLinkTool() {

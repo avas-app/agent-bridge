@@ -16,11 +16,11 @@ final class ScreenTools {
     nonisolated func tools() -> [String: Tool] {
         [
             "screen.swipe": Tool(
-                description: "Swipe with one finger: [direction] or [target, direction], direction up, down, left or right (the way the finger moves). Options: {distance: points or \"50%\" of the area, durationMs, index, fling}. A target is the area to swipe in; without one it is the whole screen. \(targetHelp)",
-                maxArgs: 3, run: .main { [self] args in try await swipe(args) }),
+                description: "A quick finger swipe that flings lists and flips pages: \"up\" | \"down\" | \"left\" | \"right\" (the way the finger moves) or {from: [x,y] | target, to: [x,y] | by: [dx,dy] | direction, distance}; then {duration (ms, 250), steps}. Without from it is centred on the screen; distance defaults to 60% of the screen (or of the from element). \(targetHelp)",
+                maxArgs: 2, run: .main { [self] args in try await swipe(args) }),
             "screen.pan": Tool(
-                description: "Drag one finger: [from, to] or [from, {by:[dx,dy]}]. from and to are a target or a point [x,y] in window points. Options: {durationMs, index}. \(targetHelp)",
-                maxArgs: 3, run: .main { [self] args in try await pan(args) }),
+                description: "A slow finger drag, for sliders, draggable views and pull-to-refresh: the same arguments as screen.swipe, duration 600 ms by default.",
+                maxArgs: 2, run: .main { [self] args in try await pan(args) }),
             "screen.snapshot": Tool(
                 description: "Buttons, inputs, text, and identified or labelled views on screen, with rects and state. Options: {all, format: \"json\"|\"text\", kinds, within}.",
                 maxArgs: 1, run: .main { [self] args in try snapshot(args.first) }),
@@ -326,98 +326,109 @@ final class ScreenTools {
 
     private func center(_ r: ScreenRect) -> ScreenPoint { ScreenPoint(x: r.x + r.width / 2, y: r.y + r.height / 2) }
 
-    private func area(_ target: JSON?, index: Int?) async throws -> ScreenRect? {
-        guard let target, target != .null else { return nil }
-        let found = try await resolve(try Target(target), options: index.map { ["index": JSON($0)] }) { _ in true }
-        guard let rect = found.element.rect else { throw ToolError("\(describe(found.element)) has no position on screen") }
-        return rect
+    private func gesturePoint(_ value: JSON, _ name: String) throws -> ScreenPoint {
+        guard let list = value.arrayValue, list.count == 2, let x = list[0].doubleValue, let y = list[1].doubleValue else {
+            throw ToolError("\(name) is [x, y] in points; got \(value.text)")
+        }
+        return ScreenPoint(x: x, y: y)
     }
 
-    func swipe(_ args: [JSON]) async throws -> JSON {
+    private func gestureNumber(_ object: JSON?, _ key: String) throws -> Double? {
+        guard let value = object?[key], value != .null else { return nil }
+        guard let n = value.doubleValue else { throw ToolError("\"\(key)\" is a number; got \(value.text)") }
+        return n
+    }
+
+    /// The arguments of the Android runtime: a direction or {from, to, by, direction, distance}, then {duration, steps}.
+    private func drag(_ tool: String, _ args: [JSON], defaultMs: Double) async throws -> JSON {
         let touch = try synthesizer()
-        let names = ["up", "down", "left", "right"]
-        var targetArg: JSON?
-        var rest = args
-        if args.count >= 2, let name = args[1].stringValue, names.contains(name) {
-            targetArg = args[0]
-            rest = Array(args.dropFirst())
-        }
-        guard let direction = rest.first?.stringValue, names.contains(direction) else {
-            throw ToolError("screen.swipe takes a direction (up, down, left or right) and optionally a target first; got \(JSON.array(args).text)")
-        }
-        let options = rest.count > 1 ? rest[1] : nil
         let bounds = touch.bounds
-        var region = try await area(targetArg, index: options?["index"]?.intValue) ?? bounds
-        // The part of the area on screen.
-        let left = max(region.x, bounds.x), top = max(region.y, bounds.y)
-        let right = min(region.x + region.width, bounds.x + bounds.width)
-        let bottom = min(region.y + region.height, bounds.y + bounds.height)
-        guard right > left, bottom > top else { throw ToolError("The area to swipe in is not on screen") }
-        region = ScreenRect(x: left, y: top, width: right - left, height: bottom - top)
-        let vertical = direction == "up" || direction == "down"
-        let span = vertical ? region.height : region.width
-        var distance = span * 0.5
-        if let value = options?["distance"] {
-            if let n = value.doubleValue { distance = n }
-            else if let text = value.stringValue, text.hasSuffix("%"), let n = Double(text.dropLast()) { distance = span * n / 100 }
-            else { throw ToolError("{distance} is a number of points or a percentage like \"50%\"; got \(value.text)") }
+        let usage = "\(tool) takes a direction (\"up\", \"down\", \"left\", \"right\") or {from, to, by, direction, distance}"
+        guard let first = args.first, first != .null else { throw ToolError(usage) }
+        var gesture = first
+        if let direction = first.stringValue { gesture = ["direction": .string(direction)] }
+        guard let object = gesture.objectValue else { throw ToolError("\(tool) takes a direction or an object; got \(first.text)") }
+        let keys = ["from", "to", "by", "direction", "distance"]
+        let unknown = object.keys.filter { !keys.contains($0) }.sorted()
+        if !unknown.isEmpty {
+            throw ToolError("Unknown \(tool) key \(unknown.map { JSON.string($0).text }.joined(separator: ", ")). Valid: \(keys.joined(separator: ", "))")
         }
-        distance = min(max(1, distance), span * 0.9)
-        let mid = center(region)
-        let sign = direction == "down" || direction == "right" ? 1.0 : -1.0
-        let from = vertical ? ScreenPoint(x: mid.x, y: mid.y - sign * distance / 2) : ScreenPoint(x: mid.x - sign * distance / 2, y: mid.y)
-        let to = vertical ? ScreenPoint(x: mid.x, y: mid.y + sign * distance / 2) : ScreenPoint(x: mid.x + sign * distance / 2, y: mid.y)
-        try await touch.drag(along: line(from, to), durationMs: durationMs(options))
-        await settle()
-        return ["swiped": .string(direction), "from": point(from), "to": point(to)]
-    }
+        let options = args.count > 1 && args[1] != .null ? args[1] : nil
+        if let options {
+            guard let m = options.objectValue else { throw ToolError("\(tool) options are {duration, steps}; got \(options.text)") }
+            let bad = m.keys.filter { !["duration", "steps"].contains($0) }.sorted()
+            if !bad.isEmpty { throw ToolError("Unknown \(tool) option \(bad.map { JSON.string($0).text }.joined(separator: ", ")). Valid: duration, steps") }
+        }
+        let names = ["up", "down", "left", "right"]
+        var direction: String?
+        if let d = object["direction"], d != .null {
+            guard let text = d.stringValue, names.contains(text) else { throw ToolError("direction is up, down, left or right; got \(d.text)") }
+            direction = text
+        }
+        let given = ["to", "by", "direction"].filter { object[$0] != nil && object[$0] != .null }.count
+        guard given == 1 else { throw ToolError("\(tool) needs exactly one of to, by or direction") }
 
-    func pan(_ args: [JSON]) async throws -> JSON {
-        let touch = try synthesizer()
-        guard args.count >= 2 else { throw ToolError("screen.pan takes a start and an end: [from, to] or [from, {by:[dx,dy]}]") }
-        let options = args.count > 2 ? args[2] : nil
-        let index = options?["index"]?.intValue
-        func position(_ value: JSON) async throws -> ScreenPoint {
-            if let list = value.arrayValue {
-                guard list.count == 2, let x = list[0].doubleValue, let y = list[1].doubleValue else {
-                    throw ToolError("A point is [x, y] in window points; got \(value.text)")
-                }
-                return ScreenPoint(x: x, y: y)
+        // A target starts the finger at its centre; no start means the middle of the screen.
+        var start: ScreenPoint?
+        var size = Double.nan
+        if let raw = object["from"], raw != .null {
+            if raw.arrayValue != nil {
+                start = try gesturePoint(raw, "from")
+            } else {
+                let found = try await resolve(try Target(raw), options: nil) { _ in true }
+                guard let rect = found.element.rect else { throw ToolError("\(describe(found.element)) has no position to start from") }
+                size = direction == "left" || direction == "right" ? rect.width : rect.height
+                start = center(rect)
             }
-            return center(try await area(value, index: index)!)
         }
-        let from = try await position(args[0])
-        var to: ScreenPoint
-        if let by = args[1]["by"] {
-            guard let list = by.arrayValue, list.count == 2, let dx = list[0].doubleValue, let dy = list[1].doubleValue else {
-                throw ToolError("{by} is [dx, dy] in points; got \(by.text)")
-            }
+        let vertical = direction == "up" || direction == "down"
+        if size.isNaN { size = vertical ? bounds.height : bounds.width }
+        let distance = try gestureNumber(gesture, "distance") ?? size * 0.6
+        guard distance > 0 else { throw ToolError("distance is more than 0 points") }
+        let mid = center(bounds)
+
+        let from: ScreenPoint, to: ScreenPoint
+        if let direction {
+            let dx = direction == "left" ? -distance : direction == "right" ? distance : 0
+            let dy = direction == "up" ? -distance : direction == "down" ? distance : 0
+            from = start ?? ScreenPoint(x: mid.x - dx / 2, y: mid.y - dy / 2)
             to = ScreenPoint(x: from.x + dx, y: from.y + dy)
         } else {
-            to = try await position(args[1])
+            from = start ?? mid
+            if let end = object["to"], end != .null {
+                to = try gesturePoint(end, "to")
+            } else {
+                let by = try gesturePoint(object["by"]!, "by")
+                to = ScreenPoint(x: from.x + by.x, y: from.y + by.y)
+            }
         }
-        let bounds = touch.bounds
+        let duration = try gestureNumber(options, "duration") ?? defaultMs
+        guard duration >= 16 else { throw ToolError("duration is at least 16 ms; got \(duration)") }
+        var steps = max(2, Int((duration / 16).rounded()))
+        if let given = options?["steps"], given != .null {
+            guard let n = given.intValue else { throw ToolError("\"steps\" is a number; got \(given.text)") }
+            steps = n
+        }
+        guard (1...500).contains(steps) else { throw ToolError("steps is between 1 and 500; got \(steps)") }
         func inside(_ p: ScreenPoint) -> Bool {
             p.x >= bounds.x && p.x <= bounds.x + bounds.width && p.y >= bounds.y && p.y <= bounds.y + bounds.height
         }
-        guard inside(from) else { throw ToolError("The pan starts at \(point(from).text), which is off screen") }
-        to = ScreenPoint(
-            x: min(max(to.x, bounds.x), bounds.x + bounds.width), y: min(max(to.y, bounds.y), bounds.y + bounds.height))
-        try await touch.drag(along: line(from, to), durationMs: durationMs(options))
+        guard inside(from) else { throw ToolError("The \(tool) starts at \(point(from).text), which is off screen") }
+        let path = (0...steps).map { i -> ScreenPoint in
+            let t = Double(i) / Double(steps)
+            return ScreenPoint(x: from.x + (to.x - from.x) * t, y: from.y + (to.y - from.y) * t)
+        }
+        // A swipe lifts at speed and flings; a pan rests before it lifts.
+        try await touch.drag(along: path, durationMs: Int(duration.rounded()), fling: tool == "screen.swipe")
         await settle()
-        return ["from": point(from), "to": point(to)]
+        return ["from": point(from), "to": point(to), "duration": .number(duration.rounded()), "steps": JSON(steps)]
     }
 
-    private func durationMs(_ options: JSON?) -> Int { options?["durationMs"]?.intValue.map { min(max(50, $0), 10_000) } ?? 300 }
+    func swipe(_ args: [JSON]) async throws -> JSON { try await drag("screen.swipe", args, defaultMs: 250) }
+    func pan(_ args: [JSON]) async throws -> JSON { try await drag("screen.pan", args, defaultMs: 600) }
 
-    private func point(_ p: ScreenPoint) -> JSON { [.number(p.x.rounded()), .number(p.y.rounded())] }
-
-    private func line(_ a: ScreenPoint, _ b: ScreenPoint) -> [ScreenPoint] {
-        let steps = 12
-        return (0...steps).map { i in
-            let t = Double(i) / Double(steps)
-            return ScreenPoint(x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t)
-        }
+    private func point(_ p: ScreenPoint) -> JSON {
+        [.number((p.x * 100).rounded() / 100), .number((p.y * 100).rounded() / 100)]
     }
 }
 #endif
