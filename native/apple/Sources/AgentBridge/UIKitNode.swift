@@ -253,6 +253,11 @@ final class UIKitScroller: ScreenScroller {
     }
 
     func reveal(_ node: any ScreenNode) {
+        if let swiftUI = node as? SwiftUINode, let rect = swiftUI.element.rect {
+            let frame = view.convert(CGRect(x: rect.x, y: rect.y, width: rect.width, height: rect.height), from: nil)
+            scroll(to: Double(horizontal ? frame.midX : frame.midY) - metrics.page / 2)
+            return
+        }
         guard let target = (node as? UIKitNode)?.view, target.isDescendant(of: view) else { return }
         if let table = view as? UITableView,
            let cell = target as? UITableViewCell ?? enclosing(UITableViewCell.self, target),

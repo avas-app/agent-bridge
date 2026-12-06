@@ -1,0 +1,159 @@
+#if DEBUG && canImport(UIKit) && !os(watchOS)
+import AgentBridgeCore
+import UIKit
+
+/// Touches built the way KIF and EarlGrey build them: a UITouch and a UITouchesEvent with a
+/// HID digitizer event, sent through `UIApplication.sendEvent`.
+@MainActor
+public final class TouchSynthesizer: TouchSynthesizing {
+    public init() {}
+
+    public var bounds: ScreenRect {
+        let b = targetWindow(nil)?.bounds ?? UIScreen.main.bounds
+        return ScreenRect(x: b.minX, y: b.minY, width: b.width, height: b.height)
+    }
+
+    public func tap(at point: ScreenPoint) async throws {
+        try await drag(along: [point, point], durationMs: 60)
+    }
+
+    public func drag(along path: [ScreenPoint], durationMs: Int) async throws {
+        guard let first = path.first, let last = path.last else { return }
+        let start = CGPoint(x: first.x, y: first.y)
+        guard let window = targetWindow(start) else { throw ToolError("No window is at \(Int(start.x)),\(Int(start.y))") }
+        let touch = try makeTouch(at: start, in: window)
+        try send(touch, phase: .began, at: start)
+        let pause = UInt64(max(1, durationMs) / max(1, path.count - 1)) * 1_000_000
+        for point in path.dropFirst().dropLast() {
+            try await Task.sleep(nanoseconds: pause)
+            try send(touch, phase: .moved, at: CGPoint(x: point.x, y: point.y))
+        }
+        let end = CGPoint(x: last.x, y: last.y)
+        if path.count > 2 {
+            try await Task.sleep(nanoseconds: pause)
+            try send(touch, phase: .moved, at: end)
+            // Resting before the lift keeps a scroll view from flinging past the swipe.
+            try await Task.sleep(nanoseconds: 120_000_000)
+        } else {
+            try await Task.sleep(nanoseconds: 40_000_000)
+        }
+        try send(touch, phase: .ended, at: end)
+        UIApplication.shared.sendEvent(touchesEvent(of: touch, clear: true))
+    }
+
+    private func targetWindow(_ point: CGPoint?) -> UIWindow? {
+        let windows = UIApplication.shared.connectedScenes
+            .compactMap { $0 as? UIWindowScene }
+            .filter { $0.activationState == .foregroundActive || $0.activationState == .foregroundInactive }
+            .flatMap(\.windows)
+            .filter { !$0.isHidden && !String(describing: type(of: $0)).contains("Keyboard") }
+            .sorted { $0.windowLevel.rawValue < $1.windowLevel.rawValue }
+        guard let point else { return windows.first(where: \.isKeyWindow) ?? windows.last }
+        return windows.last { $0.bounds.contains(point) && $0.hitTest(point, with: nil) != nil }
+    }
+
+    // MARK: private touch API
+
+    private typealias SetObject = @convention(c) (AnyObject, Selector, AnyObject?) -> Void
+    private typealias SetInt = @convention(c) (AnyObject, Selector, Int) -> Void
+    private typealias SetBool = @convention(c) (AnyObject, Selector, Bool) -> Void
+    private typealias SetDouble = @convention(c) (AnyObject, Selector, Double) -> Void
+    private typealias SetPointer = @convention(c) (AnyObject, Selector, UnsafeMutableRawPointer?) -> Void
+    private typealias SetLocation = @convention(c) (AnyObject, Selector, CGPoint, Bool) -> Void
+    private typealias AddTouch = @convention(c) (AnyObject, Selector, AnyObject, Bool) -> Void
+    private typealias NoArgs = @convention(c) (AnyObject, Selector) -> Void
+
+    private func call<T>(_ object: NSObject, _ name: String, _ type: T.Type) throws -> T {
+        guard let imp = PrivateAPI.method(object, name, as: type) else { throw PrivateAPI.missing("Touch synthesis (\(name))") }
+        return imp
+    }
+
+    private func makeTouch(at point: CGPoint, in window: UIWindow) throws -> UITouch {
+        guard let touchClass = NSClassFromString("UITouch") as? NSObject.Type else { throw PrivateAPI.missing("UITouch") }
+        let touch = touchClass.init() as! UITouch
+        let object = touch as NSObject
+        let view = window.hitTest(point, with: nil)
+        try call(object, "setWindow:", SetObject.self)(touch, NSSelectorFromString("setWindow:"), window)
+        try call(object, "setTapCount:", SetInt.self)(touch, NSSelectorFromString("setTapCount:"), 1)
+        try call(object, "_setLocationInWindow:resetPrevious:", SetLocation.self)(
+            touch, NSSelectorFromString("_setLocationInWindow:resetPrevious:"), point, true)
+        try call(object, "setView:", SetObject.self)(touch, NSSelectorFromString("setView:"), view)
+        try call(object, "_setIsFirstTouchForView:", SetBool.self)(touch, NSSelectorFromString("_setIsFirstTouchForView:"), true)
+        if let setTap = PrivateAPI.method(object, "setIsTap:", as: SetBool.self) { setTap(touch, NSSelectorFromString("setIsTap:"), true) }
+        if let setGesture = PrivateAPI.method(object, "setGestureView:", as: SetObject.self) {
+            setGesture(touch, NSSelectorFromString("setGestureView:"), view)
+        }
+        return touch
+    }
+
+    private func send(_ touch: UITouch, phase: UITouch.Phase, at point: CGPoint) throws {
+        let object = touch as NSObject
+        try call(object, "setPhase:", SetInt.self)(touch, NSSelectorFromString("setPhase:"), phase.rawValue)
+        try call(object, "setTimestamp:", SetDouble.self)(touch, NSSelectorFromString("setTimestamp:"), ProcessInfo.processInfo.systemUptime)
+        try call(object, "_setLocationInWindow:resetPrevious:", SetLocation.self)(
+            touch, NSSelectorFromString("_setLocationInWindow:resetPrevious:"), point, false)
+        let event = touchesEvent(of: touch, clear: false)
+        let hid = HIDEvent.make(for: touch, phase: phase, at: point)
+        if let hid {
+            PrivateAPI.method(touch as NSObject, "_setHidEvent:", as: SetPointer.self)?(touch, NSSelectorFromString("_setHidEvent:"), hid)
+            PrivateAPI.method(event as NSObject, "_setHIDEvent:", as: SetPointer.self)?(event, NSSelectorFromString("_setHIDEvent:"), hid)
+        }
+        UIApplication.shared.sendEvent(event)
+        if let hid { HIDEvent.release(hid) }
+    }
+
+    private func touchesEvent(of touch: UITouch, clear: Bool) -> UIEvent {
+        let application = UIApplication.shared as NSObject
+        let selector = NSSelectorFromString("_touchesEvent")
+        guard application.responds(to: selector), let event = application.perform(selector)?.takeUnretainedValue() as? UIEvent else {
+            return UIEvent()
+        }
+        let object = event as NSObject
+        PrivateAPI.method(object, "_clearTouches", as: NoArgs.self)?(event, NSSelectorFromString("_clearTouches"))
+        if !clear {
+            PrivateAPI.method(object, "_addTouch:forDelayedDelivery:", as: AddTouch.self)?(
+                event, NSSelectorFromString("_addTouch:forDelayedDelivery:"), touch, false)
+        }
+        return event
+    }
+}
+
+/// IOKit's digitizer events, looked up by name.
+private enum HIDEvent {
+    private typealias Hand = @convention(c) (
+        CFAllocator?, UInt64, UInt32, UInt32, UInt32, UInt32, UInt32, Double, Double, Double, Double, Double, UInt8, UInt8, UInt32
+    ) -> UnsafeMutableRawPointer?
+    private typealias Finger = @convention(c) (
+        CFAllocator?, UInt64, UInt32, UInt32, UInt32, Double, Double, Double, Double, Double, UInt8, UInt8, UInt32
+    ) -> UnsafeMutableRawPointer?
+    private typealias SetFloat = @convention(c) (UnsafeMutableRawPointer, UInt32, Double) -> Void
+    private typealias SetInteger = @convention(c) (UnsafeMutableRawPointer, UInt32, Int) -> Void
+    private typealias Append = @convention(c) (UnsafeMutableRawPointer, UnsafeMutableRawPointer, UInt32) -> Void
+
+    static func make(for touch: UITouch, phase: UITouch.Phase, at point: CGPoint) -> UnsafeMutableRawPointer? {
+        guard let hand = PrivateAPI.symbol("IOHIDEventCreateDigitizerEvent"),
+              let finger = PrivateAPI.symbol("IOHIDEventCreateDigitizerFingerEvent"),
+              let setFloat = PrivateAPI.symbol("IOHIDEventSetFloatValue"),
+              let setInteger = PrivateAPI.symbol("IOHIDEventSetIntegerValue"),
+              let append = PrivateAPI.symbol("IOHIDEventAppendEvent") else { return nil }
+        let time = mach_absolute_time()
+        guard let parent = unsafeBitCast(hand, to: Hand.self)(nil, time, 3, 0, 0, 2, 0, 0, 0, 0, 0, 0, 0, 0, 0) else { return nil }
+        unsafeBitCast(setInteger, to: SetInteger.self)(parent, 0xB0019, 1)
+        let moved = phase == .moved
+        let touching: UInt8 = phase == .ended ? 0 : 1
+        let mask: UInt32 = moved ? 4 : 3
+        if let child = unsafeBitCast(finger, to: Finger.self)(
+            nil, time, 1, 2, mask, Double(point.x), Double(point.y), 0, 0, 0, touching, touching, 0) {
+            unsafeBitCast(setFloat, to: SetFloat.self)(child, 0xB0014, 0.04)
+            unsafeBitCast(setFloat, to: SetFloat.self)(child, 0xB0015, 0.04)
+            unsafeBitCast(append, to: Append.self)(parent, child, 0)
+            release(child)
+        }
+        return parent
+    }
+
+    static func release(_ event: UnsafeMutableRawPointer) {
+        Unmanaged<CFTypeRef>.fromOpaque(event).release()
+    }
+}
+#endif

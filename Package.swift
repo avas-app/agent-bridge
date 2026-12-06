@@ -10,7 +10,11 @@ let package = Package(
     ],
     targets: [
         .target(name: "AgentBridgeCore", path: "native/apple/Sources/AgentBridgeCore"),
-        .target(name: "AgentBridge", dependencies: ["AgentBridgeCore"], path: "native/apple/Sources/AgentBridge"),
+        // Private-API code, empty outside DEBUG: every symbol is looked up at runtime.
+        .target(name: "AgentBridgeDebugAX", dependencies: ["AgentBridgeCore"], path: "native/apple/Sources/AgentBridgeDebugAX"),
+        .target(
+            name: "AgentBridge", dependencies: ["AgentBridgeCore", "AgentBridgeDebugAX"],
+            path: "native/apple/Sources/AgentBridge"),
         .testTarget(
             name: "AgentBridgeCoreTests",
             dependencies: ["AgentBridgeCore"],

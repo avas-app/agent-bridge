@@ -65,6 +65,14 @@ public enum AgentBridge {
         #endif
     }
 
+    /// Sets how `screen.swipe`, `screen.pan` and taps are delivered.
+    @MainActor
+    public static func setTouchSynthesizer(_ touch: any TouchSynthesizing) {
+        #if DEBUG
+        Bridge.shared.screenTools().touch = touch
+        #endif
+    }
+
     /// Disconnects from the daemon. Registered tools are kept.
     public static func stop() {
         #if DEBUG
@@ -103,6 +111,8 @@ final class Bridge: @unchecked Sendable {
     func start(url: URL?, token: String?, name: String?, platform: String) {
         addBuiltins(defaults.tools())
         addBuiltins(["app.info": appInfoTool(platform: platform)])
+        addBuiltins(networkTools())
+        URLProtocol.registerClass(MockURLProtocol.self)
         let target = url ?? URL(string: "ws://localhost:8099")!
         let registry = registry
         let deviceId = deviceId
@@ -136,13 +146,17 @@ final class Bridge: @unchecked Sendable {
     }
 
     @MainActor
+    func screenTools() -> ScreenTools {
+        if let screen { return screen }
+        let tools = ScreenTools()
+        screen = tools
+        addBuiltins(tools.tools())
+        return tools
+    }
+
+    @MainActor
     func addScreenEngine(_ engine: any ScreenEngine) {
-        if screen == nil {
-            let tools = ScreenTools()
-            screen = tools
-            addBuiltins(tools.tools())
-        }
-        screen?.engines.append(engine)
+        screenTools().engines.append(engine)
     }
 }
 #endif
