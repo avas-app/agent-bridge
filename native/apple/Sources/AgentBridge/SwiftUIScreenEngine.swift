@@ -24,7 +24,7 @@ final class SwiftUIScreenEngine: ScreenEngine {
         for window in windows() where !window.isHidden {
             window.layoutIfNeeded()
             for host in hostingViews(in: window) {
-                let hidden = isHidden(host)
+                let hidden = isHidden(host) || isCoveredByModal(host, in: window)
                 var order = 0
                 func visit(_ object: NSObject, depth: Int) {
                     guard depth < 40 else { return }
@@ -65,6 +65,17 @@ final class SwiftUIScreenEngine: ScreenEngine {
         while let v = up {
             if v.isHidden || v.alpha < 0.01 || v.accessibilityElementsHidden { return true }
             up = v.superview
+        }
+        return false
+    }
+
+    /// Behind a presented screen, or under a sibling that marks itself modal: the user can't reach it.
+    private func isCoveredByModal(_ host: UIView, in window: UIWindow) -> Bool {
+        if let root = UIKitScreenEngine.modalRoot(of: window), host !== root, !host.isDescendant(of: root) { return true }
+        var child = host
+        while let parent = child.superview {
+            if let modal = parent.subviews.last(where: { $0.accessibilityViewIsModal && !$0.isHidden }), modal !== child { return true }
+            child = parent
         }
         return false
     }

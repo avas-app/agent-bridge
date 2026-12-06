@@ -215,8 +215,11 @@ final class ScreenTools {
         do {
             via = try found.press(action: action)
         } catch let error as ToolError {
-            // A view with only a recognizer: a real tap is all it takes.
-            guard action == nil, let touch, let r = element.rect else { throw error }
+            // A view with only a recognizer: a real tap is all it takes. Other refusals stay refusals.
+            guard action == nil, error.noControl, let touch, let r = element.rect else { throw error }
+            guard found.receivesTouch() else {
+                throw ToolError("\(describe(element)) is covered by another view or takes no touches, so a tap would not reach it")
+            }
             try await touch.tap(at: ScreenPoint(x: r.x + r.width / 2, y: r.y + r.height / 2))
             via = "touch"
         }

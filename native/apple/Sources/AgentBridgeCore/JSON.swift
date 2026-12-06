@@ -80,7 +80,9 @@ extension JSON: ExpressibleByBooleanLiteral, ExpressibleByIntegerLiteral,
 /// A failure whose message is the whole story; it becomes the result's `error`.
 public struct ToolError: Error, LocalizedError, CustomStringConvertible, Sendable {
     public let message: String
-    public init(_ message: String) { self.message = message }
+    /// The element has nothing that answers a press, so a real tap is worth trying. Refusals leave this false.
+    public let noControl: Bool
+    public init(_ message: String, noControl: Bool = false) { (self.message, self.noControl) = (message, noControl) }
     public var errorDescription: String? { message }
     public var description: String { message }
 }

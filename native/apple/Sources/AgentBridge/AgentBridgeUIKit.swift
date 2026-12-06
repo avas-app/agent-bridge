@@ -26,7 +26,11 @@ extension AgentBridge {
 
 #if DEBUG
 @MainActor
-func makeTouchSynthesizer() -> any TouchSynthesizing { TouchSynthesizer() }
+func makeTouchSynthesizer(hid: Bool = true) -> any TouchSynthesizing {
+    let synthesizer = TouchSynthesizer()
+    synthesizer.usesHID = hid
+    return synthesizer
+}
 
 @MainActor
 private enum UIKitSetup { static var done = false }

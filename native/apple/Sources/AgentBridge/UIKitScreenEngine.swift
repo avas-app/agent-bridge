@@ -25,14 +25,14 @@ final class UIKitScreenEngine: ScreenEngine {
         var walk = Walk()
         for window in windows() where !window.isHidden {
             window.layoutIfNeeded()
-            walk.modalRoot = modalRoot(of: window)
+            walk.modalRoot = Self.modalRoot(of: window)
             walk.visit(window, Walk.Context())
         }
         return ScreenCollection(nodes: walk.finish(), scrollers: walk.scrollers)
     }
 
     /// The container of the top presented view controller: everything outside it is behind it.
-    private func modalRoot(of window: UIWindow) -> UIView? {
+    static func modalRoot(of window: UIWindow) -> UIView? {
         var top = window.rootViewController
         while let next = top?.presentedViewController, !next.isBeingDismissed { top = next }
         guard let top, top !== window.rootViewController else { return nil }

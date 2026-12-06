@@ -8,6 +8,8 @@ private final class FakeNode: ScreenNode {
     var onScreen: Bool
     var isHidden: Bool
     var pressed = 0
+    var pressError: ToolError?
+    var touchLands = true
     let canPress: Bool
     var canFill: Bool { element.kind == .input }
     var scroller: (any ScreenScroller)? { nil }
@@ -24,8 +26,21 @@ private final class FakeNode: ScreenNode {
 
     var identity: ObjectIdentifier { ObjectIdentifier(self) }
     func isInside(_ other: any ScreenNode) -> Bool { false }
-    func press(action: String?) throws -> String? { pressed += 1; return nil }
+    func receivesTouch() -> Bool { touchLands }
+    func press(action: String?) throws -> String? {
+        pressed += 1
+        if let pressError { throw pressError }
+        return nil
+    }
     func fill(_ text: String, options: FillOptions) async throws -> FillOutcome { FillOutcome(filled: text) }
+}
+
+@MainActor
+private final class FakeTouch: TouchSynthesizing {
+    var taps: [ScreenPoint] = []
+    var bounds: ScreenRect { ScreenRect(x: 0, y: 0, width: 400, height: 800) }
+    func tap(at point: ScreenPoint) async throws { taps.append(point) }
+    func drag(along path: [ScreenPoint], durationMs: Int, fling: Bool) async throws {}
 }
 
 @MainActor
@@ -62,6 +77,30 @@ final class ScreenTests: XCTestCase {
             (1 hidden: on screens not in front; {all:true} lists them)
             """)
         XCTAssertEqual(try tools([save]).snapshot(["kinds": ["input"], "format": "text"]).stringValue, "(no input elements)")
+    }
+
+    func testPressTapsOnlyWhenNothingAnswersAndTheTouchLands() async throws {
+        let touch = FakeTouch()
+        let node = FakeNode(.button, testID: "box", y: 10)
+        let screen = tools([node])
+        screen.touch = touch
+
+        node.pressError = ToolError("nothing to press", noControl: true)
+        let tapped = try await screen.press(["box"])
+        XCTAssertEqual(tapped["via"], "touch")
+        XCTAssertEqual(touch.taps, [ScreenPoint(x: 50, y: 30)])
+
+        // A slider's refusal is not a reason to tap its middle.
+        node.pressError = ToolError("holds a value that a press can't change")
+        do { _ = try await screen.press(["box"]); XCTFail("a value control stays refused") }
+        catch let error as ToolError { XCTAssertTrue(error.message.contains("holds a value")) }
+
+        // Something on top takes the tap.
+        node.pressError = ToolError("nothing to press", noControl: true)
+        node.touchLands = false
+        do { _ = try await screen.press(["box"]); XCTFail("a covered element is refused") }
+        catch let error as ToolError { XCTAssertTrue(error.message.contains("covered")) }
+        XCTAssertEqual(touch.taps.count, 1)
     }
 
     func testSnapshotJSON() throws {

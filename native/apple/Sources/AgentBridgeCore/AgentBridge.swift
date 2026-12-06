@@ -142,6 +142,7 @@ final class Bridge: @unchecked Sendable {
         let old = client
         client = nil
         lock.unlock()
+        _ = MockStore.shared.remove(id: nil)
         Task { await old?.stop() }
     }
 

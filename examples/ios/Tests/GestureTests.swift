@@ -192,6 +192,91 @@ final class GestureTests: XCTestCase {
         try await eventually("tapped") { target.taps == 1 }
     }
 
+    func testACancelledDragLetsGo() async throws {
+        screen.touch = makeTouchSynthesizer(hid: false)
+        let controller = UIViewController()
+        let scroll = UIScrollView(frame: CGRect(x: 0, y: 100, width: 390, height: 500))
+        scroll.contentSize = CGSize(width: 390, height: 3000)
+        controller.view.addSubview(scroll)
+        await show(controller)
+        let drag = Task { @MainActor in
+            try await screen.touch!.drag(along: [ScreenPoint(x: 200, y: 500), ScreenPoint(x: 200, y: 400), ScreenPoint(x: 200, y: 300)], durationMs: 2000, fling: false)
+        }
+        try await eventually("finger is down") { scroll.isTracking || scroll.isDragging }
+        drag.cancel()
+        _ = await drag.result
+        try await eventually("the touch is gone") { !scroll.isTracking && !scroll.isDragging }
+    }
+
+    func testAWindowThatIsNotFullScreenGetsTheTapWhereItIs() async throws {
+        final class Target: NSObject {
+            var taps = 0
+            @objc func tap() { taps += 1 }
+        }
+        for hid in [true, false] {
+            screen.touch = makeTouchSynthesizer(hid: hid)
+            let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+            let inset = UIWindow(windowScene: scene)
+            inset.frame = CGRect(x: 40, y: 120, width: 250, height: 400)
+            inset.windowLevel = .alert + 5
+            let target = Target()
+            let controller = UIViewController()
+            let box = UIView(frame: CGRect(x: 100, y: 150, width: 80, height: 80))
+            box.accessibilityIdentifier = "inset-box"
+            box.addGestureRecognizer(UITapGestureRecognizer(target: target, action: #selector(Target.tap)))
+            controller.view.addSubview(box)
+            inset.rootViewController = controller
+            inset.isHidden = false
+            controller.view.layoutIfNeeded()
+            screen.engines = [UIKitScreenEngine(windows: { [inset] }), SwiftUIScreenEngine(windows: { [inset] })]
+            try await Task.sleep(nanoseconds: 300_000_000)
+            let result = try await screen.press(["inset-box"])
+            XCTAssertEqual(result["via"], "touch")
+            try await eventually("tapped (hid: \(hid))") { target.taps == 1 }
+            inset.isHidden = true
+        }
+    }
+
+    func testPressRefusesAValueControlAndACoveredView() async throws {
+        final class Target: NSObject {
+            var taps = 0
+            @objc func tap() { taps += 1 }
+        }
+        let target = Target()
+        let controller = UIViewController()
+        let slider = UISlider(frame: CGRect(x: 20, y: 120, width: 300, height: 40))
+        slider.value = 0.1
+        slider.accessibilityIdentifier = "slider"
+        let under = UIView(frame: CGRect(x: 50, y: 300, width: 80, height: 80))
+        under.accessibilityIdentifier = "under"
+        under.addGestureRecognizer(UITapGestureRecognizer(target: target, action: #selector(Target.tap)))
+        let cover = UIView(frame: CGRect(x: 0, y: 280, width: 300, height: 120))
+        cover.addGestureRecognizer(UITapGestureRecognizer(target: nil, action: nil))
+        controller.view.addSubview(slider)
+        controller.view.addSubview(under)
+        controller.view.addSubview(cover)
+        await show(controller)
+        do { _ = try await screen.press(["slider"]); XCTFail("a slider is not pressed") }
+        catch let error as ToolError { XCTAssertTrue(error.message.contains("holds a value"), error.message) }
+        XCTAssertEqual(slider.value, 0.1, accuracy: 0.001)
+        do { _ = try await screen.press(["under"]); XCTFail("a covered view is not tapped") }
+        catch let error as ToolError { XCTAssertTrue(error.message.contains("covered"), error.message) }
+        XCTAssertEqual(target.taps, 0)
+    }
+
+    func testSwiftUIBehindAPresentedScreenIsNotListed() async throws {
+        let root = UIHostingController(rootView: Probe())
+        await show(root)
+        XCTAssertEqual(try element("add")["onScreen"], true)
+        let sheet = UIViewController()
+        sheet.view.backgroundColor = .systemBackground
+        sheet.modalPresentationStyle = .fullScreen
+        root.present(sheet, animated: false)
+        try await Task.sleep(nanoseconds: 400_000_000)
+        let listed = try XCTUnwrap(screen.snapshot(nil)["elements"]?.arrayValue)
+        XCTAssertFalse(listed.contains { $0["testID"] == "add" })
+    }
+
     // MARK: mocks
 
     func testMockedRequestAnswersAndRestoreClearsIt() async throws {

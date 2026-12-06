@@ -78,13 +78,19 @@ final class MockStore: @unchecked Sendable {
         lock.lock(); defer { lock.unlock() }
         let before = mocks.count
         mocks.removeAll { id == nil || $0.id == id }
-        return before - mocks.count
+        let removed = before - mocks.count
+        if id == nil { Passthrough.reset() }
+        return removed
     }
 
-    /// Whether a request could be answered, by method and URL alone: the body is read later.
-    func mayAnswer(method: String, url: String) -> Bool {
+    /// Whether a request could be answered. A body that is still a stream can't be read twice, so it
+    /// counts as a maybe; a body we hold, or none, is matched now.
+    func mayAnswer(method: String, url: String, body: Data?, bodyIsStream: Bool) -> Bool {
         lock.lock(); defer { lock.unlock() }
-        return mocks.contains { $0.matcher.test(method: method, url: url) }
+        return mocks.contains {
+            $0.matcher.test(method: method, url: url)
+                && (!$0.matcher.needsBody || bodyIsStream || $0.matcher.testBody(url: url, body: body))
+        }
     }
 
     /// The first mock that answers, counted against `times`.
@@ -113,19 +119,41 @@ final class MockStore: @unchecked Sendable {
 }
 
 final class MockURLProtocol: URLProtocol, @unchecked Sendable {
-    private static let handled = "agent-bridge.passthrough"
-    private var passthrough: URLSessionDataTask?
+    fileprivate static let handled = "agent-bridge.passthrough"
+    private let state = NSLock()
     private var cancelled = false
+    private var runLoop: CFRunLoop?
+    private var passthrough: URLSessionDataTask?
 
     override class func canInit(with request: URLRequest) -> Bool {
         guard URLProtocol.property(forKey: handled, in: request) == nil,
               let url = request.url, ["http", "https"].contains(url.scheme?.lowercased() ?? "") else { return false }
-        return MockStore.shared.mayAnswer(method: request.httpMethod ?? "GET", url: url.absoluteString)
+        return MockStore.shared.mayAnswer(
+            method: request.httpMethod ?? "GET", url: url.absoluteString,
+            body: request.httpBody, bodyIsStream: request.httpBodyStream != nil)
     }
 
     override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
 
+    /// The client wants its callbacks on the thread that started the load, and never after a cancel.
+    fileprivate func onLoadingThread(_ block: @escaping @Sendable (MockURLProtocol, URLProtocolClient) -> Void) {
+        state.lock()
+        let loop = runLoop
+        state.unlock()
+        guard let loop else { return }
+        CFRunLoopPerformBlock(loop, CFRunLoopMode.commonModes.rawValue) { [self] in
+            state.lock()
+            let stopped = cancelled
+            state.unlock()
+            if !stopped, let client { block(self, client) }
+        }
+        CFRunLoopWakeUp(loop)
+    }
+
     override func startLoading() {
+        state.lock()
+        runLoop = CFRunLoopGetCurrent()
+        state.unlock()
         let request = self.request
         let body = Self.body(of: request)
         guard let url = request.url?.absoluteString,
@@ -134,35 +162,37 @@ final class MockURLProtocol: URLProtocol, @unchecked Sendable {
             return
         }
         DispatchQueue.global().asyncAfter(deadline: .now() + answer.delayMs / 1000) { [self] in
-            guard !cancelled else { return }
-            if answer.offline {
-                client?.urlProtocol(self, didFailWithError: URLError(.notConnectedToInternet))
-                return
+            onLoadingThread { me, client in
+                if answer.offline {
+                    client.urlProtocol(me, didFailWithError: URLError(.notConnectedToInternet))
+                    return
+                }
+                let response = HTTPURLResponse(url: request.url!, statusCode: answer.status, httpVersion: "HTTP/1.1", headerFields: answer.headers)!
+                client.urlProtocol(me, didReceive: response, cacheStoragePolicy: .notAllowed)
+                client.urlProtocol(me, didLoad: answer.body)
+                client.urlProtocolDidFinishLoading(me)
             }
-            let response = HTTPURLResponse(url: request.url!, statusCode: answer.status, httpVersion: "HTTP/1.1", headerFields: answer.headers)!
-            client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
-            client?.urlProtocol(self, didLoad: answer.body)
-            client?.urlProtocolDidFinishLoading(self)
         }
     }
 
     override func stopLoading() {
+        state.lock()
         cancelled = true
-        passthrough?.cancel()
+        let task = passthrough
+        state.unlock()
+        task?.cancel()
     }
 
+    /// A request a mock was claimed for but none matched goes on to the network, untouched.
     private func passThrough(_ request: URLRequest, body: Data?) {
         let copy = (request as NSURLRequest).mutableCopy() as! NSMutableURLRequest
         copy.httpBodyStream = nil
         copy.httpBody = body
         URLProtocol.setProperty(true, forKey: Self.handled, in: copy)
-        let task = URLSession(configuration: .default).dataTask(with: copy as URLRequest) { [self] data, response, error in
-            if let response { client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed) }
-            if let data { client?.urlProtocol(self, didLoad: data) }
-            if let error { client?.urlProtocol(self, didFailWithError: error) } else { client?.urlProtocolDidFinishLoading(self) }
-        }
+        let task = Passthrough.start(copy as URLRequest, for: self)
+        state.lock()
         passthrough = task
-        task.resume()
+        state.unlock()
     }
 
     private static func body(of request: URLRequest) -> Data? {
@@ -178,6 +208,98 @@ final class MockURLProtocol: URLProtocol, @unchecked Sendable {
             data.append(buffer, count: n)
         }
         return data
+    }
+}
+
+/// One shared session for requests a mock was claimed for but didn't answer. The protocol has no way
+/// to reach the caller's own session, so it reuses what the request itself carries (headers, timeout,
+/// cookies). Redirects go back to the caller, which follows them; client-certificate and
+/// pinning challenges get the system's default handling, not the caller's delegate.
+final class Passthrough: NSObject, URLSessionDataDelegate, @unchecked Sendable {
+    private static let lock = NSLock()
+    private static var current: Passthrough?
+
+    /// Tests stand in for the network here; registered protocols don't reach a session of its own.
+    nonisolated(unsafe) static var testProtocols: [AnyClass] = []
+
+    private let lock = NSLock()
+    private var owners: [Int: MockURLProtocol] = [:]
+    private var session: URLSession!
+
+    static func start(_ request: URLRequest, for owner: MockURLProtocol) -> URLSessionDataTask {
+        lock.lock()
+        let shared = current ?? Passthrough()
+        current = shared
+        lock.unlock()
+        return shared.begin(request, owner)
+    }
+
+    /// In-flight requests finish; the next one gets a new session.
+    static func reset() {
+        lock.lock()
+        let old = current
+        current = nil
+        lock.unlock()
+        old?.session.finishTasksAndInvalidate()
+    }
+
+    private override init() {
+        super.init()
+        let config = URLSessionConfiguration.default
+        if !Self.testProtocols.isEmpty { config.protocolClasses = Self.testProtocols + (config.protocolClasses ?? []) }
+        session = URLSession(configuration: config, delegate: self, delegateQueue: nil)
+    }
+
+    private func begin(_ request: URLRequest, _ owner: MockURLProtocol) -> URLSessionDataTask {
+        let task = session.dataTask(with: request)
+        lock.lock()
+        owners[task.taskIdentifier] = owner
+        lock.unlock()
+        task.resume()
+        return task
+    }
+
+    private func owner(_ task: URLSessionTask) -> MockURLProtocol? {
+        lock.lock(); defer { lock.unlock() }
+        return owners[task.taskIdentifier]
+    }
+
+    func urlSession(_ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse,
+                    newRequest request: URLRequest, completionHandler: @escaping (URLRequest?) -> Void) {
+        let next = (request as NSURLRequest).mutableCopy() as! NSMutableURLRequest
+        URLProtocol.removeProperty(forKey: MockURLProtocol.handled, in: next)
+        let redirected = next as URLRequest
+        owner(task)?.onLoadingThread { me, client in
+            client.urlProtocol(me, wasRedirectedTo: redirected, redirectResponse: response)
+        }
+        completionHandler(nil)
+    }
+
+    func urlSession(_ session: URLSession, task: URLSessionTask, didReceive challenge: URLAuthenticationChallenge,
+                    completionHandler: @escaping (URLSession.AuthChallengeDisposition, URLCredential?) -> Void) {
+        completionHandler(.performDefaultHandling, nil)
+    }
+
+    func urlSession(_ session: URLSession, dataTask: URLSessionDataTask, didReceive response: URLResponse,
+                    completionHandler: @escaping (URLSession.ResponseDisposition) -> Void) {
+        owner(dataTask)?.onLoadingThread { me, client in
+            client.urlProtocol(me, didReceive: response, cacheStoragePolicy: .notAllowed)
+        }
+        completionHandler(.allow)
+    }
+
+    func urlSession(_ session: URLSession, dataTask: URLSessionDataTask, didReceive data: Data) {
+        owner(dataTask)?.onLoadingThread { me, client in client.urlProtocol(me, didLoad: data) }
+    }
+
+    func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: Error?) {
+        let mine = owner(task)
+        lock.lock()
+        owners[task.taskIdentifier] = nil
+        lock.unlock()
+        mine?.onLoadingThread { me, client in
+            if let error { client.urlProtocol(me, didFailWithError: error) } else { client.urlProtocolDidFinishLoading(me) }
+        }
     }
 }
 

@@ -28,6 +28,11 @@ final class UIKitNode: ScreenNode {
         return view.isDescendant(of: other.view)
     }
 
+    func receivesTouch() -> Bool {
+        guard let hit = hitView(of: element.rect, in: view.window), hit.isDescendant(of: view) else { return false }
+        return !isPressBlocked(view, pressable: true)
+    }
+
     func press(action: String?) throws -> String? {
         if let action { return try perform(action) }
         if try deliver(to: view) { return via(view) }
@@ -37,7 +42,7 @@ final class UIKitNode: ScreenNode {
             up = parent.superview
         }
         if view.accessibilityActivate() { return "accessibilityActivate" }
-        throw ToolError("\(element.kind.rawValue) \(element.testID.map { "#\($0)" } ?? element.text ?? element.native ?? "") has no control, selectable cell or \"activate\" accessibility action; use a real tap")
+        throw ToolError("\(element.kind.rawValue) \(element.testID.map { "#\($0)" } ?? element.text ?? element.native ?? "") has no control, selectable cell or \"activate\" accessibility action; use a real tap", noControl: true)
     }
 
     private func via(_ view: UIView) -> String? {
@@ -159,6 +164,14 @@ final class UIKitNode: ScreenNode {
             replace(text, with: "\n")
         }
     }
+}
+
+/// The view a touch at the centre of a window-space rect would reach.
+@MainActor
+func hitView(of rect: ScreenRect?, in window: UIWindow?) -> UIView? {
+    guard let rect, let window else { return nil }
+    let point = CGPoint(x: rect.x + rect.width / 2, y: rect.y + rect.height / 2)
+    return window.bounds.contains(point) ? window.hitTest(point, with: nil) : nil
 }
 
 private func holdsValue(_ view: UIView) -> Bool {

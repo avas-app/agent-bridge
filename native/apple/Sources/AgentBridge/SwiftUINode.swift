@@ -23,7 +23,10 @@ final class SwiftUINode: ScreenNode {
         self.traits = traits
         isHidden = hidden
         let shown = frame.intersection(window.bounds).intersection(host.convert(host.bounds, to: window))
-        onScreen = !shown.isNull && shown.width > 0 && shown.height > 0
+        // A view over the host (a sheet, a popover) takes the touch; a nil hit is just a part nothing listens to.
+        let centre = CGPoint(x: frame.midX, y: frame.midY)
+        let covered = window.bounds.contains(centre) && window.hitTest(centre, with: nil).map { !$0.isDescendant(of: host) } == true
+        onScreen = !shown.isNull && shown.width > 0 && shown.height > 0 && !covered
 
         var e = ScreenElement(kind: .view)
         e.source = "swiftui"
@@ -95,6 +98,10 @@ final class SwiftUINode: ScreenNode {
             && inner.y + inner.height <= outer.y + outer.height && other.identity != identity
     }
 
+    func receivesTouch() -> Bool {
+        hitView(of: element.rect, in: host.window)?.isDescendant(of: host) == true
+    }
+
     func press(action: String?) throws -> String? {
         if let action {
             if let custom = object.accessibilityCustomActions?.first(where: { $0.name == action }) {
@@ -114,7 +121,7 @@ final class SwiftUINode: ScreenNode {
             return "accessibilityAction:\(action)"
         }
         if object.accessibilityActivate() { return "accessibilityActivate" }
-        throw ToolError("\(element.kind.rawValue) \(element.testID.map { "#\($0)" } ?? element.text ?? element.native ?? "") did not take accessibilityActivate()")
+        throw ToolError("\(element.kind.rawValue) \(element.testID.map { "#\($0)" } ?? element.text ?? element.native ?? "") did not take accessibilityActivate()", noControl: true)
     }
 
     /// The UITextField or UITextView SwiftUI draws this field with.
