@@ -2,6 +2,7 @@ import { activeHost, requireHost } from './host'
 import type { LogCapture } from './logs'
 import { appTools } from './tools/app'
 import { bridgeTools } from './tools/bridge'
+import { diagTools } from './tools/diag'
 import { logTools } from './tools/logs'
 import { restoreTools } from './tools/restore'
 import { scenarioTools } from './tools/scenario'
@@ -23,6 +24,7 @@ export function builtinTools(
     ...logTools(logs),
     ...restoreTools(getTools),
     ...screenTools(),
+    ...diagTools(),
     ...activeHost()?.tools?.(),
     ...captureTools(() => activeHost()?.viewShot?.()),
     // Only when the app defines scenarios, so `tools` doesn't list empty ones.

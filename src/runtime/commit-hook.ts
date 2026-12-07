@@ -13,7 +13,10 @@ export type DevToolsHook = {
   onCommitFiberRoot?: (...args: unknown[]) => unknown
 }
 
-export type CommitState = { commits: number; listeners: Set<() => void> }
+/** Gets the root that committed; ignore the argument if you only count. */
+export type CommitListener = (root: unknown) => void
+
+export type CommitState = { commits: number; listeners: Set<CommitListener> }
 
 type Handler = (...args: unknown[]) => unknown
 
@@ -95,9 +98,11 @@ function count(hook: Tracked, state: CommitState, root: unknown) {
   } catch {
     // Tracking must never break React's commit.
   }
+  // The wrapper stays once installed, so idle commits stop here.
+  if (!state.listeners.size) return
   for (const listener of state.listeners) {
     try {
-      listener()
+      listener(root)
     } catch {
       // A listener must never break React's commit.
     }

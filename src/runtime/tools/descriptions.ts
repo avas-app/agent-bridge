@@ -26,6 +26,16 @@ export const TOOL_DESCRIPTIONS = {
     `Undo what the agent changed: runs every *.restore tool in name order, scenario.restore last, and returns each result or error.`,
   'bridge.tools':
     `Every tool this app exposes.`,
+  'diag.inspect':
+    `One React component's props, class state and hooks (in call order, with current values). Takes {id} from diag.tree, or {target}: a screen selector, which gives the nearest component around what it matches, passing over React Native's own (View, Text, Pressable, ...) unless {wrappers:true}; \`owners\` lists the ones further out, with ids to inspect. Large values are cut short; functions show by name. All values share one size cap per reply. Changes nothing; calls no getters or other app code, except a Proxy's own traps. ${TARGET_HELP}`,
+  'diag.renders.start':
+    `Start recording which components each React commit renders. No arguments. Starting again drops what was recorded and starts over (restarted:true). Past 2000 commits only commits, total renders and the slowest commits are still counted; past 2000 component types new ones are left out of the list (truncated:true either way). diag.renders.stop returns the result; bridge.restore drops it.`,
+  'diag.renders.stop':
+    `Stop recording renders. Returns commits, renders, ms recorded, components (renders, totalMs, selfMs, reasons: mount, props, state (class state), hooks (hook state), context, parent, unknown (read other contexts than before)) with the most renders first, and the slowest commits with the components in each. timing:false: this build has no render times, so only counts and reasons. Options: {limit} (components, default 20, max 100), {budget: {maxCommitMs, maxRenders: {ComponentName: n}, maxTotalRenders}} makes the call fail listing every breach (the recording is still ended), and fails too when it cannot check one (maxRenders on a truncated recording) or a maxRenders name neither rendered nor is mounted.`,
+  'diag.restore':
+    `Drop a render recording started with diag.renders.start. bridge.restore runs it.`,
+  'diag.tree':
+    `The React component tree, parents before children: id, name, key, depth and child count. Host views are left out unless {hosts:true}. Options: {root: id} (only that subtree), {depth: n} (levels below the top), {name} (part of a component name, any case), {limit} (default 20, max 100), {cursor} (the last reply's nextCursor).`,
   'scenario.apply':
     `Apply a scenario: [name, options?]. Options must fit its schema (scenario.list). Returns what it returns. Applying an active one undoes it first. bridge.restore undoes it.`,
   'scenario.list':
