@@ -24,7 +24,9 @@ fi
 echo "$marker: in the Debug app, not in the Release app"
 if [ -n "${AGENT_BRIDGE_CLI:-}" ]; then
   app() { echo "$work/$1/Build/Products/$1-iphonesimulator/AgentBridgeExample.app"; }
-  node "$AGENT_BRIDGE_CLI" assert-absent "$(app Release)"
+  out=$(node "$AGENT_BRIDGE_CLI" assert-absent "$(app Release)")
+  echo "$out"
+  echo "$out" | grep -Eq '[1-9][0-9]* mach-o' || { echo "assert-absent scanned no code" >&2; exit 1; }
   if out=$(node "$AGENT_BRIDGE_CLI" assert-absent "$(app Debug)" 2>&1); then
     echo "assert-absent passed the Debug app" >&2
     exit 1

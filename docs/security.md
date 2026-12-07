@@ -34,4 +34,6 @@ It exits 1 and names the file that holds a marker:
 | `AGENT_BRIDGE_NATIVE_RUNTIME` | the Swift package or Kotlin library |
 | `AGENT_BRIDGE_NITRO_NATIVE` | `@avasapp/agent-bridge-nitro`'s native code |
 
-Every file in an APK, AAB, IPA or `.app` is searched; an AAB's `BUNDLE-METADATA` and an archive's dSYMs are not, since they don't ship. An archive with no app code in it is an error, not a pass. It can't see into an IPA downloaded from the App Store, whose code is encrypted: check the one you upload.
+Every file in an APK, AAB, IPA, zip or `.app` is searched, including zips inside them (3 levels); an AAB's `BUNDLE-METADATA` and an archive's dSYMs are not, since they don't ship. A passing run says how many files and how much code it read.
+
+What it can't check is an error, not a pass: an archive with no app code, an app without its main executable, an encrypted binary (an IPA downloaded from the App Store: check the one you upload), a compressed or tar file, an empty file, and any other file that isn't a JS bundle (`.js`, `.cjs`, `.mjs`, `.jsbundle`, `.bundle`, `.hbc` or Hermes bytecode).

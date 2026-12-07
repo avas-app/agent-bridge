@@ -41,7 +41,7 @@ import { dialsCommand } from './client/dials/cli'
 import { appDaemonCommand } from './daemon/cli'
 import { nodeIo, runInit } from './init/index'
 import { mcpMain } from './mcp/run'
-import { bundlesWithBridge } from './shared/assert-absent'
+import { scanBundles } from './shared/assert-absent'
 
 const HELP = `agent-bridge: drive a running React Native app from an agent
 
@@ -448,14 +448,17 @@ async function main() {
     case 'assert-absent': {
       if (!rest.length)
         throw new Error('Usage: agent-bridge assert-absent <bundles or app archives...>')
-      const found = await bundlesWithBridge(rest)
+      const { found, scanned, code } = await scanBundles(rest)
       if (found.length) {
         console.error(
           `agent-bridge is in a release build: ${found.join(', ')}`,
         )
         process.exitCode = 1
       } else {
-        console.log(`agent-bridge is absent from ${rest.length} file(s).`)
+        const kinds = Object.entries(code).map(([kind, n]) => `${n} ${kind}`)
+        console.log(
+          `agent-bridge is absent from ${rest.length} file(s): scanned ${scanned}, code: ${kinds.join(', ') || 'none'}.`,
+        )
       }
       return
     }

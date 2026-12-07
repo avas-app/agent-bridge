@@ -67,6 +67,24 @@ describe('detectNative', () => {
   })
 })
 
+describe('detectNative exclusions', () => {
+  test('a folder deep inside a React Native app, with react-native in any dependency field', () => {
+    for (const field of ['dependencies', 'devDependencies', 'peerDependencies']) {
+      const rn = {
+        'package.json': pkg({ [field]: { 'react-native': '0.80.0' } }),
+        'android/app/build.gradle': "apply plugin: 'com.android.application'",
+      }
+      expect(platforms(rn, 'android/app')).toBeUndefined()
+      expect(platforms(rn, 'android')).toBeUndefined()
+    }
+  })
+
+  test('a monorepo root with a NitroUI tool is not an app', () => {
+    const root = pkg({ workspaces: ['apps/*'], devDependencies: { 'nitro-ui-cli': '0.3.0' } })
+    expect(platforms({ 'package.json': root })).toBeUndefined()
+  })
+})
+
 describe('init on a project without React Native', () => {
   const run = async (tree: Record<string, string>, json = false) => {
     const dir = fixture(tree)

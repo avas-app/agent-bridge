@@ -37,7 +37,9 @@ jobs:
         working-directory: examples/android/app/build/outputs/apk
         run: |
           cli="$GITHUB_WORKSPACE/dist/cli.js"
-          node "$cli" assert-absent release/app-release.apk
+          out=$(node "$cli" assert-absent release/app-release.apk)
+          echo "$out"
+          echo "$out" | grep -Eq '[1-9][0-9]* dex'
           if out=$(node "$cli" assert-absent debug/app-debug.apk 2>&1); then echo "::error::assert-absent passed the debug APK"; exit 1; fi
           echo "$out"
           echo "$out" | grep -q AGENT_BRIDGE_NATIVE_RUNTIME

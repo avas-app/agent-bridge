@@ -1,5 +1,5 @@
 // NitroUI and native iOS/Android projects: `init` changes nothing there and prints the steps.
-import { dirname, join } from 'node:path'
+import { join } from 'node:path'
 
 import { PACKAGE, type ReadFs, findUp, isWorkspaceRoot } from './detect'
 import { type PackageManager, detectPackageManager } from './package-manager'
@@ -44,9 +44,12 @@ export function detectNative(
   fs: ReadFs,
   env: { userAgent?: string } = {},
 ): NativeProject | undefined {
-  const pkg = fs.readJson(join(dir, 'package.json'))
-  const deps = Object.keys({ ...pkg?.peerDependencies, ...pkg?.devDependencies, ...pkg?.dependencies })
-  if (deps.includes('react-native')) return undefined
+  // The nearest package.json: `--dir android/app` inside a React Native app is not a native app.
+  const owner = findUp(dir, fs, (d) => fs.exists(join(d, 'package.json')))
+  const pkg = owner ? fs.readJson(join(owner, 'package.json')) : undefined
+  const all = Object.keys({ ...pkg?.peerDependencies, ...pkg?.devDependencies, ...pkg?.dependencies })
+  if (all.includes('react-native')) return undefined
+  const deps = owner === dir ? all : []
   const root = findUp(dir, fs, (d) => isWorkspaceRoot(d, fs)) ?? dir
   const found = (platforms: Platform[]): NativeProject => ({
     dir,
@@ -54,13 +57,10 @@ export function detectNative(
     pm: detectPackageManager(dir, root, fs, env.userAgent),
     deps,
   })
-  const nitro =
-    NITRO_DEPS.some((d) => deps.includes(d)) ||
-    ['.', 'ios', 'android'].some((d) => fs.exists(join(dir, d, 'nitro-ui.json')))
-  if (nitro) return found(['nitro-ui'])
+  // A NitroUI app may itself have workspaces (its Modules/), so its config file comes first.
+  if (['.', 'ios', 'android'].some((d) => fs.exists(join(dir, d, 'nitro-ui.json')))) return found(['nitro-ui'])
   if (isWorkspaceRoot(dir, fs)) return undefined
-  // `--dir ios` inside a React Native app is that app's native folder, not a native app.
-  if (!pkg && fs.readJson(join(dirname(dir), 'package.json'))?.dependencies?.['react-native']) return undefined
+  if (NITRO_DEPS.some((d) => deps.includes(d))) return found(['nitro-ui'])
   const platforms: Platform[] = []
   if (isIos(dir, fs) || isIos(join(dir, 'ios'), fs)) platforms.push('ios')
   if (isAndroid(dir, fs) || isAndroid(join(dir, 'android'), fs)) platforms.push('android')

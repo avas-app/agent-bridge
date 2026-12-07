@@ -1,6 +1,6 @@
 import { createReadStream } from 'node:fs'
 import { type FileHandle, open } from 'node:fs/promises'
-import { createInflateRaw } from 'node:zlib'
+import { type InflateRaw as Inflate, createInflateRaw } from 'node:zlib'
 
 export type ZipEntry = {
   name: string
@@ -35,6 +35,8 @@ async function directory(handle: FileHandle) {
     cdSize = u64(record, 40)
     cdAt = u64(record, 48)
   }
+  // Both come from the file; check before allocating.
+  if (cdAt + cdSize > size) throw new Error('bad zip directory: larger than the file')
   return { count, cd: await bytes(handle, cdAt, cdSize) }
 }
 
@@ -99,6 +101,7 @@ async function* read(path: string, start: number, packed: number, size: number, 
       }
     } finally {
       raw.destroy()
+      if (stream !== raw) (stream as Inflate).destroy()
     }
   }
   if (total !== size) throw new Error('truncated zip entry')
