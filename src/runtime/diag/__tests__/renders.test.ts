@@ -291,6 +291,107 @@ describe('diag.renders', () => {
   })
 })
 
+// Hand-made fibers, for props React itself would read while copying them.
+function commitProps(...pairs: [prev: object, next: object][]) {
+  let sibling: object | null = null
+  for (const [prev, next] of [...pairs].reverse()) {
+    const type = function Odd() {}
+    sibling = { tag: 0, type, flags: 1, memoizedProps: next, alternate: { memoizedProps: prev }, child: null, sibling }
+  }
+  const listener = [...installCommitHook()!.listeners].at(-1)!
+  listener({ current: { tag: 3, child: sibling, alternate: { child: null } } })
+}
+
+describe('diag.renders on awkward props and trees', () => {
+  test('compares own props without calling getters or walking the prototype', () => {
+    let calls = 0
+    const getter = () => ({
+      get n() {
+        calls++
+        return 1
+      },
+    })
+    const inherited = (n: number) => Object.create({ n }) as object
+    startRenders()
+    commitProps([getter(), getter()], [inherited(1), inherited(2)], [{ a: 1 }, { b: 1 }], [{ a: 1 }, { a: 1 }])
+    const summary = stopRenders()
+    expect(calls).toBe(0)
+    expect(summary.components.map((c) => c.reasons)).toEqual([
+      { props: 1 },
+      { parent: 1 },
+      { props: 1 },
+      { parent: 1 },
+    ])
+  })
+
+  test('props that throw cost one reason, not the recording', () => {
+    const bad = () =>
+      new Proxy(
+        {},
+        {
+          ownKeys() {
+            throw new Error('trap')
+          },
+        },
+      )
+    startRenders()
+    commitProps([bad(), bad()], [{ a: 1 }, { a: 2 }])
+    const summary = stopRenders({ budget: { maxTotalRenders: 2 } })
+    expect(summary).toMatchObject({ renders: 2, truncated: false, unreadable: 1 })
+    expect(summary.components.map((c) => c.reasons)).toEqual([{ unknown: 1 }, { props: 1 }])
+  })
+
+  test('a mounted tree that throws at stop skips the typo check and keeps the summary', async () => {
+    const Hostile = React.memo(function Hostile() {
+      return null
+    })
+    await dom.render(h(Hostile))
+    startRenders()
+    Object.defineProperty(Hostile, 'displayName', {
+      configurable: true,
+      get() {
+        throw new Error('boom')
+      },
+    })
+    expect(stopRenders({ budget: { maxRenders: { Lable: 0 } } }).budget).toEqual({
+      passed: true,
+      renders: { Lable: 0 },
+      unchecked: ['Lable'],
+    })
+  })
+
+  test('the walk for mounted names is capped', async () => {
+    await dom.render(h(App))
+    startRenders({ mounted: 2 })
+    expect(stopRenders({ budget: { maxRenders: { Lable: 0 } } }).budget?.unchecked).toEqual(['Lable'])
+  })
+
+  test('a slow commit of dropped types is not blamed on the commit cap', async () => {
+    await dom.render(h(App))
+    startRenders({ types: 0 })
+    await dom.act(() => set.basket())
+    expect(() => stopRenders({ budget: { maxCommitMs: 0 } })).toThrow(
+      /\(max 0\), of component types past the type cap/,
+    )
+  })
+
+  test('once stopped, a commit does not go through the listeners', async () => {
+    await dom.render(h(App))
+    startRenders()
+    stopRenders()
+    const { listeners: set_ } = installCommitHook()!
+    expect(set_.size).toBe(0)
+    let walked = 0
+    set_[Symbol.iterator] = function () {
+      walked++
+      return Set.prototype.values.call(this) as SetIterator<never>
+    }
+    await dom.act(() => set.basket())
+    delete (set_ as { [Symbol.iterator]?: unknown })[Symbol.iterator]
+    expect(walked).toBe(0)
+  })
+})
+
 describe('diag.inspect {target} past React Native wrappers', () => {
   type Kids = { children?: React.ReactNode }
   const wrapper = (name: string) =>

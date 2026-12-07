@@ -25,8 +25,10 @@ stop reply has `commits`, `renders`, `ms`, and the components with the most
 renders first, each with the reasons it rendered: `mount`, `props`, `state`
 (class state), `hooks` (hook state), `context`, `parent` (nothing of its own
 changed, so its parent made it), and `unknown` (the same, but it read other
-contexts than before, so one of them may have changed). It also lists the slowest commits with the
-components in each.
+contexts than before, or its props could not be read, so one of those may have
+changed). It also lists the slowest commits with the components in each. A prop
+behind a getter counts as changed (the getter is not called), and `unreadable`
+counts renders whose props threw on being read.
 
 ```sh
 npx @avasapp/agent-bridge call diag.renders.start
@@ -74,7 +76,9 @@ await step('stop', 'diag.renders.stop', { budget: { maxTotalRenders: 200 } })
 ```
 
 A `maxRenders` name must have rendered during the recording or be mounted at the
-stop, so a typo fails and names the closest ones. The budget also fails when it
+stop, so a typo fails and names the closest ones. If the mounted tree is too big
+(over 50,000 fibers) or throws on being read, the name is listed in
+`budget.unchecked` instead. The budget also fails when it
 cannot be checked: a build with no render times and `maxCommitMs`, or
 `maxRenders` on a truncated recording. On such a build the reply has
 `timing: false`, leaves out `totalMs` / `selfMs`, and ranks `slowest` by

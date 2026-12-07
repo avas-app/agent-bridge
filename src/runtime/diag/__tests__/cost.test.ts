@@ -90,12 +90,6 @@ test('tree and inspect are quick on a 1000-component tree and keep nothing alive
       'diag cost, median ms:',
       Object.entries(ms).map(([k, v]) => `${k} ${v.toFixed(2)}`).join(', '),
     )
-    // Loose bounds: they catch a quadratic walk, not a slow machine.
-    expect(ms.firstPage).toBeLessThan(50)
-    expect(ms.lastPage).toBeLessThan(100)
-    expect(ms.noMatch).toBeLessThan(100)
-    expect(ms.inspectById).toBeLessThan(100)
-    expect(ms.inspectByTarget).toBeLessThan(1000)
     // Every component gets an id, the most the id map can hold.
     for (let cursor: string | undefined = '0'; cursor; )
       cursor = diag.tree({ cursor, limit: 100 }).nextCursor
@@ -170,9 +164,6 @@ test('recording adds little to a commit on a 1000-component tree, and idle adds 
     )
   expect(full.perCommit).toBeGreaterThan(1000)
   expect(leaf.perCommit).toBe(1)
-  // Loose: the target is well under 1 ms, this catches a walk gone quadratic.
-  expect(full.recording).toBeLessThan(10)
-  expect(leaf.recording).toBeLessThan(1)
 })
 
 test('stop frees what a recording held', async () => {
@@ -231,6 +222,53 @@ test('a tree walk stops at the page instead of reading the whole tree', () => {
   reads = 0
   walker.tree({ depth: 3, limit: 100 })
   expect(reads).toBeLessThan(30)
+})
+
+// Timings above are only printed: shared CI makes millisecond limits flaky, so walks are counted.
+test('walks and recording read each fiber a fixed number of times, and skip bailed-out subtrees', () => {
+  let reads = 0
+  const fiber = (child: object | null, sibling: object | null, alternate?: object): any => ({
+    tag: 0,
+    type: function Item() {},
+    flags: 1,
+    alternate,
+    get child() {
+      reads++
+      return child
+    },
+    get sibling() {
+      reads++
+      return sibling
+    },
+    return: null,
+  })
+  const list = (n: number) => {
+    let next: object | null = null
+    for (let i = 0; i < n; i++) next = fiber(fiber(null, null), next)
+    return fiber(next, null)
+  }
+  const size = 2001
+  const walker = createDiag({ roots: () => [list(1000)], window: () => ({ width: 1, height: 1 }) })
+  walker.tree({ name: 'nothing' })
+  expect(reads).toBeLessThanOrEqual(size * 4)
+  reads = 0
+  expect(() => walker.inspect({ id: -1 })).toThrow()
+  expect(reads).toBeLessThanOrEqual(size * 4)
+
+  startRenders()
+  const listener = [...installCommitHook()!.listeners].at(-1)!
+  const top = list(1000)
+  reads = 0
+  listener({ current: top })
+  expect(reads).toBeLessThanOrEqual(size * 8)
+  // The same child as the alternate: nothing under it is visited.
+  const bailed = list(1000)
+  const child = bailed.child
+  const again = fiber(child, null, { child })
+  reads = 0
+  listener({ current: again })
+  expect(reads).toBeLessThan(10)
+  expect(stopRenders().renders).toBe(size + 1)
 })
 
 test('registering the tools wraps no hook and creates no id store', () => {

@@ -14,10 +14,10 @@ const TRUNCATED = '[Truncated]'
 const own = (o: object, key: string): unknown =>
   Object.getOwnPropertyDescriptor(o, key)?.value
 
-const valueOf = (d: PropertyDescriptor | undefined): unknown => {
+const valueOf = (owner: object, d: PropertyDescriptor | undefined): unknown => {
   if (!d?.get) return d?.value
   // React Native dev builds freeze host-view props into `identity.bind(null, value)` getters.
-  return own(d.get, 'name') === 'bound identity' ? d.get() : '[Getter]'
+  return own(d.get, 'name') === 'bound identity' && Object.isFrozen(owner) ? d.get() : '[Getter]'
 }
 
 const fnLabel = (fn: object) => {
@@ -104,7 +104,7 @@ export function serializer(maxChars = MAX_CHARS): (value: unknown) => unknown {
         const items = Array.isArray(value) ? null : Set.prototype.values.call(value)
         const out: unknown[] = []
         while (out.length < size && out.length < MAX_ENTRIES && left > 0)
-          out.push(copy(items ? items.next().value : valueOf(Object.getOwnPropertyDescriptor(value, String(out.length))), depth + 1))
+          out.push(copy(items ? items.next().value : valueOf(value, Object.getOwnPropertyDescriptor(value, String(out.length))), depth + 1))
         if (out.length < size) out.push(`… ${size - out.length} more`)
         return out
       }
@@ -133,7 +133,7 @@ export function serializer(maxChars = MAX_CHARS): (value: unknown) => unknown {
           out['…'] = 'more'
           break
         }
-        add(key, valueOf(d))
+        add(key, valueOf(value, d))
       }
       return out
     } finally {

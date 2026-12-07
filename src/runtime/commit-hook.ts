@@ -98,6 +98,8 @@ function count(hook: Tracked, state: CommitState, root: unknown) {
   } catch {
     // Tracking must never break React's commit.
   }
+  // The wrapper stays once installed, so idle commits stop here.
+  if (!state.listeners.size) return
   for (const listener of state.listeners) {
     try {
       listener(root)

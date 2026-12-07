@@ -6,6 +6,7 @@ import { fiberRoots } from '../../find-text-core'
 import { createDiag } from '..'
 import type { DiagFiber } from '../fiber'
 import { type HookInfo, hooksOf } from '../hooks'
+import { serializer } from '../values'
 import { setupReactDom } from './react-dom-harness'
 
 const h = React.createElement
@@ -337,6 +338,16 @@ describe('diag.inspect on awkward values', () => {
     }
     return object
   }
+
+  test("calls a 'bound identity' getter only on a frozen object", () => {
+    let ran = 0
+    function identity() {
+      return ++ran
+    }
+    const open = (target: object, key: string) => Object.defineProperty(target, key, { get: identity.bind(null), enumerable: true })
+    expect(serializer()({ a: open({}, 'n'), b: open([], '0') })).toEqual({ a: { n: '[Getter]' }, b: ['[Getter]'] })
+    expect(ran).toBe(0)
+  })
 
   test('reads values React Native froze, and still calls no other getter', async () => {
     let ran = 0
