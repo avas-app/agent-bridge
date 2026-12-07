@@ -114,7 +114,8 @@ export function createPending() {
       })
     },
     settle(result: ResultMessage) {
-      waiting.get(result.id)?.(result)
+      const done = waiting.get(result.id)
+      if (typeof done === 'function') done(result)
     },
     failAll(reason: string) {
       for (const [id, done] of waiting) {

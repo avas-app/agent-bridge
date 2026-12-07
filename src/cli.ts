@@ -41,13 +41,14 @@ import { dialsCommand } from './client/dials/cli'
 import { appDaemonCommand } from './daemon/cli'
 import { nodeIo, runInit } from './init/index'
 import { mcpMain } from './mcp/run'
-import { bundlesWithBridge } from './shared/assert-absent'
+import { scanBundles } from './shared/assert-absent'
 
 const HELP = `agent-bridge: drive a running React Native app from an agent
 
 Usage
   agent-bridge init                       Set up this app: install, write the dev-only bridge
-                                          file and a smoke flow, print the line to mount it
+                                          file and a smoke flow, print the line to mount it. In a NitroUI
+                                          or native iOS/Android project it only prints the steps
   agent-bridge devices                    Apps connected to the daemon or to Metro
   agent-bridge tools                      Tools the app exposes
   agent-bridge call <tool> [args]         Call a tool. args: a JSON array, or one JSON value
@@ -71,7 +72,8 @@ Usage
                                           For apps that dial out with daemonTransport() (see docs/protocol.md).
                                           Listens on 127.0.0.1:8099; any other --host needs --token
                                           (16+ characters, or auto to make one)
-  agent-bridge assert-absent <files...>   Fail if a release bundle contains the bridge
+  agent-bridge assert-absent <files...>   Fail if a release build contains the bridge: JS bundles,
+                                          .apk, .aab, .ipa, .app, .xcarchive
 
 Sessions: one connection for all of an agent's calls
   agent-bridge session start [--name n] [--idle 15m]   Connect once in the background
@@ -445,15 +447,18 @@ async function main() {
       return daemonMain(values)
     case 'assert-absent': {
       if (!rest.length)
-        throw new Error('Usage: agent-bridge assert-absent <bundle files...>')
-      const found = await bundlesWithBridge(rest)
+        throw new Error('Usage: agent-bridge assert-absent <bundles or app archives...>')
+      const { found, scanned, code } = await scanBundles(rest)
       if (found.length) {
         console.error(
-          `agent-bridge is in a release bundle: ${found.join(', ')}`,
+          `agent-bridge is in a release build: ${found.join(', ')}`,
         )
         process.exitCode = 1
       } else {
-        console.log(`agent-bridge is absent from ${rest.length} file(s).`)
+        const kinds = Object.entries(code).map(([kind, n]) => `${n} ${kind}`)
+        console.log(
+          `agent-bridge is absent from ${rest.length} file(s): scanned ${scanned}, code: ${kinds.join(', ') || 'none'}.`,
+        )
       }
       return
     }

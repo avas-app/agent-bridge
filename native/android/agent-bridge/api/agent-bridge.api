@@ -1,0 +1,27 @@
+public final class com/avasapp/agentbridge/AgentBridge {
+	public static final field INSTANCE Lcom/avasapp/agentbridge/AgentBridge;
+	public final fun isStarted ()Z
+	public static final fun log (Lcom/avasapp/agentbridge/LogLevel;Ljava/lang/String;)V
+	public static final fun log (Lcom/avasapp/agentbridge/LogLevel;Ljava/lang/String;Ljava/lang/Throwable;)V
+	public static synthetic fun log$default (Lcom/avasapp/agentbridge/LogLevel;Ljava/lang/String;Ljava/lang/Throwable;ILjava/lang/Object;)V
+	public static final fun register (Ljava/lang/String;Ljava/lang/String;Lkotlinx/coroutines/CoroutineDispatcher;Lkotlin/jvm/functions/Function2;)V
+	public static synthetic fun register$default (Ljava/lang/String;Ljava/lang/String;Lkotlinx/coroutines/CoroutineDispatcher;Lkotlin/jvm/functions/Function2;ILjava/lang/Object;)V
+	public static final fun registerRestore (Ljava/lang/String;Ljava/lang/String;Lkotlinx/coroutines/CoroutineDispatcher;Lkotlin/jvm/functions/Function0;Lkotlin/jvm/functions/Function1;)V
+	public static synthetic fun registerRestore$default (Ljava/lang/String;Ljava/lang/String;Lkotlinx/coroutines/CoroutineDispatcher;Lkotlin/jvm/functions/Function0;Lkotlin/jvm/functions/Function1;ILjava/lang/Object;)V
+	public static final fun start (Landroid/content/Context;)V
+	public static final fun start (Landroid/content/Context;Ljava/lang/String;)V
+	public static final fun start (Landroid/content/Context;Ljava/lang/String;Ljava/lang/String;)V
+	public static final fun start (Landroid/content/Context;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)V
+	public static synthetic fun start$default (Landroid/content/Context;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;ILjava/lang/Object;)V
+	public static final fun stop ()V
+	public static final fun unregister (Ljava/lang/String;)V
+}
+
+public final class com/avasapp/agentbridge/LogLevel : java/lang/Enum {
+	public static final field ERROR Lcom/avasapp/agentbridge/LogLevel;
+	public static final field WARN Lcom/avasapp/agentbridge/LogLevel;
+	public static fun getEntries ()Lkotlin/enums/EnumEntries;
+	public static fun valueOf (Ljava/lang/String;)Lcom/avasapp/agentbridge/LogLevel;
+	public static fun values ()[Lcom/avasapp/agentbridge/LogLevel;
+}
+
