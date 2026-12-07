@@ -16,8 +16,22 @@
 
 ## Release builds
 
-Every entry point is gated on `process.env.NODE_ENV`, like `react/index.js`: Metro inlines it and a release bundle gets empty stubs. Check a bundle in CI:
+Every entry point is gated on `process.env.NODE_ENV`, like `react/index.js`: Metro inlines it and a release bundle gets empty stubs. The native libraries are compiled out of release builds: [iOS](ios.md) under `#if DEBUG`, [Android](../native/android/README.md) through the `-noop` artifact, [NitroUI](nitro-ui.md) as its page describes. Check what you ship in CI:
 
 ```sh
 npx @avasapp/agent-bridge assert-absent path/to/main.jsbundle
+npx @avasapp/agent-bridge assert-absent app-release.apk
+npx @avasapp/agent-bridge assert-absent app-release.aab
+npx @avasapp/agent-bridge assert-absent build/MyApp.xcarchive   # or MyApp.ipa, MyApp.app
 ```
+
+It exits 1 and names the file that holds a marker:
+
+| Marker | Means |
+|---|---|
+| `@avasapp/agent-bridge/runtime` | the JS runtime |
+| `@avasapp/agent-bridge/dials` | the dials code |
+| `AGENT_BRIDGE_NATIVE_RUNTIME` | the Swift package or Kotlin library |
+| `AGENT_BRIDGE_NITRO_NATIVE` | `@avasapp/agent-bridge-nitro`'s native code |
+
+Every file in an APK, AAB, IPA or `.app` is searched; an AAB's `BUNDLE-METADATA` and an archive's dSYMs are not, since they don't ship. An archive with no app code in it is an error, not a pass. It can't see into an IPA downloaded from the App Store, whose code is encrypted: check the one you upload.

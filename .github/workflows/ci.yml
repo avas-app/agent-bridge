@@ -31,13 +31,16 @@ jobs:
         working-directory: native/android
       - run: ./gradlew -p ../../examples/android :app:assembleDebug :app:assembleRelease
         working-directory: native/android
-      - name: The runtime marker is in the debug APK only
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
+      - run: bun install --frozen-lockfile && bun run build
+      - name: assert-absent passes the release APK and fails the debug one
         working-directory: examples/android/app/build/outputs/apk
         run: |
-          test -f release/app-release.apk
-          marked() { unzip -p "$1" 'classes*.dex' | grep -a -c AGENT_BRIDGE_NATIVE_RUNTIME > /dev/null; }
-          marked debug/app-debug.apk
-          if marked release/app-release.apk; then echo "::error::the release APK contains the agent-bridge runtime"; exit 1; fi
+          cli="$GITHUB_WORKSPACE/dist/cli.js"
+          node "$cli" assert-absent release/app-release.apk
+          if out=$(node "$cli" assert-absent debug/app-debug.apk 2>&1); then echo "::error::assert-absent passed the debug APK"; exit 1; fi
+          echo "$out"
+          echo "$out" | grep -q AGENT_BRIDGE_NATIVE_RUNTIME
 
   swift:
     runs-on: macos-15
@@ -45,5 +48,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - run: swift test
       - run: brew install xcodegen
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
+      - run: bun install --frozen-lockfile && bun run build
       # Also the only UIKit compile: `swift test` runs on macOS.
-      - run: native/apple/scripts/check-release.sh
+      - run: AGENT_BRIDGE_CLI="$PWD/dist/cli.js" native/apple/scripts/check-release.sh

@@ -6,7 +6,7 @@ Let coding agents drive any running Expo or React Native app directly. Seed data
 
 The same 19 checks on [the example app](example), at real speed: 22.4 s with agent-device alone, 1.4 s with agent-bridge. With [Argent](https://github.com/software-mansion/argent) instead of agent-device it is [17.1 s against 1.4 s](example/media/demo-argent.gif) while screen recording (Argent alone takes 11.6 s without the recorder). Most calls take a few milliseconds ([benchmarks](docs/benchmarks.md)).
 
-Works on Expo (dev-tools socket) and on bare React Native (CDP over Metro). Nothing ships to users: every entry point compiles to an empty stub in release builds, and `agent-bridge assert-absent` checks a bundle in CI ([security](docs/security.md)).
+Works on Expo (dev-tools socket) and on bare React Native (CDP over Metro). Nothing ships to users: every entry point compiles to an empty stub in release builds, and `agent-bridge assert-absent` checks a JS bundle, APK, AAB, IPA or .app in CI ([security](docs/security.md)). Not React Native? Read [native iOS](docs/ios.md), [native Android](native/android/README.md) or [NitroUI](docs/nitro-ui.md).
 
 ## Install
 
@@ -115,6 +115,7 @@ The screen tools measure with Fabric, so they need React Native's New Architectu
 
 - [Built-in tools and restore](docs/built-in-tools.md)
 - [Native iOS apps](docs/ios.md): the `AgentBridge` Swift package
+- [Native Android apps](native/android/README.md): the `agent-bridge` Kotlin library
 - [The CLI, flows and the client](docs/cli.md)
 - [Dials](docs/dials.md) (beta): tune values live in a web panel, then write them into source
 - [Scenarios](docs/scenarios.md): signed-in state, strict network, fixtures, gates
