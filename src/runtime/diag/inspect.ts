@@ -92,13 +92,15 @@ export function inspectComponent(
   if (typeof id !== 'number') throw new Error(USAGE)
   const fiber = findFiber(roots, id)
   if (!fiber) throw unknownComponent(id)
+  // One size cap for the whole reply.
+  const show = serializer()
   return {
     id,
     name: componentName(fiber),
     key: componentKey(fiber),
     owners: ownersOf(fiber),
-    props: serializer()(fiber.memoizedProps),
-    ...(fiber.tag === CLASS && { state: serializer()(fiber.memoizedState) }),
-    ...(hasHooks(fiber) && { hooks: hooksOf(fiber) }),
+    props: show(fiber.memoizedProps),
+    ...(fiber.tag === CLASS && { state: show(fiber.memoizedState) }),
+    ...(hasHooks(fiber) && { hooks: hooksOf(fiber, show) }),
   }
 }

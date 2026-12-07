@@ -4,7 +4,8 @@ import * as React from 'react'
 import { devToolsHook } from '../../commit-hook'
 import { fiberRoots } from '../../find-text-core'
 import { createDiag } from '..'
-import type { HookInfo } from '../hooks'
+import type { DiagFiber } from '../fiber'
+import { type HookInfo, hooksOf } from '../hooks'
 import { setupReactDom } from './react-dom-harness'
 
 const h = React.createElement
@@ -268,5 +269,118 @@ describe('diag.inspect', () => {
     }
     await dom.render(h(Huge, { rows }))
     expect(JSON.stringify(diag.inspect({ id: idOf('Huge') })).length).toBeLessThan(30_000)
+  })
+})
+
+describe('diag.inspect on awkward values', () => {
+  const inspectProps = async (props: Record<string, unknown>, after?: () => void) => {
+    function Odd(_: Record<string, unknown>) {
+      return null
+    }
+    await dom.render(h(Odd, props))
+    after?.()
+    return diag.inspect({ id: idOf('Odd') }).props as Record<string, any>
+  }
+
+  const fail = () => {
+    throw new Error('trap')
+  }
+  const throwing = () =>
+    new Proxy({} as object, {
+      get: fail,
+      has: fail,
+      ownKeys: fail,
+      getPrototypeOf: fail,
+      getOwnPropertyDescriptor: fail,
+    })
+
+  test('shows a Proxy with throwing traps as [Unreadable]', async () => {
+    const got = await inspectProps({ trap: throwing(), list: [1, throwing()], ok: 2 })
+    expect(got).toEqual({ trap: '[Unreadable]', list: [1, '[Unreadable]'], ok: 2 })
+  })
+
+  test('shows a revoked Proxy as [Unreadable]', async () => {
+    const all = [Proxy.revocable({}, {}), Proxy.revocable([], {}), Proxy.revocable(() => {}, {})]
+    const got = await inspectProps(
+      { object: all[0]!.proxy, array: all[1]!.proxy, fn: all[2]!.proxy, ok: 2 },
+      () => all.forEach((p) => p.revoke()),
+    )
+    expect(got).toEqual({ object: '[Unreadable]', array: '[Unreadable]', fn: '[Unreadable]', ok: 2 })
+  })
+
+  test('guesses hook kinds past a Proxy that throws', () => {
+    const revoked = Proxy.revocable({}, {})
+    revoked.revoke()
+    const node = (memoizedState: unknown, next: unknown = null) => ({ memoizedState, queue: null, next })
+    const fiber = { memoizedState: node(revoked.proxy, node(throwing())) } as unknown as DiagFiber
+    expect(hooksOf(fiber)).toEqual([
+      { kind: 'hook', value: '[Unreadable]' },
+      { kind: 'hook', value: '[Unreadable]' },
+    ])
+  })
+
+  // The shape React Native's deepFreezeAndThrowOnMutationInDev leaves behind.
+  function identity(value: unknown) {
+    return value
+  }
+  const freeze = <T extends object>(object: T): T => {
+    const keys = Object.keys(object)
+    for (const key of keys) {
+      const value = (object as Record<string, unknown>)[key]
+      Object.defineProperty(object, key, { get: identity.bind(null, value) })
+      Object.defineProperty(object, key, { set: () => {} })
+    }
+    Object.freeze(object)
+    for (const key of keys) {
+      const value = (object as Record<string, unknown>)[key]
+      if (value && typeof value === 'object' && !Object.isFrozen(value)) freeze(value)
+    }
+    return object
+  }
+
+  test('reads values React Native froze, and still calls no other getter', async () => {
+    let ran = 0
+    const mine = () => ++ran
+    const accessors: unknown[] = []
+    Object.defineProperty(accessors, 0, { get: mine, enumerable: true })
+    const got = await inspectProps({
+      style: freeze({ flexDirection: 'row', gap: 14, nested: { a: null } }),
+      styles: freeze([{ gap: 6 }, null, [{ flex: 1 }]]),
+      accessors,
+    })
+    expect(got.style).toEqual({ flexDirection: 'row', gap: 14, nested: { a: null } })
+    expect(got.styles).toEqual([{ gap: 6 }, null, [{ flex: 1 }]])
+    expect(got.accessors).toEqual(['[Getter]'])
+    expect(ran).toBe(0)
+  })
+
+  test('names memo and forwardRef elements in props', async () => {
+    const Press = React.forwardRef(function Press(_: object, _ref) {
+      return null
+    })
+    const Named = React.memo(function Inner() {
+      return null
+    })
+    Named.displayName = 'Pressable'
+    const got = await inspectProps({
+      items: [h(React.memo(Row), { label: 'a' }), h(React.memo(Press)), h(Press), h(Named)],
+    })
+    expect(got.items).toEqual(['<Row>', '<Press>', '<Press>', '<Pressable>'])
+    await dom.render(h(Named))
+    expect(diag.tree({ name: 'Pressable' }).nodes).toHaveLength(1)
+  })
+
+  test('shares one size cap across props, state and hooks', async () => {
+    const big = () => Array.from({ length: 40 }, () => 'y'.repeat(500))
+    function Hefty(_: { rows: string[] }) {
+      React.useState(big)
+      React.useState(big)
+      React.useState(big)
+      return null
+    }
+    await dom.render(h(Hefty, { rows: big() }))
+    const found = diag.inspect({ id: idOf('Hefty') })
+    expect(found.hooks).toHaveLength(3)
+    expect(JSON.stringify(found).length).toBeLessThan(25_000)
   })
 })

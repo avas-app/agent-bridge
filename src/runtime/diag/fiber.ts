@@ -40,13 +40,20 @@ export const read = (o: object, key: string): unknown => {
   return undefined
 }
 
+// React's dev build makes displayName on memo and forwardRef its own accessor, safe to call.
+const displayName = (type: object): unknown => {
+  const get = Object.getOwnPropertyDescriptor(type, 'displayName')?.get
+  return get && /react\.(memo|forward_ref)\b/.test(String(read(type, '$$typeof')))
+    ? get.call(type)
+    : read(type, 'displayName')
+}
+
 const nameFrom = (type: unknown): string | undefined => {
   if (!type || (typeof type !== 'function' && typeof type !== 'object')) return undefined
-  for (const key of ['displayName', 'name']) {
-    const own = read(type, key)
+  for (const own of [displayName(type), read(type, 'name')])
     if (typeof own === 'string' && own) return own
-  }
-  return nameFrom(read(type, 'render'))
+  // forwardRef holds `render`; a memo element's type is an object holding `type`.
+  return nameFrom(read(type, 'render') ?? (typeof type === 'object' ? read(type, 'type') : undefined))
 }
 
 const memoOf = (f: DiagFiber) => (f.return?.tag === MEMO ? f.return : null)
@@ -54,7 +61,7 @@ const memoOf = (f: DiagFiber) => (f.return?.tag === MEMO ? f.return : null)
 export function componentName(f: DiagFiber): string {
   if (isHost(f)) return typeof f.type === 'string' ? f.type : (nameFrom(f.type) ?? 'Host')
   const outer = (memoOf(f)?.type ?? f.elementType) as object | null | undefined
-  const wrapper = outer && read(outer, 'displayName')
+  const wrapper = outer && displayName(outer)
   if (typeof wrapper === 'string' && wrapper) return wrapper
   return nameFrom(f.type) ?? 'Anonymous'
 }

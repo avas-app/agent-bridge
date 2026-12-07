@@ -1,5 +1,5 @@
-// Props and state as capped JSON. Reads data properties only: no getters,
-// toJSON or other app code runs.
+// Props and state as capped JSON. Calls no getters, toJSON or other app code,
+// except a Proxy's traps: Hermes has no way to tell a Proxy from its target.
 import { toJson } from '../to-json'
 import { componentName, type DiagFiber, read } from './fiber'
 
@@ -13,6 +13,12 @@ const TRUNCATED = '[Truncated]'
 
 const own = (o: object, key: string): unknown =>
   Object.getOwnPropertyDescriptor(o, key)?.value
+
+const valueOf = (d: PropertyDescriptor | undefined): unknown => {
+  if (!d?.get) return d?.value
+  // React Native dev builds freeze host-view props into `identity.bind(null, value)` getters.
+  return own(d.get, 'name') === 'bound identity' ? d.get() : '[Getter]'
+}
 
 const fnLabel = (fn: object) => {
   const name = own(fn, 'name')
@@ -41,7 +47,17 @@ export function serializer(maxChars = MAX_CHARS): (value: unknown) => unknown {
   let left = maxChars
   const ancestors = new Set<object>()
 
+  // A Proxy can throw from any check, and a revoked one always does.
   const copy = (value: unknown, depth: number): unknown => {
+    try {
+      return unsafe(value, depth)
+    } catch {
+      left -= 14
+      return '[Unreadable]'
+    }
+  }
+
+  const unsafe = (value: unknown, depth: number): unknown => {
     if (left <= 0) return TRUNCATED
     if (typeof value === 'string') {
       const max = Math.min(MAX_STRING, left)
@@ -88,7 +104,7 @@ export function serializer(maxChars = MAX_CHARS): (value: unknown) => unknown {
         const items = Array.isArray(value) ? null : Set.prototype.values.call(value)
         const out: unknown[] = []
         while (out.length < size && out.length < MAX_ENTRIES && left > 0)
-          out.push(copy(items ? items.next().value : own(value as unknown[], String(out.length)), depth + 1))
+          out.push(copy(items ? items.next().value : valueOf(Object.getOwnPropertyDescriptor(value, String(out.length))), depth + 1))
         if (out.length < size) out.push(`… ${size - out.length} more`)
         return out
       }
@@ -117,11 +133,9 @@ export function serializer(maxChars = MAX_CHARS): (value: unknown) => unknown {
           out['…'] = 'more'
           break
         }
-        add(key, d.get ? '[Getter]' : d.value)
+        add(key, valueOf(d))
       }
       return out
-    } catch {
-      return '[Unreadable]'
     } finally {
       ancestors.delete(value)
     }

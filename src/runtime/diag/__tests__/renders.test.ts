@@ -217,17 +217,65 @@ describe('diag.renders', () => {
     stopRenders()
   })
 
-  test('stops counting past the commit cap, and a budget cannot pass on that', async () => {
+  test('past the commit cap keeps counting totals, but not per component', async () => {
     await dom.render(h(App))
     const run = async () => {
       startRenders({ commits: 2 })
       for (let i = 0; i < 4; i++) await dom.act(() => set.basket())
     }
     await run()
-    expect(listeners()).toBe(0)
-    expect(stopRenders()).toMatchObject({ commits: 2, renders: 2, truncated: true })
+    expect(listeners()).toBe(1)
+    const summary = stopRenders()
+    expect(summary).toMatchObject({ commits: 4, renders: 4, truncated: true })
+    expect(summary.components).toMatchObject([{ name: 'Basket', renders: 2 }])
     await run()
-    expect(() => stopRenders({ budget: { maxTotalRenders: 100 } })).toThrow('truncated')
+    expect(stopRenders({ budget: { maxTotalRenders: 4, maxCommitMs: 10_000 } }).budget).toEqual({ passed: true })
+    await run()
+    expect(() => stopRenders({ budget: { maxTotalRenders: 3 } })).toThrow('4 renders in total (max 3)')
+    await run()
+    expect(() => stopRenders({ budget: { maxRenders: { Basket: 100 } } })).toThrow('maxRenders cannot be checked')
+  })
+
+  test('past the commit cap a slow commit still breaks maxCommitMs', async () => {
+    await dom.render(h(App))
+    startRenders({ commits: 0 })
+    await dom.act(() => set.basket())
+    expect(() => stopRenders({ budget: { maxCommitMs: 0 } })).toThrow(/a commit took [\d.]+ ms \(max 0\), past the commit cap/)
+  })
+
+  test('fails a maxRenders name that nothing rendered or mounted goes by', async () => {
+    await dom.render(h(App))
+    startRenders()
+    await dom.act(() => set.count(1))
+    expect(() => stopRenders({ budget: { maxRenders: { Lable: 5 } } })).toThrow(
+      /no component named Lable rendered or is mounted \(closest: Label/,
+    )
+  })
+
+  test('says "1 time" for one', async () => {
+    await dom.render(h(App))
+    startRenders()
+    await dom.act(() => set.basket())
+    expect(() => stopRenders({ budget: { maxRenders: { Basket: 0 }, maxTotalRenders: 0 } })).toThrow(
+      /Basket rendered 1 time \(max 0\)\n- 1 render in total \(max 0\)\n1 commit;/,
+    )
+  })
+
+  test('cannot tell about context when the contexts read shift, so does not blame the parent', async () => {
+    const First = React.createContext(1)
+    const Second = React.createContext(1)
+    let both = true
+    function Reader() {
+      if (both) React.use(First)
+      React.use(Second)
+      return null
+    }
+    const view = await dom.render(h(Reader))
+    startRenders()
+    both = false
+    // New element, same (empty) props by value: only the contexts differ.
+    await view.rerender(h(Reader))
+    expect(byName(stopRenders())).toEqual({ Reader: [1, { unknown: 1 }] })
   })
 
   test('stops adding component types past the cap, still counting every render', async () => {
@@ -237,6 +285,9 @@ describe('diag.renders', () => {
     const summary = stopRenders()
     expect(summary).toMatchObject({ renders: 3, truncated: true })
     expect(summary.components.map((c) => c.name)).toEqual(['Counter'])
+    startRenders({ types: 1 })
+    await dom.act(() => set.count(2))
+    expect(stopRenders({ budget: { maxTotalRenders: 3 } }).budget).toEqual({ passed: true })
   })
 })
 

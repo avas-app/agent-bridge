@@ -19,14 +19,25 @@ const NODES: Record<string, number> = {
 
 const EFFECTS = new Set(['useEffect', 'useLayoutEffect', 'useInsertionEffect', 'useImperativeHandle'])
 
-const isEffect = (s: unknown): s is { deps: unknown } =>
-  !!s && typeof s === 'object' && 'create' in s && 'deps' in s
+// `in` and for-in run a Proxy's traps, which may throw: the serializer then says so.
+function isEffect(s: unknown): s is { deps: unknown } {
+  try {
+    return !!s && typeof s === 'object' && 'create' in s && 'deps' in s
+  } catch {
+    return false
+  }
+}
 
 // `{current}` and nothing else, checked without listing a big state object's keys.
 function isRef(s: unknown): s is { current: unknown } {
-  if (!s || typeof s !== 'object' || !('current' in s)) return false
-  for (const key in s) if (key !== 'current') return false
-  return true
+  try {
+    if (!s || typeof s !== 'object' || !('current' in s)) return false
+    for (const key in s) if (key !== 'current') return false
+    // An app's own `current` getter is not called.
+    return !Object.getOwnPropertyDescriptor(s, 'current')?.get
+  } catch {
+    return false
+  }
 }
 
 function nodesOf(fiber: DiagFiber): HookNode[] {
@@ -43,9 +54,8 @@ function contextsOf(fiber: DiagFiber): Context[] {
   return list
 }
 
-export function hooksOf(fiber: DiagFiber): HookInfo[] {
+export function hooksOf(fiber: DiagFiber, show = serializer()): HookInfo[] {
   const nodes = nodesOf(fiber)
-  const show = serializer()
   const types = fiber._debugHookTypes ?? []
   const expected = types.reduce((sum, t) => sum + (NODES[t] ?? 1), 0)
 

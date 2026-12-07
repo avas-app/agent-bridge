@@ -23,8 +23,9 @@ npx @avasapp/agent-bridge call diag.renders.stop '{"budget":{"maxRenders":{"Plan
 `diag.renders.start` records every React commit until `diag.renders.stop`. The
 stop reply has `commits`, `renders`, `ms`, and the components with the most
 renders first, each with the reasons it rendered: `mount`, `props`, `state`
-(class state), `hooks` (hook state), `context`, and `parent` (nothing of its
-own changed, so its parent made it). It also lists the slowest commits with the
+(class state), `hooks` (hook state), `context`, `parent` (nothing of its own
+changed, so its parent made it), and `unknown` (the same, but it read other
+contexts than before, so one of them may have changed). It also lists the slowest commits with the
 components in each.
 
 ```sh
@@ -43,7 +44,9 @@ a recording.
 `screen.*` selector) for the nearest app component around what it matches;
 `{target, wrappers:true}` stops at React Native's own component instead.
 `owners` lists the components further out, with ids to inspect. Large values are
-cut short and functions show by name.
+cut short and functions show by name; props, state and hooks share one cap of
+about 20,000 characters per reply, then `[Truncated]`. A `Proxy` that throws or
+is revoked shows as `[Unreadable]`.
 
 ```sh
 npx @avasapp/agent-bridge call diag.tree '{"name":"AddPlantScreen"}'
@@ -70,8 +73,14 @@ await step('open', 'screen.press', 'add-plant')
 await step('stop', 'diag.renders.stop', { budget: { maxTotalRenders: 200 } })
 ```
 
-The budget fails when it cannot be checked: a build with no render times and
-`maxCommitMs`, or a recording cut short. On such a build the reply has
+A `maxRenders` name must have rendered during the recording or be mounted at the
+stop, so a typo fails and names the closest ones. The budget also fails when it
+cannot be checked: a build with no render times and `maxCommitMs`, or
+`maxRenders` on a truncated recording. On such a build the reply has
 `timing: false`, leaves out `totalMs` / `selfMs`, and ranks `slowest` by
-renders. A recording stops counting after 2000 commits (or 2000 component
-types) and says `truncated: true`.
+renders.
+
+Past 2000 commits only `commits`, `renders` and `slowest` (without component
+names) keep counting; the component list covers the first 2000. Past 2000
+component types, new types are left out of the list. Either way the reply says
+`truncated: true`, and `maxTotalRenders` and `maxCommitMs` still work.

@@ -1,8 +1,8 @@
 // diag.renders: counts what each React commit rendered, and why. No react-native imports.
 // It runs inside every commit of the app, so it allocates only for a new
 // component type or a commit that makes the slowest list.
-import { installCommitHook } from '../commit-hook'
-import { CLASS, componentName, type DiagFiber, hasHooks, isComposite } from './fiber'
+import { devToolsHook, hookRoots, installCommitHook } from '../commit-hook'
+import { CLASS, componentName, type DiagFiber, hasHooks, isComposite, walkFibers } from './fiber'
 import { DEFAULT_LIMIT, MAX_LIMIT } from './tree'
 
 export type RenderBudget = {
@@ -14,8 +14,13 @@ export type RenderBudget = {
 
 export type StopOptions = { budget?: RenderBudget; limit?: number }
 
-/** `state` is a class's state, `hooks` a hook's; `parent` is a render with nothing of its own changed. */
-export type RenderReason = 'mount' | 'props' | 'state' | 'hooks' | 'context' | 'parent'
+/**
+ * `state` is a class's state, `hooks` a hook's; `parent` is a render with nothing of its own
+ * changed; `unknown` is the same, but it read other contexts than before, so one may have changed.
+ */
+export type RenderReason = 'mount' | 'props' | 'state' | 'hooks' | 'context' | 'parent' | 'unknown'
+
+const REASONS: RenderReason[] = ['mount', 'props', 'state', 'hooks', 'context', 'parent', 'unknown']
 
 export type ComponentRenders = {
   name: string
@@ -68,7 +73,12 @@ type Recording = {
   commits: number
   renders: number
   timed: boolean
-  truncated: boolean
+  /** Past the commit cap: only totals and commit times are still counted. */
+  capped: boolean
+  /** A component type was left out. */
+  typesFull: boolean
+  /** The listener threw, so every count may be short. */
+  failed: boolean
   entries: Map<unknown, Entry>
   slowest: Commit[]
   stack: DiagFiber[]
@@ -109,12 +119,15 @@ function hookStateChanged(f: DiagFiber, prev: DiagFiber): boolean {
   return false
 }
 
-function contextChanged(f: DiagFiber, prev: DiagFiber): boolean {
+// Null when the two renders read different lists of contexts, so they can't all be compared.
+function contextChanged(f: DiagFiber, prev: DiagFiber): boolean | null {
   let a = f.dependencies?.firstContext as Context | null | undefined
   let b = prev.dependencies?.firstContext as Context | null | undefined
-  for (; a && b; a = a.next, b = b.next)
-    if (a.context === b.context && !Object.is(a.memoizedValue, b.memoizedValue)) return true
-  return false
+  for (; a && b; a = a.next, b = b.next) {
+    if (a.context !== b.context) return null
+    if (!Object.is(a.memoizedValue, b.memoizedValue)) return true
+  }
+  return a || b ? null : false
 }
 
 function addReasons(entry: Entry, f: DiagFiber, prev: DiagFiber | null | undefined): void {
@@ -130,7 +143,7 @@ function addReasons(entry: Entry, f: DiagFiber, prev: DiagFiber | null | undefin
   if (state) entry.state++
   if (hooks) entry.hooks++
   if (context) entry.context++
-  if (!props && !state && !hooks && !context) entry.parent++
+  if (!props && !state && !hooks && !context) entry[context === null ? 'unknown' : 'parent']++
 }
 
 function count(recording: Recording, f: Timed, prev: Timed | null | undefined): void {
@@ -138,7 +151,7 @@ function count(recording: Recording, f: Timed, prev: Timed | null | undefined): 
   let entry = entries.get(f.type)
   if (!entry) {
     if (entries.size >= limits.types) {
-      recording.truncated = true
+      recording.typesFull = true
       return
     }
     entry = {
@@ -153,6 +166,7 @@ function count(recording: Recording, f: Timed, prev: Timed | null | undefined): 
       hooks: 0,
       context: 0,
       parent: 0,
+      unknown: 0,
     }
     entries.set(f.type, entry)
   }
@@ -186,12 +200,9 @@ function keepSlowest(recording: Recording, ms: number, renders: number): void {
 function record(recording: Recording, root: unknown): void {
   const top = (root as { current?: Timed } | null | undefined)?.current
   if (!top) return
-  if (recording.commits >= recording.limits.commits) {
-    recording.truncated = true
-    recording.off()
-    return
-  }
   recording.commits++
+  // Past the cap the walk only counts, so total and time budgets still hold.
+  if (recording.commits > recording.limits.commits) recording.capped = true
   const ms = top.actualDuration ?? 0
   if (ms > 0 || (top.treeBaseDuration ?? 0) > 0) recording.timed = true
   const { stack, names } = recording
@@ -205,7 +216,7 @@ function record(recording: Recording, root: unknown): void {
     const prev = f.alternate as Timed | null | undefined
     if (isComposite(f) && (!prev || (f.flags ?? 0) & PERFORMED_WORK)) {
       renders++
-      count(recording, f, prev)
+      if (!recording.capped) count(recording, f, prev)
     }
     // The same child as before means React bailed out of the whole subtree.
     if (f.child && (!prev || f.child !== prev.child)) stack.push(f.child)
@@ -231,7 +242,9 @@ export function startRenders(limits: Partial<typeof LIMITS> = {}): { recording: 
     commits: 0,
     renders: 0,
     timed: false,
-    truncated: false,
+    capped: false,
+    typesFull: false,
+    failed: false,
     entries: new Map(),
     slowest: [],
     stack: [],
@@ -243,7 +256,7 @@ export function startRenders(limits: Partial<typeof LIMITS> = {}): { recording: 
       record(recording, root)
     } catch {
       // Counts are now partial, and a budget must not pass on them.
-      recording.truncated = true
+      recording.failed = true
       recording.stack.length = 0
     }
   }
@@ -294,26 +307,70 @@ function checkOptions(options: StopOptions): void {
   for (const [name, max] of Object.entries(maxRenders)) check(max, `budget.maxRenders.${name}`, true)
 }
 
+const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`
+
+function mountedNames(): Set<string> {
+  const hook = devToolsHook()
+  const names = new Set<string>()
+  const roots = hook ? hookRoots(hook).map((r) => r.current as DiagFiber) : []
+  walkFibers(roots, 0, (f) => {
+    if (isComposite(f)) names.add(componentName(f))
+    return 0
+  })
+  return names
+}
+
+function closest(name: string, names: Iterable<string>): string[] {
+  const wanted = name.toLowerCase()
+  const score = (other: string) => {
+    const o = other.toLowerCase()
+    if (o.includes(wanted) || wanted.includes(o)) return Infinity
+    let i = 0
+    while (i < o.length && o[i] === wanted[i]) i++
+    return i
+  }
+  return [...new Set(names)].sort((a, b) => score(b) - score(a)).slice(0, 3)
+}
+
 function judge(recording: Recording, budget: RenderBudget) {
   const breaches: string[] = []
   const renders: Record<string, number> = {}
+  const partial = recording.capped || recording.typesFull
+  let mounted: Set<string> | undefined
   for (const [name, max] of Object.entries(budget.maxRenders ?? {})) {
     let n = 0
-    for (const entry of recording.entries.values()) if (entry.name === name) n += entry.renders
+    let seen = false
+    for (const entry of recording.entries.values())
+      if (entry.name === name) {
+        n += entry.renders
+        seen = true
+      }
     renders[name] = n
-    if (n > max) breaches.push(`${name} rendered ${n} times (max ${max})`)
+    if (n > max) breaches.push(`${name} rendered ${plural(n, 'time')} (max ${max})`)
+    // A memoized component that stayed still is mounted; a mistyped name is nowhere.
+    if (seen || partial || (mounted ??= mountedNames()).has(name)) continue
+    const near = closest(name, [...Array.from(recording.entries.values(), (e) => e.name), ...mounted])
+    breaches.push(
+      `no component named ${name} rendered or is mounted (closest: ${near.join(', ') || 'none'})`,
+    )
   }
   const { maxTotalRenders: total, maxCommitMs: ms } = budget
   if (total !== undefined && recording.renders > total)
-    breaches.push(`${recording.renders} renders in total (max ${total})`)
+    breaches.push(`${plural(recording.renders, 'render')} in total (max ${total})`)
   if (ms !== undefined && recording.commits) {
     if (!recording.timed) breaches.push('maxCommitMs cannot be checked: this build reports no render timing')
     for (const commit of recording.slowest)
       if (recording.timed && commit.ms > ms)
-        breaches.push(`a commit took ${round(commit.ms)} ms (max ${ms}) rendering ${commit.components.join(', ')}`)
+        breaches.push(
+          `a commit took ${round(commit.ms)} ms (max ${ms})${
+            commit.components.length ? ` rendering ${commit.components.join(', ')}` : ', past the commit cap'
+          }`,
+        )
   }
-  if (recording.truncated)
-    breaches.push('the recording was truncated, so the budget cannot be checked in full: record a shorter stretch')
+  if (recording.failed)
+    breaches.push('the recording hit an error and is incomplete, so the budget cannot be checked')
+  else if (budget.maxRenders && partial)
+    breaches.push('maxRenders cannot be checked in full, the recording was truncated: record a shorter stretch')
   return { breaches, renders }
 }
 
@@ -329,7 +386,7 @@ export function stopRenders(options: StopOptions = {}): RenderSummary {
   if (judged?.breaches.length) {
     const top = sorted.slice(0, 5).map((e) => `${e.name} ${e.renders}`)
     throw new Error(
-      `Render budget broken:\n- ${judged.breaches.join('\n- ')}\n${recording.commits} commits; most renders: ${top.join(', ') || 'none'}`,
+      `Render budget broken:\n- ${judged.breaches.join('\n- ')}\n${plural(recording.commits, 'commit')}; most renders: ${top.join(', ') || 'none'}`,
     )
   }
   const timing = recording.timed
@@ -340,10 +397,10 @@ export function stopRenders(options: StopOptions = {}): RenderSummary {
     renders: recording.renders,
     ms: round(now() - recording.startedAt),
     timing,
-    truncated: recording.truncated,
+    truncated: recording.capped || recording.typesFull || recording.failed,
     components: sorted.slice(0, limit).map((e) => {
       const reasons: ComponentRenders['reasons'] = {}
-      for (const reason of ['mount', 'props', 'state', 'hooks', 'context', 'parent'] as const)
+      for (const reason of REASONS)
         if (e[reason]) reasons[reason] = e[reason]
       return {
         name: e.name,
