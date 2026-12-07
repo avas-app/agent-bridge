@@ -1,0 +1,77 @@
+# React diagnostics
+
+Four tools read the React tree of a dev build: find why a screen re-renders,
+check one component's props and hooks, or set a render budget in a flow. They
+work on React Native, NitroUI and react-dom, and record or track nothing until
+you call one.
+
+```sh
+npx @avasapp/agent-bridge call diag.tree                                  # the component tree, parents first: id, name, key, depth, child count
+npx @avasapp/agent-bridge call diag.tree '{"name":"PlantRow"}'            # only names containing "PlantRow" (any case)
+npx @avasapp/agent-bridge call diag.tree '{"root":42,"depth":2}'          # that component and two levels under it
+npx @avasapp/agent-bridge call diag.tree '{"hosts":true,"limit":50}'      # add host views, 50 per page
+npx @avasapp/agent-bridge call diag.inspect '{"id":42}'                   # props, class state and hooks of that component
+npx @avasapp/agent-bridge call diag.inspect '{"target":"save-plant"}'     # nearest app component around what the selector matches
+npx @avasapp/agent-bridge call diag.renders.start                         # start recording which components each commit renders
+npx @avasapp/agent-bridge call screen.press 'save-plant'                  # do the thing you want to explain
+npx @avasapp/agent-bridge call diag.renders.stop                          # what rendered, how often, and why
+npx @avasapp/agent-bridge call diag.renders.stop '{"budget":{"maxRenders":{"PlantRow":2}}}'   # fails if PlantRow rendered more than twice
+```
+
+## Find why a screen re-renders
+
+`diag.renders.start` records every React commit until `diag.renders.stop`. The
+stop reply has `commits`, `renders`, `ms`, and the components with the most
+renders first, each with the reasons it rendered: `mount`, `props`, `state`
+(class state), `hooks` (hook state), `context`, and `parent` (nothing of its
+own changed, so its parent made it). It also lists the slowest commits with the
+components in each.
+
+```sh
+npx @avasapp/agent-bridge call diag.renders.start
+npx @avasapp/agent-bridge call screen.press 'add-plant'
+npx @avasapp/agent-bridge call diag.renders.stop
+```
+
+A component with many `parent` renders follows its parent; one with `props` or
+`hooks` changed for its own reasons. `bridge.restore` (and `diag.restore`) drop
+a recording.
+
+## Check a component's props and hooks
+
+`diag.tree` gives ids. `diag.inspect` takes an `{id}`, or a `{target}` (any
+`screen.*` selector) for the nearest app component around what it matches;
+`{target, wrappers:true}` stops at React Native's own component instead.
+`owners` lists the components further out, with ids to inspect. Large values are
+cut short and functions show by name.
+
+```sh
+npx @avasapp/agent-bridge call diag.tree '{"name":"AddPlantScreen"}'
+npx @avasapp/agent-bridge call diag.inspect '{"id":42}'                   # props, state, hooks
+npx @avasapp/agent-bridge call diag.inspect '{"target":"plant-name"}'     # by screen selector
+```
+
+## Set a render budget
+
+`diag.renders.stop {budget}` makes the call fail and list every breach, so a
+flow catches a re-render regression:
+
+```sh
+npx @avasapp/agent-bridge call diag.renders.stop '{"budget":{"maxTotalRenders":50}}'
+npx @avasapp/agent-bridge call diag.renders.stop '{"budget":{"maxRenders":{"PlantRow":2}}}'
+npx @avasapp/agent-bridge call diag.renders.stop '{"budget":{"maxCommitMs":16}}'
+```
+
+In a flow, wrap the interaction:
+
+```js
+await step('start', 'diag.renders.start')
+await step('open', 'screen.press', 'add-plant')
+await step('stop', 'diag.renders.stop', { budget: { maxTotalRenders: 200 } })
+```
+
+The budget fails when it cannot be checked: a build with no render times and
+`maxCommitMs`, or a recording cut short. On such a build the reply has
+`timing: false`, leaves out `totalMs` / `selfMs`, and ranks `slowest` by
+renders. A recording stops counting after 2000 commits (or 2000 component
+types) and says `truncated: true`.

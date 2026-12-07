@@ -11,11 +11,34 @@
 - `bridge.pending`: what `bridge.restore` would undo right now, per area. Stores show each changed key's snapshot against its current value (redacted, long values cut). Changes nothing.
 - `screen.capture`: screenshot as a PNG; returns `{path}` of a file on the device, or `{base64}` with `{base64:true}` when small. It works only if your app already has `react-native-view-shot` (the bridge never adds it). The package is loaded with a `require` inside `try/catch`, which Metro treats as optional, so apps without it bundle fine and get an error naming agent-device, `xcrun simctl io` and `adb exec-out screencap -p` as alternatives.
 - `app.reload`: reload the app's JS (Expo's `reloadAppAsync` when the app has Expo SDK 51+; otherwise `DevSettings.reload`). Pending restores are lost, except MMKV and persisted-store changes a session keeps (see [What restore will undo](#what-restore-will-undo)); a session waits for the new bridge before the next call.
+- `diag.tree`: the React component tree, parents first: each component's `id`, name, key, depth and child count. `{hosts:true}` adds host views; `{root, depth, name, limit, cursor}` narrows it. Reads only.
+- `diag.inspect`: one component's props, class state and hooks, by `{id}` from `diag.tree` or `{target}` (a screen selector, which gives the nearest app component; `{wrappers:true}` stops at React Native's own). Large values are cut short; functions show by name. Reads only.
+- `diag.renders.start`: start recording which components each React commit renders. No arguments; starting again restarts. Nothing is recorded until this is called.
+- `diag.renders.stop`: stop and read the recording: commits, renders, and the components with the most renders and why (mount, props, state, hooks, context, parent). `{budget}` makes the call fail listing every breach; `{limit}` caps the component list. `diag.restore` (and `bridge.restore`) drops a recording.
 - `bridge.logs`, `bridge.ping`, `bridge.tools`.
 
 Custom tools that change the screen can `await settle()` (from `@avasapp/agent-bridge`) so the next check sees the render.
 
 Errors come back on their own: each reply carries what the app logged with `console.error`, threw or left unhandled since the previous reply, tagged with the call it happened during or after.
+
+## React diagnostics
+
+Four dev-only tools read the React tree. They work on React Native, NitroUI and react-dom, and none of them records or tracks anything until you call one.
+
+```sh
+npx @avasapp/agent-bridge call diag.tree                                  # the component tree: id, name, key, depth, child count, parents first
+npx @avasapp/agent-bridge call diag.tree '{"name":"PlantRow","hosts":true}'   # only matching names; hosts adds host views
+npx @avasapp/agent-bridge call diag.inspect '{"id":42}'                   # that component's props, class state and hooks
+npx @avasapp/agent-bridge call diag.inspect '{"target":"save-plant"}'     # nearest app component around a screen selector
+npx @avasapp/agent-bridge call diag.renders.start                         # start recording which components each commit renders
+npx @avasapp/agent-bridge call diag.renders.stop                          # what rendered, how often, and why
+npx @avasapp/agent-bridge call diag.renders.stop '{"budget":{"maxTotalRenders":50}}'   # fail if more than 50 components rendered
+npx @avasapp/agent-bridge call diag.renders.stop '{"budget":{"maxRenders":{"PlantRow":2}}}'   # fail if PlantRow rendered more than twice
+```
+
+`diag.tree` and `diag.inspect` only read, and call no app code. `diag.inspect` shows the props, class state and hooks of one component, with large values cut short and functions shown by name; a `target` gives the nearest app component around what it matches, passing over React Native's own (`{wrappers:true}` stops at one of those, and `owners` lists the components further out with their ids).
+
+`diag.renders.start` records which components each commit renders and why (`mount`, `props`, `state`, `hooks`, `context`, `parent`). `diag.renders.stop` returns the counts, the reasons and the slowest commits, and drops the recording. A `budget` makes the stop fail and list every breach: `maxTotalRenders`, `maxRenders: {ComponentName: n}` and `maxCommitMs`. It fails too when it cannot check the budget. On a build with no render times the reply has `timing: false`, leaves out the per-component `totalMs` / `selfMs`, and ranks `slowest` by renders. A recording stops counting after 2000 commits (or 2000 component types) and says `truncated: true`. `diag.restore`, and `bridge.restore`, drop a recording.
 
 ## Expose the hooks your agents keep needing
 

@@ -165,6 +165,7 @@ from the real state.
 | When you need to… | Read |
 | --- | --- |
 | Press icon-only buttons, scroll, pull to refresh, find text, take a screenshot | [references/screen.md](references/screen.md) |
+| Find why a screen re-renders, read a component's props and hooks, or set a render budget (`diag.*`) | [references/diagnostics.md](references/diagnostics.md) |
 | Drive or read a page inside a WebView (`webview "…"` in the snapshot) | [references/webview.md](references/webview.md) |
 | Read or set query data, store values, routes, modals; get argument shapes right | [references/state.md](references/state.md) |
 | Mock or inspect requests, or deal with strict network mode | [references/network.md](references/network.md) |
