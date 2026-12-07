@@ -26,6 +26,10 @@ export const TOOL_DESCRIPTIONS = {
     `Undo what the agent changed: runs every *.restore tool in name order, scenario.restore last, and returns each result or error.`,
   'bridge.tools':
     `Every tool this app exposes.`,
+  'diag.inspect':
+    `One React component's props, class state and hooks (in call order, with current values). Takes {id} from diag.tree, or {target}: a screen selector, which gives the nearest component around what it matches; \`owners\` lists the ones further out, with ids to inspect. Large values are cut short; functions show by name. Changes nothing and calls no app code. ${TARGET_HELP}`,
+  'diag.tree':
+    `The React component tree, parents before children: id, name, key, depth and child count. Host views are left out unless {hosts:true}. Options: {root: id} (only that subtree), {depth: n} (levels below the top), {name} (part of a component name, any case), {limit} (default 20, max 100), {cursor} (the last reply's nextCursor).`,
   'scenario.apply':
     `Apply a scenario: [name, options?]. Options must fit its schema (scenario.list). Returns what it returns. Applying an active one undoes it first. bridge.restore undoes it.`,
   'scenario.list':
