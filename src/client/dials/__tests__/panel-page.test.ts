@@ -2,6 +2,8 @@ import { describe, expect, test } from 'bun:test'
 
 import { PANEL_HTML } from '../panel-page'
 
+const panelScript = PANEL_HTML.slice(PANEL_HTML.indexOf('<script>') + '<script>'.length, PANEL_HTML.lastIndexOf('</script>'))
+
 const ROUTES = [
   '/api/dials',
   '/api/dials/set',
@@ -41,8 +43,7 @@ describe('dials panel page', () => {
   })
 
   test('script parses and has the three layouts', () => {
-    const script = /<script>([\s\S]*)<\/script>/.exec(PANEL_HTML)![1]!
-    expect(() => new Function(script)).not.toThrow()
+    expect(() => new Function(panelScript)).not.toThrow()
     expect(PANEL_HTML).toContain('By element')
     expect(PANEL_HTML).toContain('One dial')
     expect(PANEL_HTML).toContain('max-width:699px')
@@ -68,11 +69,10 @@ describe('device label', () => {
   })
 
   test('holds the capture while a dial is mid-drag, so the outline does not blink', () => {
-    const script = /<script>([\s\S]*)<\/script>/.exec(PANEL_HTML)![1]!
-    const timer = /capTimers\[id\] = setTimeout\(function \(\) \{([\s\S]*?)\}, 400\)/.exec(script)![1]!
+    const timer = /capTimers\[id\] = setTimeout\(function \(\) \{([\s\S]*?)\}, 400\)/.exec(panelScript)![1]!
     expect(timer).toMatch(/if \(dragAt\[id\][^\n]*\) return\n\s*doCapture\(id\)/)
-    expect(script).toMatch(/function throttled\(id, v\) \{\s*dragAt\[id\] = Date\.now\(\)/)
-    expect(script).toMatch(/function release\(id, v\) \{\s*delete dragAt\[id\]/)
+    expect(panelScript).toMatch(/function throttled\(id, v\) \{\s*dragAt\[id\] = Date\.now\(\)/)
+    expect(panelScript).toMatch(/function release\(id, v\) \{\s*delete dragAt\[id\]/)
   })
 })
 
@@ -86,8 +86,6 @@ type Dial = {
   source?: { file: string; line?: number }
   kept?: string
 }
-
-const panelScript = /<script>([\s\S]*)<\/script>/.exec(PANEL_HTML)![1]!
 
 function fn(name: string): string {
   return new RegExp(`  function ${name}\\([^)]*\\) \\{[\\s\\S]*?\\n  \\}`).exec(panelScript)![0]

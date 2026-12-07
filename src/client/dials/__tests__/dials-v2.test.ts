@@ -700,3 +700,43 @@ describe('commit-status done and Metro', () => {
     }
   })
 })
+
+describe('dials server errors', () => {
+  test('an unexpected failure is logged with its stack and not sent to the client', async () => {
+    const panel = createDialsServer({
+      project: dir,
+      key: 'k',
+      sessions: () => {
+        throw new Error('internal detail /secret/path')
+      },
+    })
+    closers.push(() => panel.close())
+    const { port } = await panel.listen()
+    const logged: unknown[][] = []
+    const original = console.error
+    console.error = (...args: unknown[]) => void logged.push(args)
+    try {
+      const base = `http://127.0.0.1:${port}`
+      const headers = { 'x-dials-key': 'k', 'content-type': 'application/json' }
+      const responses = [
+        await fetch(`${base}/api/dials`, { headers }),
+        await fetch(`${base}/api/commit`, { method: 'POST', headers, body: '{"ids":["a"]}' }),
+      ]
+      expect(responses.map((r) => r.status)).toEqual([500, 400])
+      for (const r of responses) expect(await r.text()).not.toContain('secret')
+    } finally {
+      console.error = original
+    }
+    expect(logged.flat().some((a) => a instanceof Error && a.message.includes('secret'))).toBe(true)
+  })
+
+  test('a refused commit still says why', async () => {
+    const panel = createDialsServer({ project: dir, key: 'k', sessions: () => [] })
+    closers.push(() => panel.close())
+    const { port } = await panel.listen()
+    const post = async (body: unknown) =>
+      (await fetch(`http://127.0.0.1:${port}/api/commit`, { method: 'POST', headers: { 'x-dials-key': 'k' }, body: JSON.stringify(body) })).json()
+    expect(await post({ ids: [] })).toEqual({ error: 'ids must be a non-empty list' })
+    expect(await post({ ids: ['nope'] })).toEqual({ error: 'Unknown dials: nope' })
+  })
+})

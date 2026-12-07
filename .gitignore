@@ -4,3 +4,8 @@ dist
 .DS_Store
 *.tgz
 REPORT*.md
+.build
+.swiftpm
+examples/ios/*.xcodeproj
+examples/ios/Generated
+examples/ios/DerivedData

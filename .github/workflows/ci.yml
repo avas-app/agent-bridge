@@ -38,3 +38,12 @@ jobs:
           marked() { unzip -p "$1" 'classes*.dex' | grep -a -c AGENT_BRIDGE_NATIVE_RUNTIME > /dev/null; }
           marked debug/app-debug.apk
           if marked release/app-release.apk; then echo "::error::the release APK contains the agent-bridge runtime"; exit 1; fi
+
+  swift:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - run: swift test
+      - run: brew install xcodegen
+      # Also the only UIKit compile: `swift test` runs on macOS.
+      - run: native/apple/scripts/check-release.sh

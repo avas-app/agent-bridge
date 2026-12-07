@@ -59,6 +59,19 @@ describe('the injected code', () => {
 })
 
 describe('snapshot', () => {
+  test('finds a label for an id with backslashes, quotes and newlines', async () => {
+    const win = make('<label>Code</label><input>')
+    const id = 'a\\"b\\\nc\\'
+    const input = win.document.querySelector('input')!
+    input.setAttribute('id', id)
+    win.document.querySelector('label')!.setAttribute('for', id)
+    // Without el.labels the page code has to look the label up itself.
+    Object.defineProperty(input, 'labels', { value: null })
+    const { result } = await call(win, { op: 'snapshot' })
+    const els = result.elements as Array<Record<string, unknown>>
+    expect(els.find((e) => e.kind !== 'text')).toMatchObject({ label: 'Code' })
+  })
+
   test('lists buttons, links, inputs and text with ids, labels and state', async () => {
     const win = make(`
       <h1>Checkout</h1>

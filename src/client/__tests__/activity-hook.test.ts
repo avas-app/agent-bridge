@@ -139,9 +139,9 @@ createActivityHook({ command: '(sleep 1; touch survived) & wait', cwd: ${JSON.st
     writeFileSync(
       script,
       `import { createActivityHook } from ${JSON.stringify(join(import.meta.dir, '../activity-hook'))}
-createActivityHook({ command: 'sleep 0.3; exit 3', cwd: ${JSON.stringify(dir)}, report: () => {}, marker: ${JSON.stringify(marker)} })!.ran('store.get')`,
+createActivityHook({ command: 'sleep 0.3; exit 3', cwd: process.argv[2]!, report: () => {}, marker: process.argv[3] })!.ran('store.get')`,
     )
-    expect(spawnSync(process.execPath, [script]).status).toBe(0)
+    expect(spawnSync(process.execPath, [script, dir, marker]).status).toBe(0)
     await until(() => existsSync(marker))
     const reports: string[] = []
     createActivityHook({
