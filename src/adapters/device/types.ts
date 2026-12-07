@@ -9,6 +9,7 @@ export type ReactNativeLike = {
   AppState: { currentState: string }
   DeviceEventEmitter: { emit: Fn; listenerCount?: Fn }
   Platform?: { OS: string }
+  TurboModuleRegistry?: { get: Fn }
 }
 
 /** `@react-native-community/netinfo`'s default export. */
@@ -16,6 +17,12 @@ export type NetInfoLike = { refresh?: Fn }
 
 /** `expo-notifications`. Only its default action id is read. */
 export type NotificationsLike = { DEFAULT_ACTION_IDENTIFIER?: string }
+
+/** The optional Android module (`AgentBridgeSms`) that calls the app's own SMS receivers. */
+export type SmsNativeModule = {
+  /** `receiver` null picks receivers of known libraries. Resolves with the classes it called and all registered ones. */
+  deliver: (message: string, receiver: string | null) => Promise<{ delivered: string[]; registered: string[] }>
+}
 
 export type DeviceToolsOptions = {
   /** NetInfo, so `device.offline` also flips it. Leave out if the app has none. */
@@ -26,6 +33,8 @@ export type DeviceToolsOptions = {
   navigation?: import('../expo-router').NavigationLike
   /** Adds `device.setTime`, which fakes `Date.now()` and `new Date()` app-wide. Off by default. */
   time?: boolean
+  /** Adds `device.sms`, which fakes an incoming OTP SMS for SMS libraries. Off by default. */
+  sms?: boolean
   /** Override where Linking, AppState and the emitter come from. For tests. */
   reactNative?: ReactNativeLike
 }

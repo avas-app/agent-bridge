@@ -4,13 +4,14 @@ import { clockArea } from './device/clock'
 import { linkArea } from './device/link'
 import { notificationArea } from './device/notification'
 import { offlineArea } from './device/offline'
+import { smsArea } from './device/sms'
 import { type Area, type DeviceToolsOptions, loadReactNative } from './device/types'
 
 export type { DeviceToolsOptions, NetInfoLike, NotificationsLike, ReactNativeLike } from './device/types'
 
 /**
  * Fake what comes from outside the JS: an incoming deep link, the app going
- * to the background, going offline, a push notification and (opt in) the clock.
+ * to the background, going offline, a push notification and (opt in) the clock and an SMS.
  * `device.restore` undoes all of it.
  */
 export function deviceTools(options: DeviceToolsOptions = {}): Tools {
@@ -22,6 +23,7 @@ export function deviceTools(options: DeviceToolsOptions = {}): Tools {
   ]
   if (options.Notifications) areas.push(notificationArea(rn, options.Notifications))
   if (options.time) areas.push(clockArea())
+  if (options.sms) areas.push(smsArea(rn))
 
   const tools: Tools = Object.assign({}, ...areas.map((a) => a.tools))
   tools['device.restore'] = {

@@ -8,6 +8,7 @@ npx @avasapp/agent-bridge call device.appState '"background"'        # then '"ac
 npx @avasapp/agent-bridge call device.offline true                   # fetch, XHR and NetInfo; false goes back
 npx @avasapp/agent-bridge call device.notification '[{"title":"Hi","data":{"id":5}},{"tapped":true}]'
 npx @avasapp/agent-bridge call device.setTime '"2030-01-02T03:04:05Z"'   # only with time: true
+npx @avasapp/agent-bridge call device.sms '"Your code is 482913"'    # only with sms: true
 npx @avasapp/agent-bridge call device.restore
 ```
 
@@ -18,4 +19,5 @@ npx @avasapp/agent-bridge call device.restore
 - `device.offline` shows in `net.log` as `(device offline)`. NetInfo is faked only for listeners, `useNetInfo` and `NetInfo.refresh`; `fetch('wifi')` and a real native network event are not.
 - `device.notification` returns `listeners`; 0 means nothing heard it.
 - `device.openUrl` also reaches `useLinkingURL()`, but `getLinkingURL()` still reads the native value.
+- `device.sms` emits to JS OTP libraries (react-native-otp-verify, SMS User Consent, expo-otp-autofill and others); `listeners: 0` means nothing heard it. Promise and Codegen libraries (@avasapp/react-native-otp-autofill, @pushpendersingh/react-native-otp-verify) are not reached: on an emulator use `adb -s <emulator> emu sms send <number> '<text>\n<app hash>'`. Pass `["text", {"hash": "<11 chars>"}]` if the library checks the hash in JS.
 - `bridge.pending` lists what is set under `device`, and `bridge.restore` undoes it.
