@@ -8,6 +8,8 @@ import { componentTree, type TreeOptions } from './tree'
 
 export { componentKey, componentName, type DiagFiber, fiberId, findFiber, isComposite, peekFiberId, SKIP, STOP, walkFibers } from './fiber'
 export type { Inspection, InspectQuery } from './inspect'
+export { discardRenders, recordingState, startRenders, stopRenders } from './renders'
+export type { ComponentRenders, RenderBudget, RenderReason, RenderSummary, SlowCommit, StopOptions } from './renders'
 export type { TreeOptions, TreeResult } from './tree'
 
 export function createDiag(env: { roots: () => Fiber[]; window: () => Window }) {

@@ -12,6 +12,7 @@ import type { ToolFn } from '../../types'
 import type { DiagFiber } from '../fiber'
 import type { HookInfo } from '../hooks'
 import type { Inspection } from '../inspect'
+import type { RenderSummary } from '../renders'
 import type { TreeResult } from '../tree'
 
 const scope = globalThis as { __REACT_DEVTOOLS_GLOBAL_HOOK__?: any }
@@ -70,5 +71,34 @@ describe('diag on a NitroUI-shaped tree', () => {
       { kind: 'ref', value: 'r' },
       { kind: 'hook', value: ['m', []] },
     ] satisfies HookInfo[])
+  })
+
+  test('records renders without timing, and cannot check a time budget there', () => {
+    // Two commits as a build with no profiler timer leaves them: PayButton re-renders, App does not.
+    const { type } = named(composite(), 'PayButton')
+    const commit = () => {
+      const was = Object.assign(composite({ title: 'Pay now' }), { type }) as DiagFiber
+      const now = Object.assign(composite({ title: 'Paid' }), {
+        type,
+        flags: 1,
+        alternate: was,
+      })
+      const oldApp = tree(named(composite(), 'App'), was as unknown as Fiber)
+      const newApp = Object.assign(tree(named(composite(), 'App'), now), { alternate: oldApp })
+      const current = Object.assign(tree({ ...composite(), tag: 3 }, newApp), {
+        alternate: tree({ ...composite(), tag: 3 }, oldApp),
+      })
+      devToolsHook()!.onCommitFiberRoot!(1, { current })
+    }
+    call('diag.renders.start')
+    commit()
+    commit()
+    const summary = call<RenderSummary>('diag.renders.stop')
+    expect(summary).toMatchObject({ commits: 2, renders: 2, timing: false, truncated: false })
+    expect(summary.components).toEqual([{ name: 'PayButton', renders: 2, reasons: { props: 2 } }])
+    expect(summary.slowest[0]).not.toHaveProperty('ms')
+    call('diag.renders.start')
+    commit()
+    expect(() => call('diag.renders.stop', { budget: { maxCommitMs: 16 } })).toThrow('no render timing')
   })
 })

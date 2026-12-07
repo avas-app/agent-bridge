@@ -27,7 +27,13 @@ export const TOOL_DESCRIPTIONS = {
   'bridge.tools':
     `Every tool this app exposes.`,
   'diag.inspect':
-    `One React component's props, class state and hooks (in call order, with current values). Takes {id} from diag.tree, or {target}: a screen selector, which gives the nearest component around what it matches; \`owners\` lists the ones further out, with ids to inspect. Large values are cut short; functions show by name. Changes nothing and calls no app code. ${TARGET_HELP}`,
+    `One React component's props, class state and hooks (in call order, with current values). Takes {id} from diag.tree, or {target}: a screen selector, which gives the nearest component around what it matches, passing over React Native's own (View, Text, Pressable, ...) unless {wrappers:true}; \`owners\` lists the ones further out, with ids to inspect. Large values are cut short; functions show by name. Changes nothing and calls no app code. ${TARGET_HELP}`,
+  'diag.renders.start':
+    `Start recording which components each React commit renders. No arguments. Starting again drops what was recorded and starts over (restarted:true). Stops counting after 2000 commits or component types (truncated:true). diag.renders.stop returns the result; bridge.restore drops it.`,
+  'diag.renders.stop':
+    `Stop recording renders. Returns commits, renders, ms recorded, components (renders, totalMs, selfMs, reasons: mount, props, state (class state), hooks (hook state), context, parent) with the most renders first, and the slowest commits with the components in each. timing:false: this build has no render times, so only counts and reasons. Options: {limit} (components, default 20, max 100), {budget: {maxCommitMs, maxRenders: {ComponentName: n}, maxTotalRenders}} makes the call fail listing every breach (the recording is still ended), and fails too when it cannot check one.`,
+  'diag.restore':
+    `Drop a render recording started with diag.renders.start. bridge.restore runs it.`,
   'diag.tree':
     `The React component tree, parents before children: id, name, key, depth and child count. Host views are left out unless {hosts:true}. Options: {root: id} (only that subtree), {depth: n} (levels below the top), {name} (part of a component name, any case), {limit} (default 20, max 100), {cursor} (the last reply's nextCursor).`,
   'scenario.apply':

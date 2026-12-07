@@ -2,10 +2,12 @@
 import { afterAll, beforeAll, expect, test } from 'bun:test'
 import * as React from 'react'
 
-import { devToolsHook } from '../../commit-hook'
+import { heapStats } from 'bun:jsc'
+
+import { devToolsHook, installCommitHook } from '../../commit-hook'
 import { fiberRoots } from '../../find-text-core'
 import { diagTools } from '../../tools/diag'
-import { createDiag } from '..'
+import { createDiag, discardRenders, startRenders, stopRenders } from '..'
 import { setupReactDom } from './react-dom-harness'
 
 const h = React.createElement
@@ -42,6 +44,24 @@ function time(fn: () => unknown): number {
     runs.push(performance.now() - start)
   }
   return runs.sort((a, b) => a - b)[3]!
+}
+
+/**
+ * Collects until under `most` of the refs are alive, and says how many are.
+ * React holds on to the last tree it rendered, diag or not, so each round renders
+ * another. Several rounds: now and then one is not enough, and a real leak
+ * outlasts them all.
+ */
+async function released(refs: WeakRef<object>[], most: number): Promise<number> {
+  let alive = refs.length
+  for (let i = 0; i < 10 && alive >= most; i++) {
+    const { rerender } = await dom.render(h('ul', null, h('li', null, 'next')))
+    await rerender(h('ul', null, h('li', null, `next ${i}`)))
+    await dom.unmountAll()
+    await collect()
+    alive = refs.filter((r) => r.deref()).length
+  }
+  return alive
 }
 
 test('tree and inspect are quick on a 1000-component tree and keep nothing alive', async () => {
@@ -82,17 +102,115 @@ test('tree and inspect are quick on a 1000-component tree and keep nothing alive
     await dom.unmountAll()
   }
   await run()
-  // React itself holds on to the last tree it rendered, diag or not: render another.
-  await dom.render(h('ul', null, h('li', null, 'next')))
-  await dom.unmountAll()
+  // JavaScriptCore scans the stack conservatively, so a few may linger.
+  const alive = await released(refs, refs.length / 20)
+  console.log(`diag retention: ${alive} of ${refs.length} prop objects alive after unmount and GC`)
+  expect(alive).toBeLessThan(refs.length / 20)
+})
+
+async function collect(): Promise<number> {
   for (let i = 0; i < 5; i++) {
     await new Promise((resolve) => setTimeout(resolve, 10))
     Bun.gc(true)
   }
-  const alive = refs.filter((r) => r.deref()).length
-  console.log(`diag retention: ${alive} of ${refs.length} prop objects alive after unmount and GC`)
+  return heapStats().heapSize
+}
+
+test('recording adds little to a commit on a 1000-component tree, and idle adds nothing', async () => {
+  let all: (n: number) => void = () => {}
+  let one: (n: number) => void = () => {}
+  function Leaf({ n }: { n: number }) {
+    const [own, setOwn] = React.useState(0)
+    one = setOwn
+    return h('li', null, n + own)
+  }
+  function Big() {
+    const [n, setN] = React.useState(0)
+    all = setN
+    return h(
+      'div',
+      null,
+      Array.from({ length: 40 }, (_, i) =>
+        h(Row, { key: i, i: i + n, data: Array.from({ length: 25 }, () => ({})) }),
+      ),
+      h(Leaf, { n: 0 }),
+    )
+  }
+  await dom.render(h(Big))
+  // The last committed root, replayed: the same walk with none of React's render noise.
+  let committed: unknown
+  const spy = (r: unknown) => void (committed = r)
+  const state = installCommitHook()!
+  state.listeners.add(spy)
+  const replay = () => {
+    const runs: number[] = []
+    for (let i = 0; i < 201; i++) {
+      const start = performance.now()
+      devToolsHook()!.onCommitFiberRoot!(1, committed)
+      runs.push(performance.now() - start)
+    }
+    return runs.sort((a, b) => a - b)[100]!
+  }
+  const measure = async (update: () => void) => {
+    state.listeners.add(spy)
+    await dom.act(update)
+    state.listeners.delete(spy)
+    expect(state.listeners.size).toBe(0)
+    const idle = replay()
+    startRenders()
+    const recording = replay()
+    const { renders, commits } = stopRenders()
+    return { idle, recording, perCommit: renders / commits }
+  }
+  const full = await measure(() => all(1))
+  const leaf = await measure(() => one(1))
+  for (const [name, m] of Object.entries({ 'all rows re-render': full, 'one leaf re-renders': leaf }))
+    console.log(
+      `diag renders cost, ${name} (${m.perCommit} renders), median ms per commit: idle ${m.idle.toFixed(4)}, recording ${m.recording.toFixed(4)}`,
+    )
+  expect(full.perCommit).toBeGreaterThan(1000)
+  expect(leaf.perCommit).toBe(1)
+  // Loose: the target is well under 1 ms, this catches a walk gone quadratic.
+  expect(full.recording).toBeLessThan(10)
+  expect(leaf.recording).toBeLessThan(1)
+})
+
+test('stop frees what a recording held', async () => {
+  const refs: WeakRef<object>[] = []
+  const mount = async () => {
+    const types = Array.from({ length: 1000 }, (_, i) => {
+      const type = Object.assign(() => null, { displayName: `Made${i}` })
+      refs.push(new WeakRef(type))
+      return type
+    })
+    await dom.render(h('div', null, types.map((t, i) => h(t, { key: i }))))
+  }
+  // Warm up, so code and React's own caches are in the baseline.
+  startRenders()
+  await mount()
+  discardRenders()
+  await dom.unmountAll()
+  await released(refs, 50)
+  refs.length = 0
+  const before = await collect()
+  startRenders()
+  await mount()
+  await dom.unmountAll()
+  const { rerender } = await dom.render(h('ul'))
+  await rerender(h('ul', null, h('li', null, 'next')))
+  await dom.unmountAll()
+  const held = await collect()
+  const aliveHeld = refs.filter((r) => r.deref()).length
+  stopRenders()
+  const alive = await released(refs, 50)
+  const after = await collect()
+  const kb = (n: number) => `${((n - before) / 1024).toFixed(0)} KB`
+  console.log(
+    `diag renders heap over baseline, 1000 component types: recording ${kb(held)}, after stop ${kb(after)}; types alive ${aliveHeld} -> ${alive}`,
+  )
+  expect(aliveHeld).toBe(1000)
   // JavaScriptCore scans the stack conservatively, so a few may linger.
-  expect(alive).toBeLessThan(refs.length / 20)
+  expect(alive).toBeLessThan(50)
 })
 
 test('a tree walk stops at the page instead of reading the whole tree', () => {
