@@ -12,6 +12,7 @@ import { createInterface } from 'node:readline/promises'
 
 import { version } from '../../package.json'
 import { type Detection, type ReadFs, detect } from './detect'
+import { detectNative, formatNativeReport, nativeReport } from './native'
 import { type Action, type InitOptions, type InitReport, bridgePath, plan } from './plan'
 import { DOCS, NETWORK_PROMPT } from './render'
 import { scan } from './scan'
@@ -257,6 +258,12 @@ export async function runInit(args: InitArgs, io: InitIo): Promise<number> {
     if (args.json) io.print(JSON.stringify({ ok: false, ...error }, null, 2))
     else io.warn(error.error)
     return 1
+  }
+  const native = detectNative(dir, io.fs, { userAgent: io.userAgent })
+  if (native) {
+    const report = nativeReport(native, version)
+    io.print(args.json ? JSON.stringify(report, null, 2) : formatNativeReport(report))
+    return 0
   }
   let d = detect(dir, io.fs, { userAgent: io.userAgent })
   if ('error' in d) return fail(d)

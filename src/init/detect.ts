@@ -85,11 +85,11 @@ const isApp = (dir: string, fs: ReadFs) =>
   !!fs.readJson(join(dir, 'package.json'))?.dependencies?.['react-native'] ||
   ['app.json', 'app.config.js', 'app.config.ts', 'ios', 'android'].some((f) => fs.exists(join(dir, f)))
 
-const isWorkspaceRoot = (dir: string, fs: ReadFs) =>
+export const isWorkspaceRoot = (dir: string, fs: ReadFs) =>
   !!fs.readJson(join(dir, 'package.json'))?.workspaces ||
   fs.exists(join(dir, 'pnpm-workspace.yaml'))
 
-function findUp(
+export function findUp(
   dir: string,
   fs: ReadFs,
   test: (d: string) => boolean,
