@@ -119,13 +119,25 @@ describe('native module', () => {
   test('nothing delivered falls back to the JS emit and lists the registered receivers', async () => {
     const verify = listen(bus, OTP_VERIFY)
     const deliver = mock(async () => ({ delivered: [], registered: ['com.other.Receiver'] }))
-    expect(await sms(withNative(deliver), TEXT, { receiver: 'com.x.Missing' })).toEqual({
+    expect(await sms(withNative(deliver), TEXT)).toEqual({
       via: ['react-native-otp-verify'],
       listeners: 1,
       registered: ['com.other.Receiver'],
     })
-    expect(deliver).toHaveBeenCalledWith(TEXT, 'com.x.Missing')
     expect(verify).toHaveBeenCalledTimes(1)
+  })
+
+  test('a named receiver that does not match delivers nothing, not even from JS', async () => {
+    const verify = listen(bus, OTP_VERIFY)
+    const deliver = mock(async () => ({ delivered: [], registered: ['com.other.Receiver'] }))
+    expect(await sms(withNative(deliver), TEXT, { receiver: 'com.x.Missing' })).toEqual({
+      via: [],
+      listeners: 0,
+      registered: ['com.other.Receiver'],
+      hint: 'No receiver matched com.x.Missing',
+    })
+    expect(deliver).toHaveBeenCalledWith(TEXT, 'com.x.Missing')
+    expect(verify).not.toHaveBeenCalled()
   })
 
   test('a rejection reaches the caller without a JS emit', async () => {

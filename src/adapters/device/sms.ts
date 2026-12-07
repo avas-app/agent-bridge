@@ -67,6 +67,9 @@ export function smsArea(rn: () => ReactNativeLike): Area {
           const result = await native?.deliver(message, receiver ?? null)
           if (result?.delivered.length)
             return { via: result.delivered.map((name) => `native:${name}`), listeners: result.delivered.length }
+          // A named receiver means only that one, so no JS emit.
+          if (receiver && result)
+            return { via: [], listeners: 0, registered: result.registered, hint: `No receiver matched ${receiver}` }
 
           const heard = emit(rn(), message)
           return {
