@@ -152,6 +152,10 @@ Add `"--metro", "host:port"` to the args when Metro isn't on `localhost:8081`, a
 - **Results.** The value as JSON text. A result over 32 KB is a summary of its size and shape unless the call passes `full: true`. `screen.capture` with `{base64: true}` comes back as an image, typed by its content (PNG, JPEG, WebP or GIF); no other tool's output becomes an image. App errors logged during the call and the session's reload notice are added as extra text.
 - **Errors.** A failed call is a result with `isError` and the app's or session's own error text, such as `may or may not have run`, unchanged. Only when the socket to the session closes mid-call does the server say the connection was lost and that the call may not have run; it reconnects on the next call. A client's `notifications/cancelled` stops the wait and drops the reply, but a call already sent to the app still runs.
 
+## Runtime
+
+When [Bun](https://bun.sh) 1.2 or newer is on `PATH`, the CLI runs itself on Bun: the daemon, sessions and the MCP server then use about half the memory (roughly 35–55 MB a process instead of 65–80 MB). It needs Node 22.15 or newer (`process.execve`). It stays on Node on Windows, when Node is started with flags or `NODE_OPTIONS`, and with `AGENT_BRIDGE_RUNTIME=node`. Only absolute `PATH` folders outside `node_modules` count, so a project's own `bun` is never picked up; an older Bun hands the run back to Node.
+
 ## From code
 
 ```ts
