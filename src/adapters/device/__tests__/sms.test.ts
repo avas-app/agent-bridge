@@ -87,6 +87,7 @@ describe('JS emit', () => {
     const result = await sms(tools(), TEXT)
     expect(result).toMatchObject({ via: [], listeners: 0 })
     expect(result.hint).toContain('emu sms send')
+    expect(result.hint).toContain('need the AgentBridgeSms native module')
   })
 
   test('hash goes on its own line, and bad input is rejected', async () => {
@@ -125,6 +126,15 @@ describe('native module', () => {
       registered: ['com.other.Receiver'],
     })
     expect(verify).toHaveBeenCalledTimes(1)
+  })
+
+  test('with the module linked, nothing heard points at registered receivers, not at linking it', async () => {
+    delete g.expo
+    const deliver = mock(async () => ({ delivered: [], registered: ['com.other.Receiver'] }))
+    const result = await sms(withNative(deliver), TEXT)
+    expect(result).toMatchObject({ via: [], listeners: 0, registered: ['com.other.Receiver'] })
+    expect(result.hint).toContain('pass receiver')
+    expect(result.hint).not.toContain('need the AgentBridgeSms native module')
   })
 
   test('a named receiver that does not match delivers nothing, not even from JS', async () => {

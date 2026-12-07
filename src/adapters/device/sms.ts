@@ -26,8 +26,12 @@ const TARGETS: Target[] = [
 
 const NATIVE_MODULE = 'AgentBridgeSms'
 
-const NOTHING_HEARD =
-  "Nothing heard it: start the app's SMS listener first. Libraries that return a Promise or use a Codegen event are not reachable from JS; on an Android emulator, send a real SMS instead: adb -s <emulator> emu sms send <number> '<text>\\n<app hash>'"
+const EMULATOR = "on an Android emulator, send a real SMS instead: adb -s <emulator> emu sms send <number> '<text>\\n<app hash>'"
+// The hint depends on whether the native module could have reached the app's receiver.
+const nothingHeard = (linked: boolean) =>
+  linked
+    ? `Nothing heard it: start the app's SMS listener first; no receiver it knows is registered (see registered), so pass receiver to pick one, or ${EMULATOR}`
+    : `Nothing heard it: start the app's SMS listener first. Libraries that return a Promise or use a Codegen event need the AgentBridgeSms native module (an Android debug dev build); otherwise, ${EMULATOR}`
 
 function emit(rn: ReactNativeLike, message: string) {
   const expo = (globalThis as { expo?: { modules?: Record<string, Emitter | undefined> } }).expo?.modules
@@ -75,7 +79,7 @@ export function smsArea(rn: () => ReactNativeLike): Area {
           return {
             ...heard,
             ...(result && { registered: result.registered }),
-            ...(!heard.listeners && { hint: NOTHING_HEARD }),
+            ...(!heard.listeners && { hint: nothingHeard(!!result) }),
           }
         },
       },
