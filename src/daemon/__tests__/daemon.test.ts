@@ -234,6 +234,16 @@ describe('agent-bridge daemon', () => {
     await expect(bridge()).rejects.toThrow(/Nothing is listening on 127[\s\S]*No app is connected to the daemon/)
   })
 
+  test('the connect timeout stops bounding a link once it is open', async () => {
+    const d = await daemon()
+    const app = fakeApp(d)
+    await app.welcomed
+    const conn = await connectDaemon(undefined, AbortSignal.timeout(150))
+    cleanups.push(() => conn.close())
+    await new Promise((r) => setTimeout(r, 300))
+    expect(await conn.call('who', [], 2000)).toMatchObject({ ok: true, value: { id: app.info.deviceId } })
+  })
+
   test('forwards events and tool changes to attached clients', async () => {
     const d = await daemon()
     const app = fakeApp(d)

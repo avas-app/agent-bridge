@@ -32,6 +32,8 @@ type Link = {
   cancel: (id: number) => void
   onPush: (listener: (push: DaemonPush) => void) => void
   onClose: (listener: () => void) => void
+  /** Ends the opening attempt: the signal no longer cuts the link. */
+  opened: () => void
   close: () => void
 }
 
@@ -95,6 +97,7 @@ function openLink(signal?: AbortSignal): Promise<Link> {
           }),
         onPush: (listener) => pushes.push(listener),
         onClose: (listener) => closes.push(listener),
+        opened: () => signal?.removeEventListener('abort', abort),
         close: () => socket.end(),
       }),
     )
@@ -172,6 +175,7 @@ export async function connectDaemon(
     link.onClose(() => fail('The daemon socket closed'))
     info = (await link.request({ op: 'attach', deviceId: chosen.deviceId }, 1000)).device as DeviceInfo
     const attached = info
+    link.opened()
     return {
       transport: 'daemon',
       device: attached,
