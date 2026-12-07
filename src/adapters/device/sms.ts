@@ -20,6 +20,7 @@ const TARGETS: Target[] = [
     library: 'expo-sms-retriever',
     event: 'onMessage',
     expoModule: 'SmsRetriever',
+    // The library's own getOTP takes the first number, even when it isn't the code.
     payload: (m) => ({ value: m, otp: /\b\d+\b/.exec(m)?.[0] ?? null }),
   },
 ]
@@ -42,9 +43,10 @@ function emit(rn: ReactNativeLike, message: string) {
     if (typeof target?.emit !== 'function') continue
     const count = target.listenerCount?.(event)
     target.emit(event, payload(message))
-    if (count === 0) continue
+    // Without a count there is no telling whether anything heard it.
+    if (!count) continue
     via.push(library)
-    listeners += count ?? 1
+    listeners += count
   }
   return { via, listeners }
 }
@@ -57,7 +59,7 @@ export function smsArea(rn: () => ReactNativeLike): Area {
     tools: {
       'device.sms': {
         description:
-          "Deliver an incoming SMS to the app's OTP library listeners: [\"Your code is 482913\", { hash?, receiver? }]. hash (the 11-character app hash) is added on its own line; receiver names a BroadcastReceiver class for the AgentBridgeSms native module, when linked. Returns { via, listeners }: which libraries heard it and how many listeners (0 means nothing did, with a hint).",
+          "Deliver an incoming SMS to the app's OTP library listeners: [\"Your code is 482913\", { hash?, receiver? }]. hash (the 11-character app hash) is added on its own line; receiver names a BroadcastReceiver class for the AgentBridgeSms native module, when linked. Returns { via, listeners }: which libraries heard it and how many listeners (0 means nothing did, with a hint), plus failed: [{ receiver, error }] for native receivers that threw.",
         maxArgs: 2,
         run: async (text: unknown, options: unknown = {}) => {
           if (typeof text !== 'string' || !text) throw new Error('Pass the SMS text')
@@ -69,8 +71,15 @@ export function smsArea(rn: () => ReactNativeLike): Area {
           // Null on iOS, in release builds and when the module is not linked.
           const native = rn().TurboModuleRegistry?.get(NATIVE_MODULE) as SmsNativeModule | null | undefined
           const result = await native?.deliver(message, receiver ?? null)
-          if (result?.delivered.length)
-            return { via: result.delivered.map((name) => `native:${name}`), listeners: result.delivered.length }
+          const failed = result?.failed?.length ? result.failed : undefined
+          // A receiver that threw may have done part of its work, so no JS emit on top.
+          if (result && (result.delivered.length || failed))
+            return {
+              via: result.delivered.map((name) => `native:${name}`),
+              listeners: result.delivered.length,
+              ...(failed && { failed }),
+              ...(!result.delivered.length && { hint: 'The receiver threw (see failed)' }),
+            }
           // A named receiver means only that one, so no JS emit.
           if (receiver && result)
             return { via: [], listeners: 0, registered: result.registered, hint: `No receiver matched ${receiver}` }

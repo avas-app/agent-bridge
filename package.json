@@ -115,8 +115,7 @@
     "android/build.gradle",
     "android/src/main",
     "android/src/debug",
-    "android/src/release",
-    "react-native.config.js"
+    "android/src/release"
   ],
   "keywords": [
     "react-native",

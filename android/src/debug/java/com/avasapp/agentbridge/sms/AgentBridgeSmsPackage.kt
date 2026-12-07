@@ -46,18 +46,35 @@ class AgentBridgeSmsModule(reactContext: ReactApplicationContext) : ReactContext
           Arguments.createMap().apply {
             putArray("delivered", Arguments.fromList(delivery.delivered))
             putArray("registered", Arguments.fromList(delivery.registered))
+            putArray(
+              "failed",
+              Arguments.createArray().apply {
+                delivery.failed.forEach { failure ->
+                  pushMap(
+                    Arguments.createMap().apply {
+                      putString("receiver", failure.receiver)
+                      putString("error", failure.error)
+                    },
+                  )
+                }
+              },
+            )
           },
         )
-      } catch (e: LinkageError) {
+      } catch (e: NoPlayServices) {
         promise.reject("NO_PLAY_SERVICES", "This app doesn't include Play Services' SMS Retriever classes", e)
-      } catch (e: Exception) {
+      } catch (e: Throwable) {
         promise.reject("SMS_FAILED", "Could not deliver the SMS: $e", e)
       }
     }
   }
 }
 
-internal class Delivery(val delivered: List<String>, val registered: List<String>)
+internal class Failure(val receiver: String, val error: String)
+
+internal class Delivery(val delivered: List<String>, val registered: List<String>, val failed: List<Failure>)
+
+internal class NoPlayServices(cause: LinkageError) : Exception(cause)
 
 // Only classes that read SMS_RETRIEVED's message. User Consent receivers are left out:
 // they expect a consent Intent to launch.
@@ -91,13 +108,31 @@ internal fun deliverSms(
   message: String,
   requested: String?,
   receivers: List<BroadcastReceiver>,
+  buildIntent: (String) -> Intent = ::smsIntent,
 ): Delivery {
-  val targets = receivers.filter { isTarget(it.javaClass.name, requested) }
-  // A fresh Intent each time: a receiver may change the one it gets.
-  targets.forEach { it.onReceive(context, smsIntent(message)) }
+  val delivered = mutableListOf<String>()
+  val failed = mutableListOf<Failure>()
+  receivers.filter { isTarget(it.javaClass.name, requested) }.forEach { receiver ->
+    val name = receiver.javaClass.name
+    // A fresh Intent each time: a receiver may change the one it gets.
+    val intent =
+      try {
+        buildIntent(message)
+      } catch (e: LinkageError) {
+        throw NoPlayServices(e)
+      }
+    try {
+      receiver.onReceive(context, intent)
+      delivered += name
+    } catch (e: Throwable) {
+      Log.w(TAG, "$name threw", e)
+      failed += Failure(name, e.toString())
+    }
+  }
   return Delivery(
-    delivered = targets.map { it.javaClass.name }.distinct(),
+    delivered = delivered.distinct(),
     registered = receivers.map { it.javaClass.name }.distinct().sorted(),
+    failed = failed,
   )
 }
 

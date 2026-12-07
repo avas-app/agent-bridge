@@ -1,5 +1,6 @@
 apply plugin: "com.android.library"
 
+// The Kotlin plugin comes from the app's root buildscript, as in the React Native and Expo templates.
 if (project.extensions.findByName("kotlin") == null) {
   apply plugin: "org.jetbrains.kotlin.android"
 }
@@ -18,6 +19,11 @@ android {
     sourceCompatibility JavaVersion.VERSION_17
     targetCompatibility JavaVersion.VERSION_17
   }
+}
+
+// Kotlin must target what Java does, or Gradle fails on inconsistent JVM targets.
+tasks.withType(org.jetbrains.kotlin.gradle.tasks.KotlinCompile).configureEach {
+  compilerOptions.jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17)
 }
 
 dependencies {

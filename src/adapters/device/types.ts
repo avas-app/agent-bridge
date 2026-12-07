@@ -20,8 +20,11 @@ export type NotificationsLike = { DEFAULT_ACTION_IDENTIFIER?: string }
 
 /** The optional Android module (`AgentBridgeSms`) that calls the app's own SMS receivers. */
 export type SmsNativeModule = {
-  /** `receiver` null picks receivers of known libraries. Resolves with the classes it called and all registered ones. */
-  deliver: (message: string, receiver: string | null) => Promise<{ delivered: string[]; registered: string[] }>
+  /** `receiver` null picks receivers of known libraries. Resolves with the classes it called, all registered ones and the ones that threw. */
+  deliver: (
+    message: string,
+    receiver: string | null,
+  ) => Promise<{ delivered: string[]; registered: string[]; failed?: { receiver: string; error: string }[] }>
 }
 
 export type DeviceToolsOptions = {

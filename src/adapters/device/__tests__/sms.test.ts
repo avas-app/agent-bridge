@@ -90,6 +90,21 @@ describe('JS emit', () => {
     expect(result.hint).toContain('need the AgentBridgeSms native module')
   })
 
+  test('expo-sms-retriever gets the first number, as its own getOTP does', async () => {
+    const retriever = listen(expoRetriever, 'onMessage')
+    await sms(tools(), 'Order 12: your code is 482913')
+    expect(retriever.mock.calls[0]?.[0]).toMatchObject({ otp: '12' })
+  })
+
+  test('an emitter without listenerCount is emitted to but not counted as heard', async () => {
+    delete g.expo
+    const emit = mock()
+    const result = await sms(tools({ DeviceEventEmitter: { emit } }), TEXT)
+    expect(emit).toHaveBeenCalledWith(OTP_VERIFY, TEXT)
+    expect(result).toMatchObject({ via: [], listeners: 0 })
+    expect(result.hint).toBeDefined()
+  })
+
   test('hash goes on its own line, and bad input is rejected', async () => {
     const verify = listen(bus, OTP_VERIFY)
     await sms(tools(), TEXT, { hash: 'FA+9qCX9VSu' })
@@ -147,6 +162,25 @@ describe('native module', () => {
       hint: 'No receiver matched com.x.Missing',
     })
     expect(deliver).toHaveBeenCalledWith(TEXT, 'com.x.Missing')
+    expect(verify).not.toHaveBeenCalled()
+  })
+
+  test('a receiver that threw comes back in failed, beside what was delivered', async () => {
+    const failed = [{ receiver: 'com.x.Broken', error: 'java.lang.IllegalStateException' }]
+    const deliver = async () => ({ delivered: ['com.x.Fine'], registered: ['com.x.Broken', 'com.x.Fine'], failed })
+    expect(await sms(withNative(deliver), TEXT)).toEqual({ via: ['native:com.x.Fine'], listeners: 1, failed })
+  })
+
+  test('when every matched receiver threw, there is no JS emit and no "no receiver matched"', async () => {
+    const verify = listen(bus, OTP_VERIFY)
+    const failed = [{ receiver: 'com.x.Broken', error: 'java.lang.IllegalStateException' }]
+    const deliver = async () => ({ delivered: [], registered: ['com.x.Broken'], failed })
+    expect(await sms(withNative(deliver), TEXT, { receiver: 'com.x.Broken' })).toEqual({
+      via: [],
+      listeners: 0,
+      failed,
+      hint: 'The receiver threw (see failed)',
+    })
     expect(verify).not.toHaveBeenCalled()
   })
 

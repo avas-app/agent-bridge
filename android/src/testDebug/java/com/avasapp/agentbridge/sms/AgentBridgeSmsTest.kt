@@ -8,6 +8,7 @@ import com.google.android.gms.common.api.CommonStatusCodes
 import com.google.android.gms.common.api.Status
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -24,6 +25,10 @@ private open class Recorder : BroadcastReceiver() {
 }
 
 private class Other : Recorder()
+
+private class Throws(private val error: Throwable) : BroadcastReceiver() {
+  override fun onReceive(context: Context, intent: Intent) = throw error
+}
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34])
@@ -96,5 +101,39 @@ class AgentBridgeSmsTest {
     assertEquals(1, delivery.delivered.size)
     assertEquals(1, first.received.size)
     assertEquals(1, second.received.size)
+  }
+
+  @Test
+  fun `one receiver throwing is reported and the rest still get the SMS`() {
+    var calls = 0
+    // Two instances of one class, so both match the same name.
+    class Flaky : BroadcastReceiver() {
+      override fun onReceive(context: Context, intent: Intent) {
+        if (++calls == 1) throw AssertionError("boom")
+      }
+    }
+
+    val delivery = deliverSms(context, "code", Flaky::class.java.name, listOf(Flaky(), Flaky()))
+
+    assertEquals(2, calls)
+    assertEquals(listOf(Flaky::class.java.name), delivery.delivered)
+    assertEquals(Flaky::class.java.name, delivery.failed.single().receiver)
+    assertTrue(delivery.failed.single().error.contains("boom"))
+  }
+
+  @Test
+  fun `a missing class inside onReceive is that receiver's failure, not missing Play Services`() {
+    val delivery = deliverSms(context, "code", Throws::class.java.name, listOf(Throws(NoClassDefFoundError("com/x/Dep"))))
+
+    assertTrue(delivery.failed.single().error.contains("com/x/Dep"))
+  }
+
+  @Test
+  fun `says Play Services is missing only when the intent cannot be built`() {
+    assertThrows(NoPlayServices::class.java) {
+      deliverSms(context, "code", Recorder::class.java.name, listOf(Recorder())) {
+        throw NoClassDefFoundError("com/google/android/gms/common/api/Status")
+      }
+    }
   }
 }
