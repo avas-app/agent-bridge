@@ -12,7 +12,7 @@ import android.widget.HorizontalScrollView
 import android.widget.ScrollView
 import com.margelo.nitro.core.Promise
 
-// Everything that can touch views. Only reached through Gate.active(), so R8 drops it when the app assumes that is false.
+// Everything that can touch views.
 internal object GestureDriver {
     private const val MARKER = "AGENT_BRIDGE_NITRO_NATIVE"
     private val main = Handler(Looper.getMainLooper())

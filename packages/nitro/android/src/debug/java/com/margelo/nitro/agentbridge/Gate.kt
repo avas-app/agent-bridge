@@ -3,7 +3,7 @@ package com.margelo.nitro.agentbridge
 import android.app.Activity
 import android.content.pm.ApplicationInfo
 
-// R8 rule in docs/nitro-ui.md makes active() false in release builds, which strips GestureDriver.
+// Debug source set only; the flag covers a non-debuggable build type that falls back to it.
 internal object Gate {
   fun activity(): Activity {
     // NitroUI's host holds the one Activity; reading it by name keeps this module free of the renderer.

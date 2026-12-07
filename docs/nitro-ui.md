@@ -55,15 +55,7 @@ bun add -d @avasapp/agent-bridge-nitro && bun run nitro-ui prepare
 
 The package ships no generated code: `nitro-ui prepare` (your `postinstall`) runs nitrogen for it.
 
-To keep the Kotlin out of a release APK altogether, add this to the app's R8 rules (the example's `android/app/proguard-rules.pro`). Without it the code is still there but refuses to run:
-
-```
--assumevalues class com.margelo.nitro.agentbridge.Gate {
-  boolean active() return false;
-}
-```
-
-Rebuild the app once. Without the package, `screen.scroll`, `screen.swipe`, `screen.pan` and `{"scroll":true}` fail with an error that names it. The package does nothing in release builds (Swift under `#if DEBUG`, Kotlin behind the debuggable flag), and the JS side finds it through Nitro's registry, so an app without it starts as before.
+Rebuild the app once. Without the package, `screen.scroll`, `screen.swipe`, `screen.pan` and `{"scroll":true}` fail with an error that names it. The package does nothing in release builds (Swift under `#if DEBUG`; Android release compiles a stub, so a release APK needs no R8 rule), and the JS side finds it through Nitro's registry, so an app without it starts as before.
 
 - `screen.scroll` and `{"scroll":true}` work as in React Native: `{to}`, `{toEnd}`, `{toStart}`, `{by}`. The native module finds the `UIScrollView` or Android scroll view under the middle of the `ScrollView` and moves it.
 - `screen.swipe` and `screen.pan` take what they take on Android: a direction (`"up"`, the way the finger moves) or `{from: [x, y] | target, to: [x, y] | by: [dx, dy] | direction, distance}`, then `{duration, steps}`. Swipe lasts 250 ms and pan 600 ms by default.
@@ -80,6 +72,8 @@ NitroUI inlines `process.env.NODE_ENV` in production bundles, so a release build
 ```sh
 npx @avasapp/agent-bridge assert-absent path/to/main.hbc
 ```
+
+On Android, pass the release APK or AAB itself to check its native code too.
 
 ## Example
 
