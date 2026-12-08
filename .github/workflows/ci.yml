@@ -8,9 +8,39 @@ on:
 permissions:
   contents: read
 
+# A new push to a PR cancels its run in progress; main keeps every run.
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
+  # On PRs the native jobs run only when their sources change; main runs everything.
+  changes:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      pull-requests: read
+    outputs:
+      android: ${{ steps.filter.outputs.android }}
+      apple: ${{ steps.filter.outputs.apple }}
+    steps:
+      - id: filter
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ github.event.pull_request.number }}
+        run: |
+          if [ -z "$PR" ]; then
+            echo "android=true" >> "$GITHUB_OUTPUT"; echo "apple=true" >> "$GITHUB_OUTPUT"; exit 0
+          fi
+          files=$(gh api "repos/$GITHUB_REPOSITORY/pulls/$PR/files" --paginate --jq '.[].filename')
+          shared='^(\.github/workflows/|src/shared/assert-absent\.ts$|src/cli\.ts$|package\.json$|bun\.lock$)'
+          has() { echo "$files" | grep -Eq "$1|$shared" && echo true || echo false; }
+          echo "android=$(has '^(native/android/|examples/android/|android/|scripts/android-sms-harness/|jitpack\.yml$)')" >> "$GITHUB_OUTPUT"
+          echo "apple=$(has '^(native/apple/|examples/ios/|Package\.swift$)')" >> "$GITHUB_OUTPUT"
+
   check:
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
@@ -18,9 +48,12 @@ jobs:
       - run: bun run check
 
   android:
+    needs: changes
+    if: needs.changes.outputs.android == 'true'
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3 # v4
         with:
           distribution: temurin
@@ -62,7 +95,10 @@ jobs:
       - run: native/android/gradlew -p scripts/android-sms-harness verify
 
   swift:
+    needs: changes
+    if: needs.changes.outputs.apple == 'true'
     runs-on: macos-15
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - run: swift test
