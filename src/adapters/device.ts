@@ -49,6 +49,9 @@ export function deviceTools(options: DeviceToolsOptions = {}): Tools {
       return { ...Object.assign({}, ...results), restored: results.some((r) => Boolean(r.restored)) }
     },
   }
-  if (sms?.start) Object.assign(tools['device.restore'] as object, { [ON_BRIDGE_START]: sms.start })
+  // On both, so overriding or filtering one keeps it; `startBridge` runs it once.
+  if (sms?.start)
+    for (const name of ['device.sms', 'device.restore'])
+      Object.assign(tools[name] as object, { [ON_BRIDGE_START]: sms.start })
   return tools
 }

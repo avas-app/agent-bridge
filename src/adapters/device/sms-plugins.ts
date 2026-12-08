@@ -43,7 +43,7 @@ export function expoEventPlugin(name: string, expoModule: string, event: string,
 }
 
 type Method = (...args: unknown[]) => unknown
-type Wait = { pending?: (value: unknown) => void; cancel?: () => void }
+type Wait = { owner: string; pending?: (value: unknown) => void; cancel?: () => void }
 
 // On globalThis, so a plugin object made again (a re-render, Fast Refresh) finds the wait the installed wrapper saw.
 const WAITS = Symbol.for('@avasapp/agent-bridge/device/sms-waits')
@@ -51,7 +51,8 @@ const waits = () => ((globalThis as { [WAITS]?: Map<string, Wait> })[WAITS] ??= 
 
 /**
  * For a library whose native method returns a Promise of the SMS: wraps the method, and `deliver`
- * resolves the newest call still pending with `resolve(message)`. `cancel` names the method that ends a wait.
+ * resolves the newest call still pending with `resolve(message)`. `cancel` names the method that ends a wait;
+ * it is called with no arguments after a delivery.
  */
 export function promisePlugin({
   name,
@@ -73,19 +74,27 @@ export function promisePlugin({
       const target = reactNative.TurboModuleRegistry?.get(module) as Record<string, Method | undefined> | null | undefined
       const original = target?.[method]
       if (!target || typeof original !== 'function') return () => {}
-      const wait: Wait = {}
-      const wrapped: Method = (...args) =>
-        new Promise((done, fail) => {
+      const taken = waits().get(key)
+      if (taken) {
+        console.warn(`[agent-bridge] the SMS plugin ${name} did not install: ${key} is already wrapped by ${taken.owner}`)
+        return () => {}
+      }
+      const wait: Wait = { owner: name }
+      const wrapped: Method = (...args) => {
+        const result = original.apply(target, args) as PromiseLike<unknown> | undefined
+        if (typeof result?.then !== 'function') return result
+        return new Promise((done, fail) => {
           const settle = (value: unknown) => done(value)
           wait.pending = settle
           const forget = () => {
             if (wait.pending === settle) wait.pending = undefined
           }
-          Promise.resolve(original.apply(target, args)).then(
+          result.then(
             (value) => (forget(), done(value)),
             (error) => (forget(), fail(error)),
           )
         })
+      }
       target[method] = wrapped
       const originalCancel = cancel ? target[cancel] : undefined
       let wrappedCancel: Method | undefined

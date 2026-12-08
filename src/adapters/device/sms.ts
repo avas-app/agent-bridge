@@ -1,3 +1,4 @@
+import { startWhileRunning } from '../../runtime/lifecycle'
 import { defaultSmsPlugins, type SmsPlugin } from './sms-plugins'
 import { type Area, deviceState, type ReactNativeLike, type SmsNativeModule } from './types'
 
@@ -22,20 +23,32 @@ function deliver(plugins: readonly SmsPlugin[], reactNative: ReactNativeLike, me
   return { via, listeners }
 }
 
-function disarm() {
+function uninstall() {
   const st = deviceState()
-  const undos = st.smsUndos ?? []
-  delete st.smsUndos
-  for (const undo of undos) undo()
+  const undos = st.smsInstalled?.undos ?? []
+  delete st.smsInstalled
+  // Last first, so a plugin that wrapped on top of another comes off before it.
+  for (const undo of undos.reverse()) undo()
 }
 
-function arm(plugins: readonly SmsPlugin[], rn: () => ReactNativeLike) {
-  disarm()
+/** Makes the installed plugins match the newest owner's. The same ones stay, with their pending waits. */
+function sync() {
+  const st = deviceState()
+  const owner = st.smsOwners?.at(-1)
+  const installed = st.smsInstalled?.plugins
+  if (
+    owner &&
+    installed?.length === owner.plugins.length &&
+    installed.every((plugin, i) => plugin === owner.plugins[i])
+  )
+    return
+  uninstall()
+  if (!owner) return
   const undos: (() => void)[] = []
-  deviceState().smsUndos = undos
-  for (const plugin of plugins) {
+  st.smsInstalled = { plugins: owner.plugins, undos }
+  for (const plugin of owner.plugins) {
     try {
-      const undo = plugin.install?.({ reactNative: rn() })
+      const undo = plugin.install?.({ reactNative: owner.reactNative() })
       if (undo) undos.push(undo)
     } catch (error) {
       console.warn(`[agent-bridge] the SMS plugin ${plugin.name} did not install`, error)
@@ -43,19 +56,33 @@ function arm(plugins: readonly SmsPlugin[], rn: () => ReactNativeLike) {
   }
 }
 
+const LATE = ' The SMS plugins were only installed by this call, so a wait that was already running is not seen: start it again.'
+
 /** `device.sms`: fake an incoming OTP SMS for the app's SMS libraries. */
 export function smsArea(rn: () => ReactNativeLike, plugins: readonly SmsPlugin[] = defaultSmsPlugins): Area {
+  const start = () => {
+    const st = deviceState()
+    const owner = { plugins, reactNative: rn }
+    ;(st.smsOwners ??= []).push(owner)
+    sync()
+    return () => {
+      st.smsOwners = st.smsOwners?.filter((other) => other !== owner)
+      sync()
+    }
+  }
+  // For tools added after the bridge started, or definitions rebuilt without the start hook.
+  const startLate = () => !deviceState().smsOwners?.length && startWhileRunning(start)
   return {
     pending: () => null,
     restore: () => {
       // Undone and installed again: the bridge stays up, and the app's next wait still has to be seen.
-      if (deviceState().smsUndos) arm(plugins, rn)
+      if (!startLate()) {
+        uninstall()
+        sync()
+      }
       return {}
     },
-    start: () => {
-      arm(plugins, rn)
-      return disarm
-    },
+    start,
     tools: {
       'device.sms': {
         description:
@@ -67,6 +94,7 @@ export function smsArea(rn: () => ReactNativeLike, plugins: readonly SmsPlugin[]
           if (hash !== undefined && (typeof hash !== 'string' || hash.length !== 11))
             throw new Error('hash must be the 11-character app hash')
           const message = hash ? `${text}\n${hash}` : text
+          const late = startLate()
 
           // Null on iOS, in release builds and when the module is not linked.
           const native = rn().TurboModuleRegistry?.get(NATIVE_MODULE) as SmsNativeModule | null | undefined
@@ -88,7 +116,7 @@ export function smsArea(rn: () => ReactNativeLike, plugins: readonly SmsPlugin[]
           return {
             ...heard,
             ...(result && { registered: result.registered }),
-            ...(!heard.listeners && { hint: nothingHeard(!!result) }),
+            ...(!heard.listeners && { hint: nothingHeard(!!result) + (late ? `.${LATE}` : '') }),
           }
         },
       },

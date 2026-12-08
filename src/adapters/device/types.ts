@@ -55,6 +55,8 @@ export type Area = {
 // and puts back the real function, not a patched copy.
 const KEY = Symbol.for('@avasapp/agent-bridge/device')
 
+type SmsOwner = { plugins: readonly import('./sms-plugins').SmsPlugin[]; reactNative: () => ReactNativeLike }
+
 export type DeviceState = {
   initialUrl?: string
   origGetInitialURL?: Fn
@@ -65,7 +67,9 @@ export type DeviceState = {
   emitting?: boolean
   RealDate?: DateConstructor
   offsetMs?: number
-  smsUndos?: (() => void)[]
+  /** One per running bridge that wants SMS plugins; the newest one's are installed. */
+  smsOwners?: SmsOwner[]
+  smsInstalled?: { plugins: SmsOwner['plugins']; undos: (() => void)[] }
 }
 
 export function deviceState(): DeviceState {

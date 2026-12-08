@@ -35,6 +35,8 @@ Limits:
 - The module links by itself. Its Kotlin comes from your app's build, so the Kotlin Gradle plugin must be on the root buildscript classpath, as it is in the React Native and Expo templates. Release builds get only an empty package class, and so do other build types that fall back to `release`. It reads Android's list of registered receivers by reflection (a non-SDK field, checked on API 36), and only when you call `device.sms`.
 - JS plugins, without a rebuild or when no receiver matched: reach react-native-otp-verify, @eabdullazyanov/react-native-sms-user-consent, @peacechen/react-native-otp-autocomplete, expo-otp-autofill and expo-sms-retriever by their events, and @avasapp/react-native-otp-autofill by resolving its pending `waitForOtp`. Libraries that use a Codegen event, and other ones that return a Promise without a plugin, need the native route.
 - The @avasapp/react-native-otp-autofill plugin wraps its native module when the bridge starts, so a wait that was already running then is not seen: start it again. `bridge.restore` takes the wrapper off and puts it back, which also forgets a wait that was running.
+- If the `sms` tools only appear after the bridge started (behind a flag, say), the first `device.sms` or `bridge.restore` installs the plugins. A wait already running then is not seen; a `device.sms` that nothing heard says so in its `hint`.
+- With two bridges running, the plugins of the one started last are installed, until it stops.
 - For anything else, and for an end-to-end check, send a real SMS on an emulator: `adb -s <emulator> emu sms send <number> '<text>\n<app hash>'` (emulators only; the User Consent sheet then needs one agent-device tap).
 - The clock shifts only `Date.now()` and `new Date()` with no arguments. Timers and `performance.now` keep real time, code that read the time earlier keeps its value, and the bridge's own log timestamps follow the fake clock. React Query only rechecks staleness on a focus change, and setting `active` while the app is already active does nothing, so follow `device.setTime` with `device.appState "background"`, then `"active"`.
 - Animations that run on the JS thread (`Animated` without `useNativeDriver`) read `Date.now()`, so a backward jump can stall them and a forward jump finishes them at once. Reanimated worklets keep real time.
@@ -68,4 +70,4 @@ const tools = deviceTools({
 })
 ```
 
-`promisePlugin` resolves the newest call still pending with `resolve(message)`, so return what the native method itself would.
+`promisePlugin` resolves the newest call still pending with `resolve(message)`, so return what the native method itself would. It then calls `cancel` with no arguments. A method that throws or returns something other than a Promise behaves as without the plugin. Only one `promisePlugin` can wrap a `module.method`: the first one listed wins and the others warn, so to change how a default one resolves, leave that one out of the list.

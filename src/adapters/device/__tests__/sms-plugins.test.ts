@@ -263,3 +263,213 @@ describe('custom plugins and the bridge', () => {
     expect(otpAutofillPlugin.name).toBe(noop.otpAutofillPlugin.name)
   })
 })
+
+const bridge = (tools: Tools | (() => Tools)) => {
+  const stop = startBridge({ tools, transports: [], host: { platform: 'test', runtime: 'test' } as never })
+  let stopped = false
+  const once = () => {
+    if (!stopped) stop()
+    stopped = true
+  }
+  stops.push(once)
+  return once
+}
+
+const quiet = async (body: (warn: ReturnType<typeof mock>) => unknown) => {
+  const original = console.warn
+  const warn = mock()
+  console.warn = warn
+  try {
+    await body(warn)
+  } finally {
+    console.warn = original
+  }
+}
+
+const otpSetup = () => {
+  const otp = fakeOtpModule()
+  const rn = reactNative({ OtpAutofill: otp.module })
+  const make = (plugins?: SmsPlugin[]) => deviceTools({ sms: plugins ? { plugins } : true, reactNative: rn as never })
+  const wrapped = () => otp.module.startListening !== otp.start
+  return { otp, rn, make, wrapped }
+}
+
+const startAgain = /already running.*start it again/
+
+describe('overlapping bridges', () => {
+  test('stopping the older bridge leaves the newer one hearing, and a running wait alive', async () => {
+    const { otp, make, wrapped } = otpSetup()
+    const stopA = bridge(make())
+    const wait = otp.module.startListening()
+    const b = make()
+    const stopB = bridge(b)
+    stopA()
+    expect(await sms(b)).toMatchObject({ listeners: 1 })
+    expect(await wait).toBe('Your code is 482913')
+    stopB()
+    expect(wrapped()).toBe(false)
+    expect(otp.module.stopListening).toBe(otp.stop)
+  })
+
+  test('stopping the newer bridge puts the older one’s plugins back', () => {
+    const live = new Set<string>()
+    const plugin = (name: string): SmsPlugin => ({
+      name,
+      install: () => (live.add(name), () => void live.delete(name)),
+      deliver: () => 0,
+    })
+    const { make } = otpSetup()
+    const stopA = bridge(make([plugin('a')]))
+    const stopB = bridge(make([plugin('b')]))
+    expect([...live]).toEqual(['b'])
+    stopB()
+    expect([...live]).toEqual(['a'])
+    stopA()
+    expect([...live]).toEqual([])
+  })
+})
+
+describe('stacked plugins', () => {
+  const on = (name: string) =>
+    promisePlugin({ name, module: 'OtpAutofill', method: 'startListening', cancel: 'stopListening', resolve: (m) => `${name}: ${m}` })
+
+  test('undos run in reverse order of install', () => {
+    const calls: string[] = []
+    const plugin = (name: string): SmsPlugin => ({ name, install: () => () => calls.push(name), deliver: () => 0 })
+    const stop = bridge(otpSetup().make([plugin('first'), plugin('second')]))
+    stop()
+    expect(calls).toEqual(['second', 'first'])
+  })
+
+  test('two plugins on one method: the first one wins, with a warning, and nothing is left behind', () =>
+    quiet(async (warn) => {
+      const { otp, make, wrapped } = otpSetup()
+      const tools = make([on('first'), on('second')])
+      const stop = bridge(tools)
+      expect(warn.mock.calls.join()).toMatch(/second.*OtpAutofill\.startListening.*first/)
+      const wait = otp.module.startListening()
+      expect(await sms(tools, 'hi')).toEqual({ via: ['first'], listeners: 1 })
+      expect(await wait).toBe('first: hi')
+      stop()
+      expect(wrapped()).toBe(false)
+      expect(otp.module.stopListening).toBe(otp.stop)
+    }))
+
+  test('restoring over and over adds no layers', () =>
+    quiet(async () => {
+      const { otp, make, wrapped } = otpSetup()
+      const tools = make([on('first'), on('second')])
+      const stop = bridge(tools)
+      for (let i = 0; i < 3; i++) await run(tools, 'device.restore')
+      void otp.module.startListening().catch(() => {})
+      expect(otp.start).toHaveBeenCalledTimes(1)
+      stop()
+      expect(wrapped()).toBe(false)
+      expect(otp.module.stopListening).toBe(otp.stop)
+    }))
+})
+
+describe('tools added after the bridge started', () => {
+  const late = () => {
+    const setup = otpSetup()
+    let on = false
+    const tools = () => (on ? setup.make() : {})
+    const stop = bridge(tools)
+    on = true
+    return { ...setup, tools: setup.make(), stop }
+  }
+
+  test('the first device.sms installs, says a running wait is not seen, and the stop undoes', async () => {
+    const { otp, tools, stop, wrapped } = late()
+    void otp.module.startListening().catch(() => {})
+    const first = await sms(tools)
+    expect(first).toMatchObject({ listeners: 0 })
+    expect(first.hint).toMatch(startAgain)
+    const next = otp.module.startListening()
+    expect(await sms(tools)).toEqual({ via: ['@avasapp/react-native-otp-autofill'], listeners: 1 })
+    expect(await next).toBe('Your code is 482913')
+    expect((await sms(tools)).hint).not.toMatch(startAgain)
+    stop()
+    expect(wrapped()).toBe(false)
+  })
+
+  test('bridge.restore installs too', async () => {
+    const { tools, stop, wrapped } = late()
+    await run(tools, 'device.restore')
+    expect(wrapped()).toBe(true)
+    stop()
+    expect(wrapped()).toBe(false)
+  })
+
+  test('with no bridge running nothing is installed', async () => {
+    const { make, wrapped } = otpSetup()
+    const tools = make()
+    await sms(tools)
+    await run(tools, 'device.restore')
+    expect(wrapped()).toBe(false)
+  })
+})
+
+describe('the start hook and rebuilt definitions', () => {
+  test('device.restore overridden: still installed at start', () => {
+    const { make, wrapped } = otpSetup()
+    bridge({ ...make(), 'device.restore': { run: () => ({}) } })
+    expect(wrapped()).toBe(true)
+  })
+
+  test('both tools carry it and it installs once', () => {
+    const install = mock(() => () => {})
+    bridge(otpSetup().make([{ name: 'once', install, deliver: () => 0 }]))
+    expect(install).toHaveBeenCalledTimes(1)
+  })
+
+  test('definitions rebuilt without it: the first device.sms installs', async () => {
+    const { make, wrapped } = otpSetup()
+    const rebuilt: Tools = Object.fromEntries(
+      Object.entries(make()).map(([name, def]) => [name, { run: (def as { run: ToolFn }).run }]),
+    )
+    bridge(rebuilt)
+    expect(wrapped()).toBe(false)
+    expect((await sms(rebuilt)).hint).toMatch(startAgain)
+    expect(wrapped()).toBe(true)
+  })
+})
+
+describe('promisePlugin leaves the method’s own behaviour alone', () => {
+  const setup = (start: () => unknown) => {
+    const stopWaiting = mock((..._args: unknown[]) => {})
+    const module = { start, stop: stopWaiting }
+    const plugin = promisePlugin({ name: 'p', module: 'M', method: 'start', cancel: 'stop', resolve: (m) => m })
+    const tools = deviceTools({ sms: { plugins: [plugin] }, reactNative: reactNative({ M: module }) as never })
+    bridge(tools)
+    return { module, tools, stopWaiting }
+  }
+
+  test('a synchronous throw stays synchronous', () => {
+    const { module } = setup(() => {
+      throw new Error('not linked')
+    })
+    let thrown: unknown
+    try {
+      void (module.start() as Promise<unknown>).catch(() => {})
+    } catch (error) {
+      thrown = error
+    }
+    expect(thrown).toMatchObject({ message: 'not linked' })
+  })
+
+  test('a result that is not a Promise comes back as it is, and nothing is pending', async () => {
+    const result = { id: 1 }
+    const { module, tools } = setup(() => result)
+    expect(module.start()).toBe(result)
+    expect(await sms(tools)).toMatchObject({ listeners: 0 })
+  })
+
+  test('cancel is called with no arguments after delivery', async () => {
+    const { module, tools, stopWaiting } = setup(() => new Promise(() => {}))
+    const wait = module.start() as Promise<unknown>
+    await sms(tools, 'hi')
+    expect(await wait).toBe('hi')
+    expect(stopWaiting.mock.calls).toEqual([[]])
+  })
+})
