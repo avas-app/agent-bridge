@@ -4,10 +4,14 @@ import { type Server, type Socket, createConnection, createServer } from 'node:n
 import { createInterface } from 'node:readline'
 import { type WebSocket, WebSocketServer } from 'ws'
 
-import type { AppPin } from '../client/connection'
+import { version } from '../../package.json'
+import type { AppPin, Connection } from '../client/connection'
+import { connectDaemon, type Link, requester } from '../client/daemon'
+import { openConnection, type OpenOptions } from '../client/open'
+import { encodeLine } from '../client/session/protocol'
 import { createGate } from './gate'
 import { isLoopback } from './loopback'
-import { type DeviceInfo, PROTOCOL_VERSION, type ResultMessage } from '../shared/protocol'
+import { type DeviceInfo, PROTOCOL_VERSION, type ResultMessage, type ToolInfo } from '../shared/protocol'
 import {
   type AppMessage,
   DAEMON_PORT,
@@ -16,12 +20,14 @@ import {
   type RefusalCode,
 } from '../shared/wire'
 import {
+  DAEMON_PROTOCOL,
   type DaemonPush,
   type DaemonRequest,
   type DaemonResponse,
   daemonSocket,
   matchesPin,
 } from './protocol'
+import { createSessions, isSessionOp } from './sessions'
 
 export type AppDaemonOptions = {
   /** Where apps connect. Default 127.0.0.1; any other address needs `token`. */
@@ -41,6 +47,8 @@ export type AppDaemonOptions = {
   helloMs?: number
   /** How long an app has to answer when a client attaches. Default 3 s. */
   attachMs?: number
+  /** Ask to exit after this long with no app, client or session. Default 0: never. */
+  idleMs?: number
 }
 
 export type AppDaemon = {
@@ -48,12 +56,17 @@ export type AppDaemon = {
   url: string
   port: number
   socket: string
+  /** Resolves when the daemon wants to be stopped: it was idle, or a client asked. */
+  exit: Promise<'idle' | 'asked'>
+  /** Stops every session, restoring each, then disconnects apps and clients. */
   stop: () => Promise<void>
 }
 
 type Client = {
   send: (message: DaemonResponse | DaemonPush) => void
   app?: App
+  /** Aborted once the client has left. */
+  gone: AbortSignal
   /** Drops a call still in flight, by the client's request id. */
   calls: Map<number, () => void>
 }
@@ -166,6 +179,26 @@ export async function runAppDaemon(options: AppDaemonOptions = {}): Promise<AppD
     !!pin.installId && !!d.installId && rivals.has(pair(pin.installId, d.installId))
   let seq = 0
 
+  let askExit: (why: 'idle' | 'asked') => void = () => {}
+  const exit = new Promise<'idle' | 'asked'>((resolve) => {
+    askExit = resolve
+  })
+  const sockets = new Set<Socket>()
+  let idleTimer: ReturnType<typeof setTimeout> | undefined
+  let stopping: Promise<void> | undefined
+  const quiet = () => !apps.size && !sockets.size && !sessions.count()
+  const rearm = () => {
+    clearTimeout(idleTimer)
+    if (!options.idleMs || stopping || !quiet()) return
+    idleTimer = setTimeout(() => {
+      if (quiet()) askExit('idle')
+    }, options.idleMs)
+  }
+  const sessions = createSessions({
+    connect: (o, onTools) => connectInProcess(o, onTools),
+    changed: () => rearm(),
+  })
+
   const toApp = (ws: WebSocket, message: DaemonMessage) => ws.send(JSON.stringify(message))
 
   const drop = (app: App, reason: string) => {
@@ -179,6 +212,7 @@ export async function runAppDaemon(options: AppDaemonOptions = {}): Promise<AppD
     for (const client of app.clients) client.send({ push: 'gone', reason: error })
     app.clients.clear()
     app.ws.terminate()
+    rearm()
   }
 
   /** Asks the app for its tools; false if it didn't answer in time. */
@@ -254,6 +288,7 @@ export async function runAppDaemon(options: AppDaemonOptions = {}): Promise<AppD
       const twins = [...apps.values()].filter((a) => matchesPin(a.device, pin))
       app = { ws, device, clients: new Set(), pending: new Map(), refreshed: new Set() }
       apps.set(device.deviceId, app)
+      rearm()
       if (!known.some((d) => matchesPin(d, pin))) known.push(device)
       toApp(ws, { type: 'welcome', protocolVersion: PROTOCOL_VERSION })
       log(`connected: ${label(device)}, ${device.tools.length} tools`)
@@ -328,18 +363,19 @@ export async function runAppDaemon(options: AppDaemonOptions = {}): Promise<AppD
     }
   }, options.heartbeatMs ?? 5000)
 
-  const handle = async (client: Client, req: DaemonRequest, gone: AbortSignal) => {
+  const handle = async (client: Client, req: DaemonRequest) => {
     if (req.op === 'list') {
       const { pin, waitMs } = req
       if (pin && waitMs && known.some((d) => matchesPin(d, pin))) {
         const back = () =>
           [...apps.values()].some((a) => matchesPin(a.device, pin) && !isRival(pin, a.device))
-        await waitUntil(arrivals, back, waitMs, gone)
+        await waitUntil(arrivals, back, waitMs, client.gone)
       }
       await Promise.all([...apps.values()].map((a) => a.probe))
       const devices = [...apps.values()].map((a) => a.device)
       const others = pin && devices.filter((d) => isRival(pin, d)).map((d) => d.deviceId)
-      client.send({ id: req.id, apps: devices, rivals: others, listening: url })
+      const daemon = { protocol: DAEMON_PROTOCOL, version, pid: process.pid, token: token !== undefined }
+      client.send({ id: req.id, apps: devices, rivals: others, listening: url, daemon })
     } else if (req.op === 'attach') {
       const app = apps.get(req.deviceId)
       const attachMs = options.attachMs ?? 3000
@@ -384,28 +420,118 @@ export async function runAppDaemon(options: AppDaemonOptions = {}): Promise<AppD
       toApp(app.ws, { ...call, type: 'call', id, to: undefined })
     } else if (req.op === 'cancel') {
       client.calls.get(req.request)?.()
+    } else if (isSessionOp(req)) {
+      await sessions.handle(client, req)
+    } else if (req.op === 'daemon.exit') {
+      const open = sessions.count()
+      if (open) {
+        client.send({ id: req.id, error: `${open} session${open === 1 ? ' is' : 's are'} open` })
+        return
+      }
+      // Before the reply, so no session can open on a daemon that agreed to go.
+      void sessions.stop()
+      client.send({ id: req.id })
+      askExit('asked')
     } else {
       const { id, op } = req as { id: number; op: string }
       client.send({ id, error: `Unknown request "${op}"` })
     }
   }
 
-  const sockets = new Set<Socket>()
+  const fail = (client: Client, id: number) => (error: unknown) =>
+    client.send({ id, error: error instanceof Error ? error.message : String(error) })
+
+  /** A client of this daemon with no socket, for the sessions it holds. */
+  const localLink = (signal: AbortSignal | undefined, onTools: (tools: ToolInfo[]) => void) => {
+    const gone = new AbortController()
+    const waiting = new Map<number, (res: DaemonResponse) => void>()
+    const pushes: Array<(push: DaemonPush) => void> = []
+    const closes: Array<() => void> = []
+    let id = 0
+    const client: Client = {
+      calls: new Map(),
+      gone: gone.signal,
+      // Later, as off a socket: a reply must not run inside the loop that sent it.
+      send: (message) =>
+        queueMicrotask(() => {
+          if (gone.signal.aborted) return
+          try {
+            if ('push' in message) {
+              if (message.push === 'tools') onTools(message.tools)
+              for (const listener of pushes) listener(message)
+              return
+            }
+            if (message.device) onTools(message.device.tools)
+            waiting.get(message.id)?.(message)
+            waiting.delete(message.id)
+          } catch (error) {
+            log(`in-process client: ${String(error)}`)
+          }
+        }),
+    }
+    const close = () => {
+      if (gone.signal.aborted) return
+      gone.abort()
+      signal?.removeEventListener('abort', close)
+      client.app?.clients.delete(client)
+      for (const forget of client.calls.values()) forget()
+      for (const [requestId, done] of waiting) done({ id: requestId, error: 'The daemon closed the connection' })
+      waiting.clear()
+      for (const listener of closes) listener()
+    }
+    const send: Link['send'] = (req, reply) => {
+      const request = { ...req, id: ++id } as DaemonRequest
+      if (gone.signal.aborted) {
+        reply({ id: request.id, error: 'The daemon closed the connection' })
+        return request.id
+      }
+      waiting.set(request.id, reply)
+      handle(client, request).catch(fail(client, request.id))
+      return request.id
+    }
+    const link: Link = {
+      send,
+      request: requester(send, close, 'in this process'),
+      cancel: (request) => {
+        if (waiting.delete(request)) client.calls.get(request)?.()
+      },
+      onPush: (listener) => pushes.push(listener),
+      onClose: (listener) => closes.push(listener),
+      opened: () => signal?.removeEventListener('abort', close),
+      close,
+    }
+    if (signal?.aborted) close()
+    else signal?.addEventListener('abort', close, { once: true })
+    return link
+  }
+
+  const connectInProcess = (
+    o: OpenOptions,
+    onTools: (tools: ToolInfo[]) => void,
+  ): Promise<Connection> =>
+    openConnection(o, (device, signal, pin) =>
+      connectDaemon(device, signal, pin, async (cut) => localLink(cut, onTools)),
+    )
+
   const server: Server = createServer((socket) => {
     sockets.add(socket)
     const gone = new AbortController()
     const client: Client = {
       calls: new Map(),
+      gone: gone.signal,
       send: (message) => {
-        if (!socket.destroyed) socket.write(`${JSON.stringify(message)}\n`)
+        if (!socket.destroyed) socket.write(encodeLine(message))
       },
     }
+    rearm()
     socket.on('error', () => {})
     socket.on('close', () => {
       sockets.delete(socket)
       client.app?.clients.delete(client)
       for (const forget of client.calls.values()) forget()
       gone.abort()
+      sessions.leave(client)
+      rearm()
     })
     const lines = createInterface({ input: socket })
     lines.on('error', () => {})
@@ -417,9 +543,7 @@ export async function runAppDaemon(options: AppDaemonOptions = {}): Promise<AppD
         socket.destroy()
         return
       }
-      handle(client, req, gone.signal).catch((error: unknown) => {
-        client.send({ id: req.id, error: error instanceof Error ? error.message : String(error) })
-      })
+      handle(client, req).catch(fail(client, req.id))
     })
   })
 
@@ -449,13 +573,17 @@ export async function runAppDaemon(options: AppDaemonOptions = {}): Promise<AppD
   }
   wss.on('error', (error) => log(`websocket server: ${error.message}`))
 
-  let stopping: Promise<void> | undefined
+  rearm()
   return {
     url,
     port,
     socket: socketFile,
+    exit,
     stop: () => {
       stopping ??= (async () => {
+        clearTimeout(idleTimer)
+        // While apps are still connected: a restore needs them.
+        await sessions.stop()
         for (const app of [...apps.values()]) drop(app, 'the daemon stopped')
         const closed = new Promise<void>((resolve) => server.close(() => resolve()))
         for (const socket of sockets) socket.end()

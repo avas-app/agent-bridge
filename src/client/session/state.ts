@@ -32,6 +32,8 @@ export type SessionState = {
   idleMs: number
   /** Whether the daemon runs an activity hook (a session started without one ignores a client's variable). */
   hook?: boolean
+  /** Set when the app daemon holds the session, so `pid` is the daemon's. */
+  host?: 'daemon'
 }
 
 /** The directory of the nearest package.json at or above `from`, else `from`. */

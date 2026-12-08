@@ -42,6 +42,8 @@ export type ActivityHookOptions = {
   command?: string
   /** Fall back to $AGENT_BRIDGE_ON_ACTIVITY when there is no command. Default true. */
   useEnv?: boolean
+  /** The environment the command runs in. Default: this process's. */
+  env?: Record<string, string>
   /** The project directory the command runs in. */
   cwd: string
   /** Where the first failure is reported, once. */
@@ -100,7 +102,7 @@ export function createActivityHook(
           stdio: 'ignore',
           windowsHide: true,
           env: {
-            ...process.env,
+            ...(options.env ?? process.env),
             AB_HOOK_COMMAND: command,
             AB_HOOK_CWD: options.cwd,
             AB_HOOK_MS: String(killAfter),

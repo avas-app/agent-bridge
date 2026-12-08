@@ -14,10 +14,10 @@ import { runRepl } from '../../client/repl'
 import { connectSession } from '../../client/session/client'
 import { runSessionDaemon } from '../../client/session/daemon'
 import { startMcpServer } from '../../mcp/server'
-import type { DeviceInfo } from '../../shared/protocol'
 import { type AppDaemon, runAppDaemon, waitUntil } from '../server'
 import { daemonSocket } from '../protocol'
 import { connectDaemon } from '../../client/daemon'
+import { type FakeOptions, startFakeApp } from './fake-app'
 
 const stateDir = mkdtempSync(join(tmpdir(), 'ab-daemon-'))
 const previous = process.env.AGENT_BRIDGE_STATE_DIR
@@ -45,64 +45,9 @@ async function daemon(options: Parameters<typeof runAppDaemon>[0] = {}) {
   return d
 }
 
-type FakeOptions = Partial<DeviceInfo> & { token?: string; origin?: string; deaf?: boolean }
-
-let apps = 0
-/** An app speaking the protocol over `ws`, as a native client would. */
-function fakeApp(d: AppDaemon, { token, origin, deaf, ...device }: FakeOptions = {}) {
-  const info: DeviceInfo = {
-    deviceId: `app${++apps}`,
-    name: 'Demo',
-    platform: 'ios',
-    protocol: 1,
-    runtime: 'ios',
-    tools: [{ name: 'who' }, { name: 'bridge.ping' }, { name: 'bridge.restore' }],
-    ...device,
-  }
-  const ws = new WebSocket(d.url, origin ? { origin } : undefined)
-  const received: Array<Record<string, any>> = []
-  const closed = new Promise<void>((resolve) => ws.once('close', () => resolve()))
-  let muted = deaf
-  const welcomed = new Promise<void>((resolve, reject) => {
-    ws.on('error', reject)
-    ws.once('close', () => reject(new Error(received.at(-1)?.message ?? 'closed')))
-    ws.on('open', () =>
-      ws.send(JSON.stringify({ type: 'hello', protocolVersion: 1, ...(token && { token }), device: info })),
-    )
-    ws.on('message', (data) => {
-      const m = JSON.parse(String(data))
-      received.push(m)
-      if (m.type === 'welcome') resolve()
-      if (muted) return
-      if (m.type === 'listTools') ws.send(JSON.stringify({ type: 'toolsChanged', tools: info.tools }))
-      if (m.type !== 'call' || m.tool === 'hang') return
-      const reply = { type: 'result', id: m.id, from: info.deviceId, ms: 0 }
-      ws.send(
-        JSON.stringify(
-          info.tools.some((t) => t.name === m.tool)
-            ? { ...reply, ok: true, value: m.tool === 'who' ? { id: info.deviceId, args: m.args } : 'ok' }
-            : { ...reply, ok: false, error: `Unknown tool "${m.tool}"` },
-        ),
-      )
-    })
-  })
-  welcomed.catch(() => {})
-  const app = {
-    info,
-    ws,
-    received,
-    welcomed,
-    closed,
-    mute: () => {
-      muted = true
-    },
-    send: (m: unknown) => ws.send(JSON.stringify(m)),
-    close: async () => {
-      ws.close()
-      await closed
-    },
-  }
-  cleanups.push(() => ws.terminate())
+const fakeApp = (d: Pick<AppDaemon, 'url'>, options?: FakeOptions) => {
+  const app = startFakeApp(d, options)
+  cleanups.push(() => app.ws.terminate())
   return app
 }
 
