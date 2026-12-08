@@ -11,3 +11,5 @@ class AgentBridgeSmsPackage : BaseReactPackage() {
 
   override fun getReactModuleInfoProvider() = ReactModuleInfoProvider { emptyMap() }
 }
+
+internal class Delivery
