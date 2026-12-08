@@ -36,8 +36,8 @@ export type DeviceToolsOptions = {
   navigation?: import('../expo-router').NavigationLike
   /** Adds `device.setTime`, which fakes `Date.now()` and `new Date()` app-wide. Off by default. */
   time?: boolean
-  /** Adds `device.sms`, which fakes an incoming OTP SMS for SMS libraries. Off by default. */
-  sms?: boolean
+  /** Adds `device.sms`, which fakes an incoming OTP SMS for SMS libraries. `true` uses `defaultSmsPlugins`. Off by default. */
+  sms?: boolean | { plugins?: readonly import('./sms-plugins').SmsPlugin[] }
   /** Override where Linking, AppState and the emitter come from. For tests. */
   reactNative?: ReactNativeLike
 }
@@ -47,6 +47,8 @@ export type Area = {
   tools: Tools
   pending: () => Record<string, unknown> | null
   restore: () => Record<string, unknown>
+  /** Runs when the bridge starts; what it returns runs when the bridge stops. */
+  start?: () => () => void
 }
 
 // On globalThis, so a reloaded module (Fast Refresh) still sees what is faked
@@ -63,6 +65,7 @@ export type DeviceState = {
   emitting?: boolean
   RealDate?: DateConstructor
   offsetMs?: number
+  smsUndos?: (() => void)[]
 }
 
 export function deviceState(): DeviceState {

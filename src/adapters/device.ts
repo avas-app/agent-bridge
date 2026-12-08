@@ -1,3 +1,4 @@
+import { ON_BRIDGE_START } from '../runtime/lifecycle'
 import type { Tools } from '../runtime/types'
 import { appStateArea } from './device/app-state'
 import { clockArea } from './device/clock'
@@ -7,6 +8,15 @@ import { offlineArea } from './device/offline'
 import { smsArea } from './device/sms'
 import { type Area, type DeviceToolsOptions, loadReactNative } from './device/types'
 
+export {
+  defaultSmsPlugins,
+  emitterPlugin,
+  expoEventPlugin,
+  otpAutofillPlugin,
+  promisePlugin,
+  type SmsContext,
+  type SmsPlugin,
+} from './device/sms-plugins'
 export type { DeviceToolsOptions, NetInfoLike, NotificationsLike, ReactNativeLike } from './device/types'
 
 /**
@@ -23,7 +33,8 @@ export function deviceTools(options: DeviceToolsOptions = {}): Tools {
   ]
   if (options.Notifications) areas.push(notificationArea(rn, options.Notifications))
   if (options.time) areas.push(clockArea())
-  if (options.sms) areas.push(smsArea(rn))
+  const sms = options.sms ? smsArea(rn, options.sms === true ? undefined : options.sms.plugins) : undefined
+  if (sms) areas.push(sms)
 
   const tools: Tools = Object.assign({}, ...areas.map((a) => a.tools))
   tools['device.restore'] = {
@@ -38,5 +49,6 @@ export function deviceTools(options: DeviceToolsOptions = {}): Tools {
       return { ...Object.assign({}, ...results), restored: results.some((r) => Boolean(r.restored)) }
     },
   }
+  if (sms?.start) Object.assign(tools['device.restore'] as object, { [ON_BRIDGE_START]: sms.start })
   return tools
 }

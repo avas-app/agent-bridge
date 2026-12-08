@@ -1,29 +1,5 @@
-import type { Area, ReactNativeLike, SmsNativeModule } from './types'
-
-type Emitter = { emit: (event: string, payload: unknown) => void; listenerCount?: (event: string) => number }
-
-type Target = {
-  library: string
-  event: string
-  /** Expo module that emits the event. Without it, React Native's DeviceEventEmitter does. */
-  expoModule?: string
-  payload: (message: string) => unknown
-}
-
-// Each payload is what the library's own Android code sends to JS.
-const TARGETS: Target[] = [
-  { library: 'react-native-otp-verify', event: 'com.faizalshap.otpVerify:otpReceived', payload: (m) => m },
-  { library: '@eabdullazyanov/react-native-sms-user-consent', event: 'AKV_SMS_RETRIEVED', payload: (m) => ({ sms: m }) },
-  { library: '@peacechen/react-native-otp-autocomplete', event: 'com.jmlavoier.otpAutocomplete:otpReceived', payload: (m) => m },
-  { library: 'expo-otp-autofill', event: 'onOtpReceived', expoModule: 'ExpoOtpAutofill', payload: (m) => ({ message: m }) },
-  {
-    library: 'expo-sms-retriever',
-    event: 'onMessage',
-    expoModule: 'SmsRetriever',
-    // The library's own getOTP takes the first number, even when it isn't the code.
-    payload: (m) => ({ value: m, otp: /\b\d+\b/.exec(m)?.[0] ?? null }),
-  },
-]
+import { defaultSmsPlugins, type SmsPlugin } from './sms-plugins'
+import { type Area, deviceState, type ReactNativeLike, type SmsNativeModule } from './types'
 
 const NATIVE_MODULE = 'AgentBridgeSms'
 
@@ -32,30 +8,54 @@ const EMULATOR = "on an Android emulator, send a real SMS instead: adb -s <emula
 const nothingHeard = (linked: boolean) =>
   linked
     ? `Nothing heard it: start the app's SMS listener first; no receiver it knows is registered (see registered), so pass receiver to pick one, or ${EMULATOR}`
-    : `Nothing heard it: start the app's SMS listener first. Libraries that return a Promise or use a Codegen event need the AgentBridgeSms native module (an Android debug dev build); otherwise, ${EMULATOR}`
+    : `Nothing heard it: start the app's SMS listener first. Codegen-event libraries, and Promise ones without a plugin, need the AgentBridgeSms native module (an Android debug dev build); otherwise, ${EMULATOR}`
 
-function emit(rn: ReactNativeLike, message: string) {
-  const expo = (globalThis as { expo?: { modules?: Record<string, Emitter | undefined> } }).expo?.modules
+function deliver(plugins: readonly SmsPlugin[], reactNative: ReactNativeLike, message: string) {
   const via: string[] = []
   let listeners = 0
-  for (const { library, event, expoModule, payload } of TARGETS) {
-    const target: Emitter | undefined = expoModule ? expo?.[expoModule] : rn.DeviceEventEmitter
-    if (typeof target?.emit !== 'function') continue
-    const count = target.listenerCount?.(event)
-    target.emit(event, payload(message))
-    // Without a count there is no telling whether anything heard it.
+  for (const plugin of plugins) {
+    const count = plugin.deliver(message, { reactNative })
     if (!count) continue
-    via.push(library)
+    via.push(plugin.name)
     listeners += count
   }
   return { via, listeners }
 }
 
+function disarm() {
+  const st = deviceState()
+  const undos = st.smsUndos ?? []
+  delete st.smsUndos
+  for (const undo of undos) undo()
+}
+
+function arm(plugins: readonly SmsPlugin[], rn: () => ReactNativeLike) {
+  disarm()
+  const undos: (() => void)[] = []
+  deviceState().smsUndos = undos
+  for (const plugin of plugins) {
+    try {
+      const undo = plugin.install?.({ reactNative: rn() })
+      if (undo) undos.push(undo)
+    } catch (error) {
+      console.warn(`[agent-bridge] the SMS plugin ${plugin.name} did not install`, error)
+    }
+  }
+}
+
 /** `device.sms`: fake an incoming OTP SMS for the app's SMS libraries. */
-export function smsArea(rn: () => ReactNativeLike): Area {
+export function smsArea(rn: () => ReactNativeLike, plugins: readonly SmsPlugin[] = defaultSmsPlugins): Area {
   return {
     pending: () => null,
-    restore: () => ({}),
+    restore: () => {
+      // Undone and installed again: the bridge stays up, and the app's next wait still has to be seen.
+      if (deviceState().smsUndos) arm(plugins, rn)
+      return {}
+    },
+    start: () => {
+      arm(plugins, rn)
+      return disarm
+    },
     tools: {
       'device.sms': {
         description:
@@ -72,7 +72,7 @@ export function smsArea(rn: () => ReactNativeLike): Area {
           const native = rn().TurboModuleRegistry?.get(NATIVE_MODULE) as SmsNativeModule | null | undefined
           const result = await native?.deliver(message, receiver ?? null)
           const failed = result?.failed?.length ? result.failed : undefined
-          // A receiver that threw may have done part of its work, so no JS emit on top.
+          // A receiver that threw may have done part of its work, so no plugins on top.
           if (result && (result.delivered.length || failed))
             return {
               via: result.delivered.map((name) => `native:${name}`),
@@ -80,11 +80,11 @@ export function smsArea(rn: () => ReactNativeLike): Area {
               ...(failed && { failed }),
               ...(!result.delivered.length && { hint: 'The receiver threw (see failed)' }),
             }
-          // A named receiver means only that one, so no JS emit.
+          // A named receiver means only that one, so no plugins.
           if (receiver && result)
             return { via: [], listeners: 0, registered: result.registered, hint: `No receiver matched ${receiver}` }
 
-          const heard = emit(rn(), message)
+          const heard = deliver(plugins, rn(), message)
           return {
             ...heard,
             ...(result && { registered: result.registered }),
