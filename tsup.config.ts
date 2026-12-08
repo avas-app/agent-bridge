@@ -67,7 +67,7 @@ export default defineConfig([
   },
   // On the agent's machine: the client library and the CLI.
   {
-    entry: { 'client/index': 'src/client/index.ts', cli: 'src/cli.ts', bin: 'src/bin.ts' },
+    entry: { 'client/index': 'src/client/index.ts', cli: 'src/cli.ts', daemon: 'src/daemon/main.ts', bin: 'src/bin.ts' },
     format: ['esm'],
     dts: { entry: { 'client/index': 'src/client/index.ts' } },
     target: 'node20',

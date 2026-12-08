@@ -55,8 +55,9 @@ type Execve = (file: string, args: string[], env: NodeJS.ProcessEnv) => never
 /**
  * Re-runs the CLI on Bun when it's installed: about half the memory of Node for
  * the same code. `process.execve` replaces this process, so Node's memory is freed.
+ * `smol` trades some speed for a smaller heap.
  */
-export function handOffToBun(binPath: string): void {
+export function handOffToBun(binPath: string, smol = false): void {
   const execve = (process as { execve?: Execve }).execve
   const bun = bunToRunOn({
     env: process.env,
@@ -68,9 +69,40 @@ export function handOffToBun(binPath: string): void {
   })
   if (!bun || !execve) return
   try {
-    execve(bun, [bun, binPath, ...process.argv.slice(2)], { ...process.env, AGENT_BRIDGE_NODE: process.execPath })
+    execve(bun, [bun, ...(smol ? ['--smol'] : []), binPath, ...process.argv.slice(2)], { ...process.env, AGENT_BRIDGE_NODE: process.execPath })
   } catch {
     // execve failed before replacing us: carry on with Node.
+  }
+}
+
+const SEMI_SPACE = '--max-semi-space-size=1'
+
+/** The Node flags to re-run with for a smaller heap, or null to carry on as is. */
+export function leanNodeArgs(h: Omit<HandoffEnv, 'isExecutable'>): string[] | null {
+  if (h.isBun || !h.hasExecve || h.platform === 'win32') return null
+  // Flags the user chose stay as they are; ours also lands here, so this can't loop.
+  if (h.execArgv.length || /max[-_]semi[-_]space/.test(h.env.NODE_OPTIONS ?? '')) return null
+  return [SEMI_SPACE]
+}
+
+/**
+ * Re-runs the CLI on this Node with a small young generation, about 10 MB less.
+ * V8 reads the size at start-up, so `v8.setFlagsFromString` is too late.
+ */
+export function trimNodeMemory(binPath: string): void {
+  const execve = (process as { execve?: Execve }).execve
+  const flags = leanNodeArgs({
+    env: process.env,
+    platform: process.platform,
+    execArgv: process.execArgv,
+    isBun: !!process.versions.bun,
+    hasExecve: typeof execve === 'function',
+  })
+  if (!flags || !execve) return
+  try {
+    execve(process.execPath, [process.execPath, ...flags, binPath, ...process.argv.slice(2)], process.env)
+  } catch {
+    // execve failed before replacing us: carry on without the flag.
   }
 }
 

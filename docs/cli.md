@@ -154,6 +154,8 @@ Add `"--metro", "host:port"` to the args when Metro isn't on `localhost:8081`, a
 
 ## Runtime
 
+`agent-bridge daemon` loads only the daemon's code and keeps a small heap: `bun --smol`, or `node --max-semi-space-size=1` when it stays on Node (not on Windows, before Node 22.15, or when Node was started with flags).
+
 When [Bun](https://bun.sh) 1.2 or newer is on `PATH`, the CLI runs itself on Bun: the daemon, sessions and the MCP server then use about half the memory (roughly 35–55 MB a process instead of 65–80 MB). It needs Node 22.15 or newer (`process.execve`). It stays on Node on Windows, when Node is started with flags or `NODE_OPTIONS`, and with `AGENT_BRIDGE_RUNTIME=node`. Only absolute `PATH` folders outside `node_modules` count, so a project's own `bun` is never picked up; an older Bun hands the run back to Node.
 
 ## From code
