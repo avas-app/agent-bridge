@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test'
 
-import { bunToRunOn, type HandoffEnv, MIN_BUN, olderThan } from '../runtime-handoff'
+import { bunToRunOn, type HandoffEnv, leanNodeArgs, MIN_BUN, olderThan } from '../runtime-handoff'
 
 const base = (over: Partial<HandoffEnv> = {}): HandoffEnv => ({
   env: { PATH: '/usr/bin:/home/me/.bun/bin' },
@@ -63,4 +63,19 @@ test('compares Bun versions', () => {
   expect(olderThan('1.2.0', MIN_BUN)).toBe(false)
   expect(olderThan('1.10.0', '1.2.0')).toBe(false)
   expect(olderThan('0.9', '1.2.0')).toBe(true)
+})
+
+test('trims the Node heap once, and leaves chosen flags alone', () => {
+  expect(leanNodeArgs(base())).toEqual(['--max-semi-space-size=1'])
+  expect(leanNodeArgs(base({ execArgv: ['--max-semi-space-size=1'] }))).toBeNull()
+  expect(leanNodeArgs(base({ execArgv: ['--inspect'] }))).toBeNull()
+  expect(leanNodeArgs(base({ env: { NODE_OPTIONS: '--max_semi_space_size=8' } }))).toBeNull()
+  expect(leanNodeArgs(base({ env: { NODE_OPTIONS: '--require ./proxy.cjs' } }))).not.toBeNull()
+  expect(leanNodeArgs(base({ env: { AGENT_BRIDGE_RUNTIME: 'node' } }))).not.toBeNull()
+})
+
+test('needs execve to trim the Node heap', () => {
+  expect(leanNodeArgs(base({ hasExecve: false }))).toBeNull()
+  expect(leanNodeArgs(base({ platform: 'win32' }))).toBeNull()
+  expect(leanNodeArgs(base({ isBun: true }))).toBeNull()
 })
