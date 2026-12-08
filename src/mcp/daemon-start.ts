@@ -46,7 +46,12 @@ export type DaemonStart = {
 }
 
 async function startAndOpen(options: DaemonStart): Promise<Link> {
-  const exited = (options.spawn ?? spawnDaemon)()
+  let exited: Promise<false>
+  try {
+    exited = (options.spawn ?? spawnDaemon)()
+  } catch (error) {
+    throw new NoDaemonSessions(`can't start the daemon (${(error as Error).message})`)
+  }
   let deadline = Date.now() + (options.startMs ?? START_MS)
   let gone = false
   void exited.then(() => {
@@ -97,12 +102,13 @@ export async function openSessionDaemon(options: DaemonStart): Promise<Link> {
   let res = await hello(link)
   if (!outdated(res, options.version)) return link
   const replaceable =
-    res.daemon && !res.daemon.token && res.listening === `ws://127.0.0.1:${DAEMON_PORT}`
+    options.start && res.daemon && !res.daemon.token && res.listening === `ws://127.0.0.1:${DAEMON_PORT}`
   const exited =
     replaceable &&
     (await link.request({ op: 'daemon.exit' }).then(
       () => true,
-      () => false,
+      // Closed under us: another client asked first.
+      (error: Error) => /closed the connection/.test(error.message),
     ))
   link.close()
   if (exited) {

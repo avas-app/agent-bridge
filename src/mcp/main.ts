@@ -1,6 +1,5 @@
 // `agent-bridge mcp` as a thin front for a session the app daemon holds.
-import { createRequire } from 'node:module'
-
+import { version } from '../../package.json'
 import type { ConnectOptions } from '../client/index'
 import { runMain } from '../shared/run-main'
 import { leanMcpFlags } from './args'
@@ -15,7 +14,6 @@ const options: ConnectOptions = {
   transport: flags.transport as ConnectOptions['transport'],
   timeoutMs: flags.timeout ? Number(flags.timeout) : undefined,
 }
-const { version } = createRequire(import.meta.url)('../package.json') as { version: string }
 
 runMain(() =>
   serveMcp(

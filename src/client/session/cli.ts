@@ -9,6 +9,7 @@ import { ACTIVITY_ENV } from '../activity-hook'
 import { openLink } from '../daemon'
 import { explicitMetro, metroHost } from '../discover'
 import { sessionRequest } from './client'
+import { type SessionFlags, sessionFor } from './pick'
 import { runSessionDaemon } from './daemon'
 import {
   type SessionState,
@@ -17,7 +18,6 @@ import {
   isAlive,
   listSessions,
   parseDuration,
-  pickSession,
   readSession,
   sessionFiles,
   writePrivate,
@@ -25,34 +25,7 @@ import {
 
 export const DAEMON_COMMAND = '__session-daemon'
 
-export type SessionFlags = {
-  metro?: string
-  device?: string
-  transport?: string
-  timeout?: string
-  name?: string
-  idle?: string
-  keep?: boolean
-  'on-activity'?: string
-  'dry-run'?: boolean
-  session?: string
-  'no-session'?: boolean
-}
-
-/** The session `call`, `tools`, `repl` and `run` should go through, or null to connect directly. */
-export function sessionFor(
-  flags: SessionFlags,
-  skip?: (session: SessionState) => boolean,
-): SessionState | null {
-  if (flags['no-session']) return null
-  return pickSession({
-    name: flags.session ?? process.env.AGENT_BRIDGE_SESSION,
-    metro: explicitMetro(flags.metro),
-    device: flags.device,
-    transport: flags.transport,
-    skip,
-  })
-}
+export { sessionFor, type SessionFlags }
 
 const describeRestore = (restore: ResultMessage | null | undefined) => {
   if (!restore) return 'App state kept (--keep).'

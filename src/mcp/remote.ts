@@ -1,13 +1,13 @@
 // The MCP's side of a session the app daemon holds. Keep this import graph small: it is the thin entry.
 import { ACTIVITY_ENV, createActivityHook, sessionHookWarning, withActivityHook } from '../client/activity-hook'
-import type { Link } from '../client/daemon-link'
+import type { Link, LinkReply } from '../client/daemon-link'
 import { metroHost } from '../client/discover'
 import type { AgentBridge, ConnectOptions } from '../client/index'
 import { connectSession } from '../client/session/client'
 import { SessionLinkError, timedResult } from '../client/session/link'
 import { type SessionFlags, sessionFor } from '../client/session/pick'
 import { projectRoot, readSession } from '../client/session/state'
-import type { DaemonPush, DaemonResponse } from '../daemon/protocol'
+import type { DaemonPush } from '../daemon/protocol'
 import type { ResultMessage } from '../shared/protocol'
 import { NoDaemonSessions, openSessionDaemon } from './daemon-start'
 import { sessionStopped } from './serve'
@@ -90,11 +90,9 @@ export function createRemoteConnector(
 
   /** The raw reply, whatever it says; a session's own error is not the link's. */
   const send = (on: Link, request: Parameters<Link['send']>[0]) =>
-    new Promise<DaemonResponse & { linkLost?: boolean }>((resolve) => {
-      const done = (res: DaemonResponse) =>
-        resolve(closedLinks.has(on) ? { ...res, linkLost: true } : res)
-      if (closedLinks.has(on)) done({ id: 0, error: 'The daemon closed the connection' })
-      else on.send(request, done)
+    new Promise<LinkReply>((resolve) => {
+      if (closedLinks.has(on)) resolve({ id: 0, error: 'The daemon closed the connection', linkLost: true })
+      else on.send(request, resolve)
     })
 
   const open = async (background: boolean): Promise<void> => {
@@ -133,7 +131,8 @@ export function createRemoteConnector(
     }
     const on = link as Link
     const name = session as string
-    const info = await send(on, { op: 'session.tools', session: name })
+    // `info`, as connectSession does: `session.tools` waits out a reconnect, and this runs on every look.
+    const info = await send(on, { op: 'session.info', session: name })
     if (info.error || !info.device || !info.transport) {
       if (info.linkLost) throw new SessionLinkError(info.error as string)
       throw new Error(info.error ?? `Session "${name}" sent no device`)

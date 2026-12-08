@@ -3,7 +3,7 @@ import { parseArgs } from 'node:util'
 import type { AppDaemonFlags } from './cli'
 
 /**
- * The flags of a plain `daemon [--host] [--port] [--token]` run, which the small
+ * The flags of a plain `daemon [--host] [--port] [--token] [--idle]` run, which the small
  * entry can serve; null for everything else, which the full CLI handles.
  */
 export function leanDaemonFlags(argv: readonly string[]): AppDaemonFlags | null {
@@ -11,7 +11,7 @@ export function leanDaemonFlags(argv: readonly string[]): AppDaemonFlags | null 
   try {
     return parseArgs({
       args: argv.slice(1),
-      options: { host: { type: 'string' }, port: { type: 'string' }, token: { type: 'string' } },
+      options: { host: { type: 'string' }, port: { type: 'string' }, token: { type: 'string' }, idle: { type: 'string' } },
     }).values
   } catch {
     return null
