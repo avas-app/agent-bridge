@@ -78,6 +78,8 @@ jobs:
           echo "$out" | grep -q AGENT_BRIDGE_NATIVE_RUNTIME
 
   android-sms:
+    needs: changes
+    if: needs.changes.outputs.android == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
