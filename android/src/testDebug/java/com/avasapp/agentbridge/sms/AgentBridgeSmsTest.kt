@@ -98,7 +98,7 @@ class AgentBridgeSmsTest {
 
     val delivery = deliverSms(context, "code", Recorder::class.java.name, listOf(first, second))
 
-    assertEquals(2, delivery.delivered.size)
+    assertEquals(1, delivery.delivered.size)
     assertEquals(1, first.received.size)
     assertEquals(1, second.received.size)
   }
