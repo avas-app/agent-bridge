@@ -10,3 +10,5 @@ examples/ios/*.xcodeproj
 examples/ios/Generated
 examples/ios/DerivedData
 android/build
+scripts/android-sms-harness/.gradle
+scripts/android-sms-harness/build

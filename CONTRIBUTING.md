@@ -5,6 +5,7 @@ bun install
 bun run check   # typecheck, tests, build, release gates, and a consumer typecheck
 ```
 
+- After changing `android/`, run `native/android/gradlew -p scripts/android-sms-harness verify` (JDK 17 and an Android SDK): it builds the module, runs its Kotlin tests and checks the release build holds only the empty stub.
 - Tests live next to the code in `__tests__`. Client changes need a test against the fake Metro in `src/client/__tests__/fake-metro.ts`.
 - A new adapter goes in `src/adapters/`, with a production stub in `src/noop/`, an entry in `entries/`, and a subpath in `package.json`. `bun run check:gates` fails if the stub misses an export.
 - Anything users would notice gets a changeset: `bun run changeset`.
