@@ -21,6 +21,8 @@ export type OpenOptions = {
    * doesn't leave CDP no time. Default 15 s.
    */
   timeoutMs?: number
+  /** How long Expo's socket waits for hello replies. Default 600 ms. */
+  discoveryMs?: number
   /** Abort the attempt, closing any socket it opened. */
   signal?: AbortSignal
 }
@@ -102,7 +104,7 @@ async function openThroughMetro(
   if (want !== 'cdp') {
     try {
       return await phase(options, (signal) =>
-        connectExpo(metro, options.device, undefined, signal, options.pin),
+        connectExpo(metro, options.device, options.discoveryMs, signal, options.pin),
       )
     } catch (error) {
       if (want === 'expo' || options.signal?.aborted) throw error

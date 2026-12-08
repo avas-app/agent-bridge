@@ -51,6 +51,10 @@ export type DaemonOptions = {
   adoptRetryMs?: number
   /** Longest one bridge.adopt call may take. Default: `timeoutMs`, at least 3.5 s (a persisted store may wait 2 s to hydrate). */
   adoptTimeoutMs?: number
+  /** Longest a bridge.ping may take. Default 1.5 s. */
+  pingMs?: number
+  /** How long each connect over Expo's socket waits for hello replies. Default 600 ms. */
+  discoveryMs?: number
   /** Shell command run after calls, at most once a minute. Default: $AGENT_BRIDGE_ON_ACTIVITY. */
   onActivity?: string
 }
@@ -185,6 +189,7 @@ export async function runSessionDaemon(
       device: options.device,
       pin,
       transport: options.transport,
+      discoveryMs: options.discoveryMs,
       ...(signal && { signal, timeoutMs: attemptMs }),
     })
   const claim = (c: Connection) => {
@@ -414,8 +419,9 @@ export async function runSessionDaemon(
     }
   }
 
-  const ping = (ms = 1500) =>
-    send('bridge.ping', [], Math.min(ms, 1500)).then(
+  const pingMs = options.pingMs ?? 1500
+  const ping = (ms = pingMs) =>
+    send('bridge.ping', [], Math.min(ms, pingMs)).then(
       (r) => {
         if (r.ok) seen(r)
         return r.ok

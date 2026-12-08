@@ -205,6 +205,9 @@ async function fakeApp(
   return app
 }
 
+/** Short discovery and ping windows: the fake app answers on localhost at once. */
+const FAST = { discoveryMs: 50, pingMs: 200 }
+
 let dir = ''
 /** The first mmkv.get on any fake app loses its reply. */
 let getDropped = false
@@ -232,6 +235,7 @@ describe('session daemon', () => {
   test('serves calls on one connection; stop runs bridge.restore', async () => {
     const { metro, app } = await setup()
     const daemon = await runSessionDaemon({
+      ...FAST,
       name: 'one',
       metro,
       idleMs: 0,
@@ -267,6 +271,7 @@ describe('session daemon', () => {
   test('the health ping leaves app errors for the next real call', async () => {
     const { metro, app } = await setup()
     const daemon = await runSessionDaemon({
+      ...FAST,
       name: 'pinged',
       metro,
       idleMs: 0,
@@ -288,6 +293,7 @@ describe('session daemon', () => {
     const { metro } = await setup()
     const marks = join(dir, 'marks')
     const daemon = await runSessionDaemon({
+      ...FAST,
       name: 'hooked',
       metro,
       idleMs: 0,
@@ -320,11 +326,11 @@ describe('session daemon', () => {
 
   test('the session state says whether the daemon has an activity hook', async () => {
     const { metro } = await setup()
-    const hooked = await runSessionDaemon({ name: 'with', metro, idleMs: 0, healthMs: 0, project: dir, onActivity: 'true' })
+    const hooked = await runSessionDaemon({ ...FAST, name: 'with', metro, idleMs: 0, healthMs: 0, project: dir, onActivity: 'true' })
     expect(hooked.state.hook).toBe(true)
     expect(JSON.parse(readFileSync(sessionFiles('with', dir).state, 'utf8')).hook).toBe(true)
     await hooked.stop(true)
-    const plain = await runSessionDaemon({ name: 'without', metro, idleMs: 0, healthMs: 0, project: dir })
+    const plain = await runSessionDaemon({ ...FAST, name: 'without', metro, idleMs: 0, healthMs: 0, project: dir })
     cleanups.push(() => plain.stop(true))
     expect(plain.state.hook).toBe(false)
   })
@@ -333,6 +339,7 @@ describe('session daemon', () => {
     const { metro } = await setup()
     expect(metro).not.toBe('localhost:8081')
     const daemon = await runSessionDaemon({
+      ...FAST,
       name: 'custom',
       metro,
       idleMs: 0,
@@ -353,6 +360,7 @@ describe('session daemon', () => {
       ['second', b.metro],
     ] as const) {
       const daemon = await runSessionDaemon({
+      ...FAST,
         name,
         metro,
         idleMs: 0,
@@ -391,6 +399,7 @@ describe('session daemon', () => {
   test('passes a 2 MB result through the socket whole', async () => {
     const { metro } = await setup()
     const daemon = await runSessionDaemon({
+      ...FAST,
       name: 'big',
       metro,
       idleMs: 0,
@@ -407,6 +416,7 @@ describe('session daemon', () => {
   test('tears down after the idle period, restoring first', async () => {
     const { metro, app } = await setup()
     const daemon = await runSessionDaemon({
+      ...FAST,
       name: 'idle',
       metro,
       idleMs: 150,
@@ -421,6 +431,7 @@ describe('session daemon', () => {
   test('an app without bridge.restore answers stop with Unknown tool', async () => {
     const { metro, app } = await setup({ restore: false })
     const daemon = await runSessionDaemon({
+      ...FAST,
       name: 'k',
       metro,
       idleMs: 0,
@@ -434,6 +445,7 @@ describe('session daemon', () => {
   test('refuses a second session for an app that already has one', async () => {
     const { metro, app } = await setup()
     const daemon = await runSessionDaemon({
+      ...FAST,
       name: 'owner',
       metro,
       idleMs: 0,
@@ -441,10 +453,10 @@ describe('session daemon', () => {
     })
     cleanups.push(() => daemon.stop(true))
     await expect(
-      runSessionDaemon({ name: 'other', metro, idleMs: 0, healthMs: 0 }),
+      runSessionDaemon({ ...FAST, name: 'other', metro, idleMs: 0, healthMs: 0 }),
     ).rejects.toThrow('already belongs to session "owner"')
     await expect(
-      runSessionDaemon({ name: 'owner', metro, idleMs: 0, healthMs: 0 }),
+      runSessionDaemon({ ...FAST, name: 'owner', metro, idleMs: 0, healthMs: 0 }),
     ).rejects.toThrow('"owner" is already running')
     // --keep: no restore.
     expect(await daemon.stop(true)).toBeNull()
@@ -454,6 +466,7 @@ describe('session daemon', () => {
   test('notices a reload between calls with the health ping', async () => {
     const { metro, app } = await setup()
     const daemon = await runSessionDaemon({
+      ...FAST,
       name: 'health',
       metro,
       idleMs: 0,
@@ -473,13 +486,14 @@ describe('session daemon', () => {
   test('re-discovers a reloaded app and retries; reports an app that is gone', async () => {
     const { metro, app } = await setup()
     const daemon = await runSessionDaemon({
+      ...FAST,
       name: 're',
       metro,
       idleMs: 0,
       healthMs: 0,
     })
     cleanups.push(() => daemon.stop(true))
-    const bridge = await connectSession({ name: 're', timeoutMs: 300 })
+    const bridge = await connectSession({ name: 're', timeoutMs: 200 })
     cleanups.push(bridge.close)
     expect(await bridge.call('store.get', 1)).toEqual([1])
 
@@ -497,13 +511,14 @@ describe('session daemon', () => {
   test('never reconnects to another app; waits for the one it started on', async () => {
     const { metro, app } = await setup()
     const daemon = await runSessionDaemon({
+      ...FAST,
       name: 'pinned',
       metro,
       idleMs: 0,
       healthMs: 0,
     })
     cleanups.push(() => daemon.stop(true))
-    const bridge = await connectSession({ name: 'pinned', timeoutMs: 300 })
+    const bridge = await connectSession({ name: 'pinned', timeoutMs: 200 })
     cleanups.push(bridge.close)
     expect(await bridge.call('store.get', 1)).toEqual([1])
 
@@ -530,6 +545,7 @@ describe('session daemon', () => {
   test('the health ping does not move a session to another app either', async () => {
     const { metro, app } = await setup()
     const daemon = await runSessionDaemon({
+      ...FAST,
       name: 'pinned-health',
       metro,
       idleMs: 0,
@@ -550,6 +566,7 @@ describe('session daemon', () => {
   test('a reconnect skips an app that belongs to another session', async () => {
     const { metro, app } = await setup()
     const first = await runSessionDaemon({
+      ...FAST,
       name: 'first',
       metro,
       idleMs: 0,
@@ -560,6 +577,7 @@ describe('session daemon', () => {
     const twin = await fakeApp(metro, 'dev-2')
     cleanups.push(() => twin.ws.close())
     const second = await runSessionDaemon({
+      ...FAST,
       name: 'second',
       metro,
       device: 'dev-2',
@@ -569,7 +587,7 @@ describe('session daemon', () => {
     cleanups.push(() => second.stop(true))
 
     app.ws.close()
-    const bridge = await connectSession({ name: 'first', timeoutMs: 300 })
+    const bridge = await connectSession({ name: 'first', timeoutMs: 200 })
     cleanups.push(bridge.close)
     await expect(bridge.call('demo.set')).rejects.toThrow(
       'belongs to session "second"',
@@ -586,6 +604,7 @@ describe('session daemon', () => {
     cleanups.push(() => twin.ws.close())
     await expect(
       runSessionDaemon({
+      ...FAST,
         name: 'loose',
         metro,
         device: 'fake',
@@ -597,6 +616,7 @@ describe('session daemon', () => {
       '2 apps match "fake"; narrow --device. Matching: Fake App (ios, dev-1); Fake App (ios, dev-2)',
     )
     const exact = await runSessionDaemon({
+      ...FAST,
       name: 'exact',
       metro,
       device: 'dev-2',
@@ -619,6 +639,7 @@ describe('session daemon', () => {
   ) {
     const { metro, app } = await setup(options.app)
     const daemon = await runSessionDaemon({
+      ...FAST,
       name,
       metro,
       idleMs: 0,
@@ -628,7 +649,7 @@ describe('session daemon', () => {
     cleanups.push(() => daemon.stop(true))
     const bridge = await connectSession({
       name,
-      timeoutMs: options.timeoutMs ?? 300,
+      timeoutMs: options.timeoutMs ?? 200,
     })
     cleanups.push(bridge.close)
     return { metro, app, daemon, bridge }
@@ -802,9 +823,9 @@ describe('session daemon', () => {
     again.onCall = (tool, args) => {
       if (tool === 'screen.waitFor') seen.push(args)
     }
-    await bridge.call('screen.waitFor', 'Done', { timeoutMs: 8000 }).catch(() => {})
+    await bridge.call('screen.waitFor', 'Done', { timeoutMs: 500 }).catch(() => {})
     const opts = (seen[0] as unknown[] | undefined)?.[1] as { timeoutMs: number } | undefined
-    expect(opts?.timeoutMs).toBeLessThan(8000)
+    expect(opts?.timeoutMs).toBeLessThan(500)
     expect(opts?.timeoutMs).toBeGreaterThan(0)
   }, 15_000)
 
@@ -1026,7 +1047,7 @@ describe('session daemon', () => {
       setTimeout(async () => {
         const next = await fakeApp(metro, 'dev-2', { loadId: 'load-2' })
         cleanups.push(() => next.ws.close())
-      }, 600)
+      }, 200)
     }
 
     test('is not run again when its reply is lost; the next call waits for the new bridge', async () => {
@@ -1039,7 +1060,7 @@ describe('session daemon', () => {
       setTimeout(async () => {
         const next = await fakeApp(metro, 'dev-2', { loadId: 'load-2' })
         cleanups.push(() => next.ws.close())
-      }, 600)
+      }, 200)
       const next = await bridge.timed('store.get', 1)
       expect(next.value).toEqual([1])
       expect(next.notice).toBe(LOST)
@@ -1056,7 +1077,7 @@ describe('session daemon', () => {
     }, 20_000)
 
     test('says the app is reloading when the bridge never comes back', async () => {
-      const { app, bridge } = await session('gone', { reloadWaitMs: 1000 })
+      const { app, bridge } = await session('gone', { reloadWaitMs: 300 })
       expect(await bridge.call('app.reload')).toEqual({ reloading: true })
       app.ws.close()
       await expect(bridge.call('store.get', 1)).rejects.toThrow(
@@ -1070,14 +1091,15 @@ describe('session daemon', () => {
     async function hung(name: string, healthMs = 0) {
       const { metro, app, fake } = await setup()
       const daemon = await runSessionDaemon({
+      ...FAST,
         name,
         metro,
         idleMs: 0,
         healthMs,
-        attemptMs: 1000,
+        attemptMs: 300,
       })
       cleanups.push(() => daemon.stop(true))
-      const bridge = await connectSession({ name, timeoutMs: 300 })
+      const bridge = await connectSession({ name, timeoutMs: 200 })
       cleanups.push(bridge.close)
       expect(await bridge.call('store.get', 1)).toEqual([1])
       fake.live.hangList = true
@@ -1092,7 +1114,7 @@ describe('session daemon', () => {
       const gone = /app not connected|The app is gone/
       await expect(bridge.call('store.get', 2)).rejects.toThrow(gone)
       await expect(bridge.call('store.get', 3)).rejects.toThrow(gone)
-      expect(Date.now() - t0).toBeLessThan(9000)
+      expect(Date.now() - t0).toBeLessThan(2700)
     }, 15_000)
 
     test('stop completes while the reconnect is stuck', async () => {
@@ -1102,7 +1124,7 @@ describe('session daemon', () => {
       )
       const stopped = await Promise.race([
         daemon.stop(),
-        new Promise((r) => setTimeout(() => r('hung'), 4000)),
+        new Promise((r) => setTimeout(() => r('hung'), 2000)),
       ])
       expect(stopped).not.toBe('hung')
       expect(await daemon.done).toBe('stop')
@@ -1117,7 +1139,7 @@ describe('session daemon', () => {
       await fake.close()
       const stopped = await Promise.race([
         daemon.stop(true),
-        new Promise((r) => setTimeout(() => r('hung'), 4000)),
+        new Promise((r) => setTimeout(() => r('hung'), 2000)),
       ])
       expect(stopped).not.toBe('hung')
     }, 10_000)
@@ -1152,6 +1174,7 @@ describe('session daemon', () => {
   test('a slow tool times out without a retry while the app still answers', async () => {
     const { metro, app } = await setup()
     const daemon = await runSessionDaemon({
+      ...FAST,
       name: 'slow',
       metro,
       idleMs: 0,
@@ -1270,7 +1293,7 @@ describe('session CLI', () => {
       await new Promise((r) => setTimeout(r, 20))
     expect(isAlive(pid)).toBe(false)
     expect(run('session', 'list').stdout).toContain('No sessions.')
-  })
+  }, 15_000)
 
   test('sessions from another project are ignored unless selected', () => {
     const fake = (name: string, project: string, metro: string) =>
@@ -1507,9 +1530,9 @@ describe('restores across a reload', () => {
     const opts = { restore: false, extra: withStorage } as const
     const first = await fakeApp(metro.metro, 'dev-1', { ...opts, loadId: 'load-1' })
     cleanups.push(() => first.ws.close())
-    const daemon = await runSessionDaemon({ name: 'rl', metro: metro.metro, idleMs: 0, healthMs: 0 })
+    const daemon = await runSessionDaemon({ ...FAST, name: 'rl', metro: metro.metro, idleMs: 0, healthMs: 0 })
     cleanups.push(() => daemon.stop(true))
-    const bridge = await connectSession({ name: 'rl', timeoutMs: 1000 })
+    const bridge = await connectSession({ name: 'rl', timeoutMs: 200 })
     cleanups.push(bridge.close)
 
     await bridge.call('mmkv.set', 'kv', 'token', 'fake')
@@ -1551,9 +1574,9 @@ describe('restores across a reload', () => {
     const opts = { restore: false, extra: withSet } as const
     const first = await fakeApp(metro.metro, 'dev-1', { ...opts, loadId: 'load-1' })
     cleanups.push(() => first.ws.close())
-    const daemon = await runSessionDaemon({ name: 'rl3', metro: metro.metro, idleMs: 0, healthMs: 0 })
+    const daemon = await runSessionDaemon({ ...FAST, name: 'rl3', metro: metro.metro, idleMs: 0, healthMs: 0 })
     cleanups.push(() => daemon.stop(true))
-    const bridge = await connectSession({ name: 'rl3', timeoutMs: 1000 })
+    const bridge = await connectSession({ name: 'rl3', timeoutMs: 200 })
     cleanups.push(bridge.close)
     await bridge.call('store.call', 'auth', 'bump')
     first.ws.close()
@@ -1574,9 +1597,9 @@ describe('restores across a reload', () => {
     const opts = { restore: false, extra: withStorage, ...extraOpts } as const
     const first = await fakeApp(metro.metro, 'dev-1', { ...opts, loadId: 'load-1' })
     cleanups.push(() => first.ws.close())
-    const daemon = await runSessionDaemon({ name, metro: metro.metro, idleMs: 0, healthMs: 0, adoptRetryMs: 0, ...daemonOpts })
+    const daemon = await runSessionDaemon({ ...FAST, name, metro: metro.metro, idleMs: 0, healthMs: 0, adoptRetryMs: 0, ...daemonOpts })
     cleanups.push(() => daemon.stop(true))
-    const bridge = await connectSession({ name, timeoutMs: 1000 })
+    const bridge = await connectSession({ name, timeoutMs: 200 })
     cleanups.push(bridge.close)
     return { metro, opts, first, daemon, bridge }
   }
@@ -1696,7 +1719,7 @@ describe('restores across a reload', () => {
 
   test('stop: a restore whose reply was lost is repeated only if something is still pending', async () => {
     for (const changed of [false, true]) {
-      const { metro, daemon, first } = await setup(`rl-lost-restore-${changed}`, { restore: false }, { timeoutMs: 1000 })
+      const { metro, daemon, first } = await setup(`rl-lost-restore-${changed}`, { restore: false }, { timeoutMs: 200 })
       first.ws.close()
       const a = await fakeApp(metro.metro, 'dev-a', { dropOnce: ['bridge.restore'], loadId: 'load-1', extra: undefined })
       cleanups.push(() => a.ws.close())
@@ -1735,9 +1758,9 @@ describe('restores across a reload', () => {
     const opts = { restore: false, extra: withStorage } as const
     const first = await fakeApp(metro.metro, 'dev-1', { ...opts, loadId: 'load-1' })
     cleanups.push(() => first.ws.close())
-    const daemon = await runSessionDaemon({ name: 'rl2', metro: metro.metro, idleMs: 0, healthMs: 0 })
+    const daemon = await runSessionDaemon({ ...FAST, name: 'rl2', metro: metro.metro, idleMs: 0, healthMs: 0 })
     cleanups.push(() => daemon.stop(true))
-    const bridge = await connectSession({ name: 'rl2', timeoutMs: 1000 })
+    const bridge = await connectSession({ name: 'rl2', timeoutMs: 200 })
     cleanups.push(bridge.close)
     await bridge.call('mmkv.set', 'kv', 'token', 'fake')
     first.ws.close()
@@ -1789,9 +1812,9 @@ describe('restores across a reload', () => {
     const opts = { restore: false, extra: lateStore } as const
     const first = await fakeApp(metro.metro, 'dev-1', { ...opts, loadId: 'load-1' })
     cleanups.push(() => first.ws.close())
-    const daemon = await runSessionDaemon({ name: 'rl-late', metro: metro.metro, idleMs: 0, healthMs: 0, adoptRetryMs: 50 })
+    const daemon = await runSessionDaemon({ ...FAST, name: 'rl-late', metro: metro.metro, idleMs: 0, healthMs: 0, adoptRetryMs: 50 })
     cleanups.push(() => daemon.stop(true))
-    const bridge = await connectSession({ name: 'rl-late', timeoutMs: 8000 })
+    const bridge = await connectSession({ name: 'rl-late', timeoutMs: 500 })
     cleanups.push(bridge.close)
     await bridge.call('store.set', 'auth', { token: 'demo-store' })
     first.ws.close()
@@ -1810,9 +1833,9 @@ describe('restores across a reload', () => {
     const opts = { restore: false, extra: lateStore } as const
     const first = await fakeApp(metro.metro, 'dev-1', { ...opts, loadId: 'load-1' })
     cleanups.push(() => first.ws.close())
-    const daemon = await runSessionDaemon({ name: 'rl-mid', metro: metro.metro, idleMs: 0, healthMs: 0, adoptRetryMs: 60_000 })
+    const daemon = await runSessionDaemon({ ...FAST, name: 'rl-mid', metro: metro.metro, idleMs: 0, healthMs: 0, adoptRetryMs: 60_000 })
     cleanups.push(() => daemon.stop(true))
-    const bridge = await connectSession({ name: 'rl-mid', timeoutMs: 8000 })
+    const bridge = await connectSession({ name: 'rl-mid', timeoutMs: 500 })
     cleanups.push(bridge.close)
     await bridge.call('store.set', 'auth', { token: 'demo-store' })
     first.ws.close()
@@ -1881,6 +1904,7 @@ describe('dials persistence', () => {
     const applies: string[] = []
     const { metro, app } = await setup({ extra: fakeDials(applies) })
     const daemon = await runSessionDaemon({
+      ...FAST,
       name: 'dials',
       metro,
       project,
@@ -1912,7 +1936,7 @@ describe('dials persistence', () => {
 
     // A new session for the same project applies the file on connect.
     applies.length = 0
-    const next = await runSessionDaemon({ name: 'dials2', metro, project, idleMs: 0, healthMs: 0 })
+    const next = await runSessionDaemon({ ...FAST, name: 'dials2', metro, project, idleMs: 0, healthMs: 0 })
     cleanups.push(() => next.stop(true))
     await until(() => applies.length > 0)
     expect(applies).toHaveLength(1)
@@ -1922,7 +1946,7 @@ describe('dials persistence', () => {
     const project = mkdtempSync(join(tmpdir(), 'ab-project-'))
     cleanups.push(() => rmSync(project, { recursive: true, force: true }))
     const { metro } = await setup({ extra: fakeDials([], true) })
-    const daemon = await runSessionDaemon({ name: 'dials3', metro, project, idleMs: 0, healthMs: 0 })
+    const daemon = await runSessionDaemon({ ...FAST, name: 'dials3', metro, project, idleMs: 0, healthMs: 0 })
     cleanups.push(() => daemon.stop(true))
     const bridge = await connectSession({ metro })
     cleanups.push(bridge.close)
@@ -1953,7 +1977,7 @@ describe('dials persistence', () => {
       JSON.stringify({ x: { value: 1, original: 0, type: 'number', history: [], updatedAt: 1 } }),
     )
     const { metro } = await setup()
-    const daemon = await runSessionDaemon({ name: 'nodials', metro, project, idleMs: 0, healthMs: 0 })
+    const daemon = await runSessionDaemon({ ...FAST, name: 'nodials', metro, project, idleMs: 0, healthMs: 0 })
     cleanups.push(() => daemon.stop(true))
     await new Promise((r) => setTimeout(r, 200))
     const bridge = await connectSession({ metro })
