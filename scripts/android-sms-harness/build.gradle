@@ -12,6 +12,13 @@ ext {
 def reactNativeVersion = "0.86.3"
 
 subprojects {
+  tasks.withType(Test).configureEach {
+    testLogging {
+      events "passed", "skipped", "failed"
+      exceptionFormat "full"
+    }
+  }
+
   // The module names react-android without a version; in an app, React Native's Gradle plugin sets it.
   configurations.configureEach {
     resolutionStrategy.eachDependency {
