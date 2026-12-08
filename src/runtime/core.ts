@@ -6,6 +6,7 @@ import { builtinTools } from './builtin-tools'
 import { cdpTransport } from './cdp-transport'
 import { installRootTracking } from './commit-hook'
 import { type Host, setHost } from './host'
+import { startToolHooks } from './lifecycle'
 import { loadId } from './load-id'
 import { startLogCapture } from './logs'
 import { createRegistry } from './registry'
@@ -58,12 +59,14 @@ export function startBridge(
     webSocket: host.webSocket,
     dispatch: (call) => registry.dispatch(call, deviceId),
   }
+  const stopHooks = startToolHooks(userTools)
   const stops = (options.transports ?? [cdpTransport()]).map((t) =>
     t.start(context),
   )
   return () => {
     for (const stop of stops) stop()
     logs.stop()
+    stopHooks()
   }
 }
 

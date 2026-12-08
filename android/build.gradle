@@ -1,0 +1,37 @@
+apply plugin: "com.android.library"
+
+// The Kotlin plugin comes from the app's root buildscript, as in the React Native and Expo templates.
+if (project.extensions.findByName("kotlin") == null) {
+  apply plugin: "org.jetbrains.kotlin.android"
+}
+
+def fromApp = { name, fallback -> rootProject.ext.has(name) ? rootProject.ext.get(name) : fallback }
+
+android {
+  namespace "com.avasapp.agentbridge.sms"
+  compileSdk fromApp("compileSdkVersion", 36)
+
+  defaultConfig {
+    minSdkVersion fromApp("minSdkVersion", 24)
+  }
+
+  compileOptions {
+    sourceCompatibility JavaVersion.VERSION_17
+    targetCompatibility JavaVersion.VERSION_17
+  }
+}
+
+// Kotlin must target what Java does, or Gradle fails on inconsistent JVM targets.
+tasks.withType(org.jetbrains.kotlin.gradle.tasks.KotlinCompile).configureEach {
+  compilerOptions.jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17)
+}
+
+dependencies {
+  implementation "com.facebook.react:react-android"
+  // compileOnly: an app without an OTP library mustn't gain Play Services from us.
+  debugCompileOnly "com.google.android.gms:play-services-auth-api-phone:18.3.0"
+
+  testImplementation "junit:junit:4.13.2"
+  testImplementation "org.robolectric:robolectric:4.15.1"
+  testImplementation "com.google.android.gms:play-services-auth-api-phone:18.3.0"
+}

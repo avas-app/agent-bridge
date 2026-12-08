@@ -9,6 +9,7 @@ export type ReactNativeLike = {
   AppState: { currentState: string }
   DeviceEventEmitter: { emit: Fn; listenerCount?: Fn }
   Platform?: { OS: string }
+  TurboModuleRegistry?: { get: Fn }
 }
 
 /** `@react-native-community/netinfo`'s default export. */
@@ -16,6 +17,15 @@ export type NetInfoLike = { refresh?: Fn }
 
 /** `expo-notifications`. Only its default action id is read. */
 export type NotificationsLike = { DEFAULT_ACTION_IDENTIFIER?: string }
+
+/** The optional Android module (`AgentBridgeSms`) that calls the app's own SMS receivers. */
+export type SmsNativeModule = {
+  /** `receiver` null picks receivers of known libraries. Resolves with the classes it called, all registered ones and the ones that threw. */
+  deliver: (
+    message: string,
+    receiver: string | null,
+  ) => Promise<{ delivered: string[]; registered: string[]; failed?: { receiver: string; error: string }[] }>
+}
 
 export type DeviceToolsOptions = {
   /** NetInfo, so `device.offline` also flips it. Leave out if the app has none. */
@@ -26,6 +36,8 @@ export type DeviceToolsOptions = {
   navigation?: import('../expo-router').NavigationLike
   /** Adds `device.setTime`, which fakes `Date.now()` and `new Date()` app-wide. Off by default. */
   time?: boolean
+  /** Adds `device.sms`, which fakes an incoming OTP SMS for SMS libraries. `true` uses `defaultSmsPlugins`. Off by default. */
+  sms?: boolean | { plugins?: readonly import('./sms-plugins').SmsPlugin[] }
   /** Override where Linking, AppState and the emitter come from. For tests. */
   reactNative?: ReactNativeLike
 }
@@ -35,11 +47,15 @@ export type Area = {
   tools: Tools
   pending: () => Record<string, unknown> | null
   restore: () => Record<string, unknown>
+  /** Runs when the bridge starts; what it returns runs when the bridge stops. */
+  start?: () => () => void
 }
 
 // On globalThis, so a reloaded module (Fast Refresh) still sees what is faked
 // and puts back the real function, not a patched copy.
 const KEY = Symbol.for('@avasapp/agent-bridge/device')
+
+type SmsOwner = { plugins: readonly import('./sms-plugins').SmsPlugin[]; reactNative: () => ReactNativeLike }
 
 export type DeviceState = {
   initialUrl?: string
@@ -51,6 +67,9 @@ export type DeviceState = {
   emitting?: boolean
   RealDate?: DateConstructor
   offsetMs?: number
+  /** One per running bridge that wants SMS plugins; the newest one's are installed. */
+  smsOwners?: SmsOwner[]
+  smsInstalled?: { plugins: SmsOwner['plugins']; undos: (() => void)[] }
 }
 
 export function deviceState(): DeviceState {
