@@ -24,6 +24,7 @@ class PublicApiTest {
         AgentBridge.log(LogLevel.WARN, "careful")
         AgentBridge.log(LogLevel.ERROR, "broke", IllegalStateException())
         val started: Boolean = AgentBridge.isStarted
+        val interceptor: okhttp3.Interceptor = AgentBridge.okHttpInterceptor()
         AgentBridge.stop()
     }
 }

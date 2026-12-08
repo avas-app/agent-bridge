@@ -4,6 +4,7 @@ import android.content.Context
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
+import okhttp3.Interceptor
 
 public enum class LogLevel { ERROR, WARN }
 
@@ -15,6 +16,9 @@ public object AgentBridge {
     @JvmStatic
     @JvmOverloads
     public fun start(context: Context, url: String? = null, token: String? = null, name: String? = null) {}
+
+    @JvmStatic
+    public fun okHttpInterceptor(): Interceptor = Interceptor { chain -> chain.proceed(chain.request()) }
 
     @JvmStatic
     public fun stop() {}

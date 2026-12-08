@@ -16,8 +16,11 @@ import android.widget.TextView
 
 /** Reads a subtree the View walk can't see into, such as a Compose host. */
 internal interface SubtreeEngine {
-    /** True when this engine took the view and everything under it. */
-    fun collect(view: View, walk: Walk): Boolean
+    /** True when this engine took the view itself. Its child views are left to [descend]. */
+    fun collect(view: View, walk: Walk, descend: (View, Walk) -> Unit): Boolean
+
+    /** Whether something this engine started is still moving. */
+    fun busy(): Boolean = false
 }
 
 /** Where a walk is, and what it has collected. */
@@ -36,6 +39,9 @@ internal class Walk(
 
 /** Maps pixels of one window to dp in the app window's coordinates. */
 internal class Window(val density: Float, val offsetX: Int, val offsetY: Int) {
+    fun rectOf(left: Float, top: Float, right: Float, bottom: Float) =
+        Rect(((left + offsetX) / density).toDouble(), ((top + offsetY) / density).toDouble(), ((right - left) / density).toDouble(), ((bottom - top) / density).toDouble())
+
     fun rectOf(view: View): Rect {
         val at = IntArray(2)
         view.getLocationInWindow(at)
@@ -151,7 +157,8 @@ internal class ViewEngine(
     private val roots: () -> List<View> = { windowRoots() },
     private val extensions: List<SubtreeEngine> = emptyList(),
 ) : ScreenSource {
-    override fun busy(): Boolean = roots().any { it.visibility == View.VISIBLE && it.isLayoutRequested }
+    override fun busy(): Boolean =
+        roots().any { it.visibility == View.VISIBLE && it.isLayoutRequested } || extensions.any { it.busy() }
 
     override fun collect(): Collected {
         val windows = roots().filter { it.isAttachedToWindow }
@@ -184,7 +191,7 @@ internal class ViewEngine(
     }
 
     private fun walk(view: View, at: Walk) {
-        if (extensions.any { it.collect(view, at) }) return
+        if (extensions.any { it.collect(view, at, ::walk) }) return
         val hidden = at.hidden ||
             view.visibility != View.VISIBLE ||
             view.alpha == 0f ||
