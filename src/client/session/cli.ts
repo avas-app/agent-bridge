@@ -6,6 +6,7 @@ import { resolve } from 'node:path'
 import type { ResultMessage } from '../../shared/protocol'
 import type { TransportName } from '../connection'
 import { ACTIVITY_ENV } from '../activity-hook'
+import { openLink } from '../daemon'
 import { explicitMetro, metroHost } from '../discover'
 import { sessionRequest } from './client'
 import { runSessionDaemon } from './daemon'
@@ -176,6 +177,20 @@ const describePending = (pending: Record<string, unknown>) =>
     )
     .join('\n')
 
+async function stopThroughDaemon(state: SessionState, keep: boolean) {
+  try {
+    const link = await openLink()
+    try {
+      const res = await link.request({ op: 'session.stop', session: state.name, keep }, 60_000)
+      return `Stopped session "${state.name}". ${describeRestore(res.restore)}`
+    } finally {
+      link.close()
+    }
+  } catch (error) {
+    return `Session "${state.name}" didn't stop: ${error instanceof Error ? error.message : String(error)}`
+  }
+}
+
 async function stop(flags: SessionFlags) {
   const state = chosen(flags)
   const dryRun = !!flags['dry-run']
@@ -189,6 +204,11 @@ async function stop(flags: SessionFlags) {
     console.log(
       `Dry run failed: ${res?.error ?? `session "${state.name}" didn't answer`}. Nothing was stopped or restored; check \`agent-bridge session list\`.`,
     )
+    return
+  }
+  if ((!res || res.error) && state.host === 'daemon') {
+    // `pid` is the whole daemon, so no SIGTERM: ask it over its own socket.
+    console.log(await stopThroughDaemon(state, !!flags.keep))
     return
   }
   if (!res || res.error) {
@@ -233,7 +253,7 @@ function list() {
       ? `${formatDuration(s.lastCallAt + s.idleMs - Date.now())} left`
       : 'no idle limit'
     console.log(
-      `${s.name.padEnd(12)} ${s.device.name}  ${s.transport}  ${s.metro}  ${left}  pid ${s.pid}`,
+      `${s.name.padEnd(12)} ${s.device.name}  ${s.transport}  ${s.metro}  ${left}  ${s.host === 'daemon' ? 'daemon ' : ''}pid ${s.pid}`,
     )
   }
 }

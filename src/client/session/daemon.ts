@@ -5,7 +5,7 @@ import { createInterface } from 'node:readline'
 import type { ResultMessage } from '../../shared/protocol'
 import { ACTIVITY_ENV } from '../activity-hook'
 import { metroHost } from '../discover'
-import { type SessionRequest, encodeLine } from './protocol'
+import { type SessionRequest, type SessionResponse, encodeLine } from './protocol'
 import { type SessionOptions, openSession } from './session'
 import {
   type SessionState,
@@ -42,8 +42,25 @@ export type DaemonOptions = Pick<
   onActivity?: string
 }
 
+/**
+ * What the app daemon changes about a session it holds. It also stops the
+ * session from reading this process's environment or throwing out of a callback.
+ */
+export type Hosting = {
+  open: NonNullable<SessionOptions['open']>
+  /** Sessions this process holds, which may have no state file yet. */
+  others: () => SessionState[]
+  onClaim: (state: SessionState) => void
+  onClose: (reason: string) => void
+  /** Asked once connected: true leaves the app untouched and fails the open. */
+  abandoned: () => boolean
+  hook?: { command: string; env: Record<string, string> }
+}
+
 export type SessionDaemon = {
   state: SessionState
+  /** Answers one request, as a client of the socket would get it. */
+  request: (req: SessionRequest) => Promise<SessionResponse>
   /** Tears down: bridge.restore unless `keep`, then close and remove the socket. */
   stop: (keep?: boolean) => Promise<ResultMessage | null>
   /** Resolves with the reason ("stop", "idle", a signal) once torn down. */
@@ -57,6 +74,7 @@ export type SessionDaemon = {
  */
 export async function runSessionDaemon(
   options: DaemonOptions,
+  host?: Hosting,
 ): Promise<SessionDaemon> {
   const name = checkName(options.name)
   const dir = stateDir()
@@ -65,6 +83,17 @@ export async function runSessionDaemon(
   const running = readSession(name, dir)
   if (running)
     throw new Error(`Session "${name}" is already running (pid ${running.pid})`)
+
+  const guard = <A extends unknown[]>(fn: (...args: A) => void) =>
+    host
+      ? (...args: A) => {
+          try {
+            fn(...args)
+          } catch (error) {
+            console.error(`session "${name}": ${String(error)}`)
+          }
+        }
+      : fn
 
   const clients = new Set<Socket>()
   const closeClients = () => {
@@ -83,32 +112,49 @@ export async function runSessionDaemon(
       } catch {
         return
       }
+      if (!req || typeof req !== 'object') return
       const res = await session.handle(req)
       if (!socket.writableEnded) socket.write(encodeLine(res))
       if (req.op === 'stop' && !req.dryRun) closeClients()
     })
   })
+  if (host) server.on('error', () => {})
 
   const session = await openSession({
     ...options,
     name,
     metro: metroHost(options.metro),
     project: options.project ?? projectRoot(),
-    onActivity: options.onActivity ?? process.env[ACTIVITY_ENV],
+    onActivity: host
+      ? host.hook?.command
+      : (options.onActivity ?? process.env[ACTIVITY_ENV]),
+    onActivityEnv: host?.hook?.env,
     pid: process.pid,
     socket: files.socket,
-    others: () => listSessions(dir),
-    log: (text) =>
+    open: host?.open,
+    others: () => [...(host?.others() ?? []), ...listSessions(dir)],
+    onClaim: host?.onClaim,
+    log: guard((text: string) =>
       appendFileSync(files.log, `${new Date().toISOString()} ${text}\n`, {
         mode: 0o600,
       }),
-    onStateChange: (state) =>
+    ),
+    onStateChange: guard((state: SessionState) =>
       writePrivate(files.state, JSON.stringify(state, null, 2)),
-    onClose: () => {
-      server.close()
-      removeSessionFiles(name, dir)
+    ),
+    onClose: (reason) => {
+      guard(() => {
+        server.close()
+        removeSessionFiles(name, dir)
+      })()
+      guard(() => host?.onClose(reason))()
     },
   })
+  if (host) session.state.host = 'daemon'
+  if (host?.abandoned()) {
+    session.discard()
+    throw new Error(`Opening session "${name}" was abandoned`)
+  }
 
   // Done once the clients have their answers (or after 2 s regardless).
   const done = session.done.then(
@@ -142,6 +188,11 @@ export async function runSessionDaemon(
 
   return {
     state: session.state,
+    request: async (req) => {
+      const res = await session.handle(req)
+      if (req.op === 'stop' && !req.dryRun) closeClients()
+      return res
+    },
     stop: async (keep = false) => {
       const restore = await session.stop(keep)
       closeClients()

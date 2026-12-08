@@ -11,6 +11,7 @@ import {
 import type { CallMessage, DeviceInfo, ResultMessage } from '../shared/protocol'
 import { type AppPin, type Connection, createPending, describePin, newCallId } from './connection'
 import { pickOne } from './discover'
+import { encodeLine } from './session/protocol'
 
 /** A failure on the daemon's side of discovery; Metro hints don't apply to it. */
 export class DaemonError extends Error {}
@@ -25,7 +26,7 @@ const REJOIN_MS = 3000
 
 type Request = DaemonRequest extends infer R ? (R extends DaemonRequest ? Omit<R, 'id'> : never) : never
 
-type Link = {
+export type Link = {
   request: (req: Request, waitMs?: number) => Promise<DaemonResponse>
   send: (req: Request, reply: (res: DaemonResponse) => void) => number
   /** Stops waiting for the reply to a `call`, and tells the daemon to. */
@@ -37,7 +38,23 @@ type Link = {
   close: () => void
 }
 
-function openLink(signal?: AbortSignal): Promise<Link> {
+/** `send` as a promise that rejects on an error reply, or if none comes in time. */
+export const requester =
+  (send: Link['send'], giveUp: () => void, where: string): Link['request'] =>
+  (req, waitMs = 0) =>
+    new Promise((done, fail) => {
+      const timer = setTimeout(() => {
+        fail(new NoDaemon(`The daemon ${where} didn't answer`))
+        giveUp()
+      }, REPLY_MS + waitMs)
+      send(req, (res) => {
+        clearTimeout(timer)
+        if (res.error) fail(new DaemonError(res.error))
+        else done(res)
+      })
+    })
+
+export function openLink(signal?: AbortSignal): Promise<Link> {
   const path = daemonSocket()
   return new Promise((resolve, reject) => {
     const socket = createConnection(path)
@@ -51,7 +68,7 @@ function openLink(signal?: AbortSignal): Promise<Link> {
     const send: Link['send'] = (req, reply) => {
       const id = ++seq
       waiting.set(id, reply)
-      socket.write(`${JSON.stringify({ ...req, id })}\n`)
+      socket.write(encodeLine({ ...req, id }))
       return id
     }
     const cancel: Link['cancel'] = (request) => {
@@ -83,18 +100,7 @@ function openLink(signal?: AbortSignal): Promise<Link> {
       resolve({
         send,
         cancel,
-        request: (req, waitMs = 0) =>
-          new Promise((done, fail) => {
-            const timer = setTimeout(() => {
-              fail(new NoDaemon(`The daemon on ${path} didn't answer`))
-              socket.destroy()
-            }, REPLY_MS + waitMs)
-            send(req, (res) => {
-              clearTimeout(timer)
-              if (res.error) fail(new DaemonError(res.error))
-              else done(res)
-            })
-          }),
+        request: requester(send, () => socket.destroy(), `on ${path}`),
         onPush: (listener) => pushes.push(listener),
         onClose: (listener) => closes.push(listener),
         opened: () => signal?.removeEventListener('abort', abort),
@@ -128,8 +134,9 @@ export async function connectDaemon(
   device?: string,
   signal?: AbortSignal,
   pin?: AppPin,
+  open: (signal?: AbortSignal) => Promise<Link> = openLink,
 ): Promise<Connection> {
-  const link = await openLink(signal)
+  const link = await open(signal)
   try {
     const listed = await link.request(
       pin ? { op: 'list', pin, waitMs: REJOIN_MS } : { op: 'list' },
@@ -173,7 +180,9 @@ export async function connectDaemon(
       else if (push.push === 'event') for (const listener of events) listener(push.name, push.data)
     })
     link.onClose(() => fail('The daemon socket closed'))
-    info = (await link.request({ op: 'attach', deviceId: chosen.deviceId }, 1000)).device as DeviceInfo
+    const reply = await link.request({ op: 'attach', deviceId: chosen.deviceId }, 1000)
+    // A copy: in the daemon the reply holds its own record of the app.
+    info = { ...(reply.device as DeviceInfo) }
     const attached = info
     link.opened()
     return {

@@ -40,6 +40,8 @@ export type SessionOptions = {
   discoveryMs?: number
   /** Shell command run after calls, at most once a minute. None means no hook. */
   onActivity?: string
+  /** The hook's environment. Default: this process's. */
+  onActivityEnv?: Record<string, string>
   /** The process holding the session and where it is reached, as reported in `state`. */
   pid: number
   socket: string
@@ -53,7 +55,7 @@ export type SessionOptions = {
   /** `state` changed. Never called once teardown has begun. */
   onStateChange?: (state: SessionState) => void
   /** Teardown restored and disconnected: drop whatever leads to this session. */
-  onClose?: () => void
+  onClose?: (reason: string) => void
 }
 
 export type Session = {
@@ -170,6 +172,7 @@ export async function openSession(options: SessionOptions): Promise<Session> {
   const activity = createActivityHook({
     command: options.onActivity,
     useEnv: false,
+    env: options.onActivityEnv,
     cwd: project,
     report: (text) => log(`warning: ${text}`),
   })
@@ -616,7 +619,7 @@ export async function openSession(options: SessionOptions): Promise<Session> {
       clearTimeout(cut)
       cutOff.abort()
       conn.close()
-      options.onClose?.()
+      options.onClose?.(reason)
       const outcome = !restore
         ? 'kept app state'
         : restore.ok

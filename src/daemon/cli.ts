@@ -1,10 +1,11 @@
 import { randomBytes } from 'node:crypto'
 
+import { parseDuration } from '../client/session/state'
 import { runAppDaemon } from './server'
 
-export type AppDaemonFlags = { host?: string; port?: string; token?: string }
+export type AppDaemonFlags = { host?: string; port?: string; token?: string; idle?: string }
 
-/** `agent-bridge daemon`: runs in the foreground until SIGINT or SIGTERM. */
+/** `agent-bridge daemon`: runs in the foreground until SIGINT or SIGTERM, or --idle runs out. */
 export async function appDaemonCommand(flags: AppDaemonFlags) {
   const port = flags.port === undefined ? undefined : Number(flags.port)
   if (port !== undefined && !(Number.isInteger(port) && port >= 0 && port <= 65535))
@@ -15,6 +16,7 @@ export async function appDaemonCommand(flags: AppDaemonFlags) {
     host: flags.host,
     port,
     token,
+    idleMs: flags.idle === undefined ? 0 : parseDuration(flags.idle),
     log: (line) => console.log(line),
   })
   // Before anything is printed: whoever reads it may signal at once.
@@ -24,6 +26,6 @@ export async function appDaemonCommand(flags: AppDaemonFlags) {
   console.log(`Apps connect to ${daemon.url}${token ? ' with the token' : ''}`)
   if (auto) console.log(`In the app: daemonTransport({ token: '${token}' })`)
   console.log(`CLI and MCP socket: ${daemon.socket}`)
-  await signalled
+  await Promise.race([signalled, daemon.exit])
   await daemon.stop()
 }

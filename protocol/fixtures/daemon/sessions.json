@@ -1,0 +1,81 @@
+{
+  "description": "The session requests on the daemon's CLI socket, replayed in order by one client with one app connected (deviceId fixture-app, name Demo). Each reply holds at least `reply`. $PROJECT is the project directory.",
+  "steps": [
+    {
+      "name": "list says which daemon answers",
+      "request": { "op": "list" },
+      "reply": { "apps": [{ "deviceId": "fixture-app" }], "daemon": { "protocol": 2, "token": false } }
+    },
+    {
+      "name": "no session yet",
+      "request": { "op": "session.list" },
+      "reply": { "sessions": [] }
+    },
+    {
+      "name": "open",
+      "request": {
+        "op": "session.open",
+        "name": "fixture",
+        "project": "$PROJECT",
+        "owner": "named",
+        "options": { "transport": "daemon", "idleMs": 0, "healthMs": 0 }
+      },
+      "reply": { "name": "fixture", "state": { "name": "fixture", "transport": "daemon", "host": "daemon", "device": { "deviceId": "fixture-app" } } }
+    },
+    {
+      "name": "a name opens once",
+      "request": { "op": "session.open", "name": "fixture", "project": "$PROJECT", "owner": "named" },
+      "reply": { "error": "Session \"fixture\" is already running" }
+    },
+    {
+      "name": "the project is absolute",
+      "request": { "op": "session.open", "project": "here", "owner": "client" },
+      "reply": { "error": "project must be an absolute path" }
+    },
+    {
+      "name": "call",
+      "request": { "op": "session.call", "session": "fixture", "tool": "who", "args": [1] },
+      "reply": { "result": { "ok": true, "value": { "id": "fixture-app", "args": [1] } } }
+    },
+    {
+      "name": "tools",
+      "request": { "op": "session.tools", "session": "fixture" },
+      "reply": { "transport": "daemon", "device": { "deviceId": "fixture-app" } }
+    },
+    {
+      "name": "info",
+      "request": { "op": "session.info", "session": "fixture" },
+      "reply": { "transport": "daemon", "state": { "name": "fixture" } }
+    },
+    {
+      "name": "list",
+      "request": { "op": "session.list" },
+      "reply": { "sessions": [{ "name": "fixture", "host": "daemon" }] }
+    },
+    {
+      "name": "exit is refused while a session is open",
+      "request": { "op": "daemon.exit" },
+      "reply": { "error": "1 session is open" }
+    },
+    {
+      "name": "dry run leaves the session",
+      "request": { "op": "session.stop", "session": "fixture", "dryRun": true },
+      "reply": { "pending": {} }
+    },
+    {
+      "name": "stop restores",
+      "request": { "op": "session.stop", "session": "fixture" },
+      "reply": { "restore": { "ok": true } }
+    },
+    {
+      "name": "a stopped session is gone",
+      "request": { "op": "session.call", "session": "fixture", "tool": "who" },
+      "reply": { "error": "No session named \"fixture\" is hosted by this daemon" }
+    },
+    {
+      "name": "exit",
+      "request": { "op": "daemon.exit" },
+      "reply": {}
+    }
+  ]
+}

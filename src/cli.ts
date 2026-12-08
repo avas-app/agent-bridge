@@ -69,7 +69,7 @@ Usage
   agent-bridge mcp                        Serve the app's tools as an MCP server on stdio (add to your agent's MCP
                                           config). Uses this project's session, or starts one and
                                           runs bridge.restore on exit (--keep: don't)
-  agent-bridge daemon [--host <addr>] [--port <n>] [--token <secret>|auto]
+  agent-bridge daemon [--host <addr>] [--port <n>] [--token <secret>|auto] [--idle <time>]
                                           For apps that dial out with daemonTransport() (see docs/protocol.md).
                                           Listens on 127.0.0.1:8099; any other --host needs --token
                                           (16+ characters, or auto to make one)

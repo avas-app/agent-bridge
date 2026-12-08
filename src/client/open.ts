@@ -73,13 +73,15 @@ function phase(
 /** A raw connection to one app: the daemon first, then Expo's socket, then CDP, unless forced. */
 export async function openConnection(
   options: OpenOptions = {},
+  /** How the daemon transport connects; the daemon itself passes its in-process one. */
+  daemon: typeof connectDaemon = connectDaemon,
 ): Promise<Connection> {
   const want = options.transport ?? 'auto'
   let daemonNote: string | undefined
   if (want === 'auto' || want === 'daemon') {
     try {
       return await phase(options, (signal) =>
-        connectDaemon(options.device, signal, options.pin),
+        daemon(options.device, signal, options.pin),
       )
     } catch (error) {
       if (want === 'daemon' || options.signal?.aborted) throw error

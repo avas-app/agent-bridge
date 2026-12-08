@@ -9,7 +9,8 @@ const read = (file: string) => JSON.parse(readFileSync(join(DIR, file), 'utf8'))
 const parsers = { app: parseAppMessage, daemon: parseDaemonMessage }
 type Case = { name: string; message: unknown }
 
-const kinds = readdirSync(DIR).filter((f) => f !== 'frames.json')
+// Subfolders hold the CLI socket's fixtures, which these parsers don't read.
+const kinds = readdirSync(DIR).filter((f) => f.endsWith('.json') && f !== 'frames.json')
 
 test('there is a fixture file for every message kind', () => {
   expect(kinds.sort()).toEqual(
