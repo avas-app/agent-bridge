@@ -38,9 +38,16 @@ public protocol ScreenNode: AnyObject {
     /// The nearest enclosing scrollable, or the element itself when it is one.
     var scroller: (any ScreenScroller)? { get }
     func isInside(_ other: any ScreenNode) -> Bool
+    /// Whether a touch at the centre of the element would land on it, not on something above it.
+    func receivesTouch() -> Bool
     /// Returns how the press was delivered when it was not the element's own handler.
     func press(action: String?) throws -> String?
     func fill(_ text: String, options: FillOptions) async throws -> FillOutcome
+}
+
+@MainActor
+public extension ScreenNode {
+    func receivesTouch() -> Bool { true }
 }
 
 @MainActor

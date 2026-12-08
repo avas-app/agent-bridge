@@ -9,11 +9,18 @@ private let pageLimit = 40
 @MainActor
 final class ScreenTools {
     var engines: [any ScreenEngine] = []
+    var touch: (any TouchSynthesizing)?
 
     nonisolated init() {}
 
     nonisolated func tools() -> [String: Tool] {
         [
+            "screen.swipe": Tool(
+                description: "A quick finger swipe that flings lists and flips pages: \"up\" | \"down\" | \"left\" | \"right\" (the way the finger moves) or {from: [x,y] | target, to: [x,y] | by: [dx,dy] | direction, distance}; then {duration (ms, 250), steps}. Without from it is centred on the screen; distance defaults to 60% of the screen (or of the from element). \(targetHelp)",
+                maxArgs: 2, run: .main { [self] args in try await swipe(args) }),
+            "screen.pan": Tool(
+                description: "A slow finger drag, for sliders, draggable views and pull-to-refresh: the same arguments as screen.swipe, duration 600 ms by default.",
+                maxArgs: 2, run: .main { [self] args in try await pan(args) }),
             "screen.snapshot": Tool(
                 description: "Buttons, inputs, text, and identified or labelled views on screen, with rects and state. Options: {all, format: \"json\"|\"text\", kinds, within}.",
                 maxArgs: 1, run: .main { [self] args in try snapshot(args.first) }),
@@ -204,7 +211,18 @@ final class ScreenTools {
         }
         try refuseDisabled(found, options)
         let element = found.element
-        let via = try found.press(action: action)
+        var via: String?
+        do {
+            via = try found.press(action: action)
+        } catch let error as ToolError {
+            // A view with only a recognizer: a real tap is all it takes. Other refusals stay refusals.
+            guard action == nil, error.noControl, let touch, let r = element.rect else { throw error }
+            guard found.receivesTouch() else {
+                throw ToolError("\(describe(element)) is covered by another view or takes no touches, so a tap would not reach it")
+            }
+            try await touch.tap(at: ScreenPoint(x: r.x + r.width / 2, y: r.y + r.height / 2))
+            via = "touch"
+        }
         await settle()
         var out = element.json.objectValue ?? [:]
         if let via { out["via"] = .string(via) }
@@ -300,6 +318,120 @@ final class ScreenTools {
             out["onScreen"] = .bool(target.onScreen)
         }
         return .object(out)
+    }
+
+    // MARK: touch
+
+    private func synthesizer() throws -> any TouchSynthesizing {
+        guard let touch else { throw ToolError("Touch synthesis is not available in this app (it needs the AgentBridge debug build)") }
+        return touch
+    }
+
+    private func center(_ r: ScreenRect) -> ScreenPoint { ScreenPoint(x: r.x + r.width / 2, y: r.y + r.height / 2) }
+
+    private func gesturePoint(_ value: JSON, _ name: String) throws -> ScreenPoint {
+        guard let list = value.arrayValue, list.count == 2, let x = list[0].doubleValue, let y = list[1].doubleValue else {
+            throw ToolError("\(name) is [x, y] in points; got \(value.text)")
+        }
+        return ScreenPoint(x: x, y: y)
+    }
+
+    private func gestureNumber(_ object: JSON?, _ key: String) throws -> Double? {
+        guard let value = object?[key], value != .null else { return nil }
+        guard let n = value.doubleValue else { throw ToolError("\"\(key)\" is a number; got \(value.text)") }
+        return n
+    }
+
+    /// The arguments of the Android runtime: a direction or {from, to, by, direction, distance}, then {duration, steps}.
+    private func drag(_ tool: String, _ args: [JSON], defaultMs: Double) async throws -> JSON {
+        let touch = try synthesizer()
+        let bounds = touch.bounds
+        let usage = "\(tool) takes a direction (\"up\", \"down\", \"left\", \"right\") or {from, to, by, direction, distance}"
+        guard let first = args.first, first != .null else { throw ToolError(usage) }
+        var gesture = first
+        if let direction = first.stringValue { gesture = ["direction": .string(direction)] }
+        guard let object = gesture.objectValue else { throw ToolError("\(tool) takes a direction or an object; got \(first.text)") }
+        let keys = ["from", "to", "by", "direction", "distance"]
+        let unknown = object.keys.filter { !keys.contains($0) }.sorted()
+        if !unknown.isEmpty {
+            throw ToolError("Unknown \(tool) key \(unknown.map { JSON.string($0).text }.joined(separator: ", ")). Valid: \(keys.joined(separator: ", "))")
+        }
+        let options = args.count > 1 && args[1] != .null ? args[1] : nil
+        if let options {
+            guard let m = options.objectValue else { throw ToolError("\(tool) options are {duration, steps}; got \(options.text)") }
+            let bad = m.keys.filter { !["duration", "steps"].contains($0) }.sorted()
+            if !bad.isEmpty { throw ToolError("Unknown \(tool) option \(bad.map { JSON.string($0).text }.joined(separator: ", ")). Valid: duration, steps") }
+        }
+        let names = ["up", "down", "left", "right"]
+        var direction: String?
+        if let d = object["direction"], d != .null {
+            guard let text = d.stringValue, names.contains(text) else { throw ToolError("direction is up, down, left or right; got \(d.text)") }
+            direction = text
+        }
+        let given = ["to", "by", "direction"].filter { object[$0] != nil && object[$0] != .null }.count
+        guard given == 1 else { throw ToolError("\(tool) needs exactly one of to, by or direction") }
+
+        // A target starts the finger at its centre; no start means the middle of the screen.
+        var start: ScreenPoint?
+        var size = Double.nan
+        if let raw = object["from"], raw != .null {
+            if raw.arrayValue != nil {
+                start = try gesturePoint(raw, "from")
+            } else {
+                let found = try await resolve(try Target(raw), options: nil) { _ in true }
+                guard let rect = found.element.rect else { throw ToolError("\(describe(found.element)) has no position to start from") }
+                size = direction == "left" || direction == "right" ? rect.width : rect.height
+                start = center(rect)
+            }
+        }
+        let vertical = direction == "up" || direction == "down"
+        if size.isNaN { size = vertical ? bounds.height : bounds.width }
+        let distance = try gestureNumber(gesture, "distance") ?? size * 0.6
+        guard distance > 0 else { throw ToolError("distance is more than 0 points") }
+        let mid = center(bounds)
+
+        let from: ScreenPoint, to: ScreenPoint
+        if let direction {
+            let dx = direction == "left" ? -distance : direction == "right" ? distance : 0
+            let dy = direction == "up" ? -distance : direction == "down" ? distance : 0
+            from = start ?? ScreenPoint(x: mid.x - dx / 2, y: mid.y - dy / 2)
+            to = ScreenPoint(x: from.x + dx, y: from.y + dy)
+        } else {
+            from = start ?? mid
+            if let end = object["to"], end != .null {
+                to = try gesturePoint(end, "to")
+            } else {
+                let by = try gesturePoint(object["by"]!, "by")
+                to = ScreenPoint(x: from.x + by.x, y: from.y + by.y)
+            }
+        }
+        let duration = try gestureNumber(options, "duration") ?? defaultMs
+        guard duration >= 16 else { throw ToolError("duration is at least 16 ms; got \(duration)") }
+        var steps = max(2, Int((duration / 16).rounded()))
+        if let given = options?["steps"], given != .null {
+            guard let n = given.intValue else { throw ToolError("\"steps\" is a number; got \(given.text)") }
+            steps = n
+        }
+        guard (1...500).contains(steps) else { throw ToolError("steps is between 1 and 500; got \(steps)") }
+        func inside(_ p: ScreenPoint) -> Bool {
+            p.x >= bounds.x && p.x <= bounds.x + bounds.width && p.y >= bounds.y && p.y <= bounds.y + bounds.height
+        }
+        guard inside(from) else { throw ToolError("The \(tool) starts at \(point(from).text), which is off screen") }
+        let path = (0...steps).map { i -> ScreenPoint in
+            let t = Double(i) / Double(steps)
+            return ScreenPoint(x: from.x + (to.x - from.x) * t, y: from.y + (to.y - from.y) * t)
+        }
+        // A swipe lifts at speed and flings; a pan rests before it lifts.
+        try await touch.drag(along: path, durationMs: Int(duration.rounded()), fling: tool == "screen.swipe")
+        await settle()
+        return ["from": point(from), "to": point(to), "duration": .number(duration.rounded()), "steps": JSON(steps)]
+    }
+
+    func swipe(_ args: [JSON]) async throws -> JSON { try await drag("screen.swipe", args, defaultMs: 250) }
+    func pan(_ args: [JSON]) async throws -> JSON { try await drag("screen.pan", args, defaultMs: 600) }
+
+    private func point(_ p: ScreenPoint) -> JSON {
+        [.number((p.x * 100).rounded() / 100), .number((p.y * 100).rounded() / 100)]
     }
 }
 #endif

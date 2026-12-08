@@ -39,11 +39,38 @@ also needs `NSLocalNetworkUsageDescription`, the Mac's URL and a daemon started 
 version. A key the app has written since is left alone and reported as `skipped`. The journal
 and the install id are files in Application Support; keys starting with `agentBridge.` are refused.
 
-The screen tools read UIKit views: `accessibilityIdentifier` is the `testID`. SwiftUI content is
-not listed yet. A view driven only by a gesture recognizer can't be pressed, and `{long:true}`
+The screen tools read UIKit views: `accessibilityIdentifier` is the `testID`. `{long:true}`
 isn't supported. A press is refused (unless `force`) when the view that would take it, or one
 above it, is disabled or takes no touches. Segmented controls, steppers, sliders and date
 pickers can't be pressed.
+
+## SwiftUI
+
+SwiftUI content is read from its accessibility tree (`source: "swiftui"`): identifier → `testID`,
+label → `text` or `label`, value → `value`, traits → kind, `disabled` and `selected`. Press uses
+`accessibilityActivate()`. A `TextField` is the UITextField SwiftUI draws it with, so `screen.fill`
+works. `List` rows that SwiftUI has not rendered are not in the tree; `{scroll:true}` pages for them.
+
+## Gestures
+
+`screen.swipe` and `screen.pan` send real touches, so scroll views, page controllers and
+`UIPanGestureRecognizer` views react. Both take a direction or `{from, to | by | direction, distance}`,
+then `{duration, steps}`, as on Android. A swipe lifts at speed and flings; a pan rests before it
+lifts. `screen.press` taps with a touch when a view has only a tap recognizer (`via: "touch"`).
+
+## Network mocks
+
+`net.mock`, `net.mocks`, `net.unmock` and `net.restore` work like the React Native ones, without
+handlers, `net.log` and `net.strict`. They answer `URLSession.shared` as it is; a session built from
+a custom configuration needs `AgentBridge.configure(config)` first. A request no mock matches goes
+to the network. `bridge.restore` removes the mocks.
+
+## Private APIs
+
+The accessibility automation flag and the touch synthesis use private APIs (the same ones KIF and
+EarlGrey use). They live only in the `AgentBridgeDebugAX` target, which is empty unless `DEBUG` is
+defined, and every symbol is looked up at runtime: a missing one gives an error, not a crash.
+`native/apple/scripts/check-release.sh` checks that a Release build has none of their names.
 
 ## Example
 
@@ -55,4 +82,4 @@ xcodebuild test -project AgentBridgeExample.xcodeproj -scheme AgentBridgeExample
 ```
 
 `native/apple/scripts/check-release.sh` builds the example for the simulator in Debug and Release
-and checks that the bridge is only in the Debug app.
+and checks that the bridge and the private-API names are only in the Debug app.

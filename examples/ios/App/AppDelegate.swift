@@ -16,6 +16,7 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
             tab(counter, "Counter", "plus.circle"),
             tab(FormViewController(), "Form", "square.and.pencil"),
             tab(ListViewController(), "List", "list.bullet"),
+            tab(PagesViewController(), "Pages", "book"),
             tab(UIHostingController(rootView: SwiftUIScreen()), "SwiftUI", "swift"),
         ]
         let window = UIWindow(windowScene: scene)

@@ -2,6 +2,7 @@
 #if canImport(UIKit) && !os(watchOS)
 import Foundation
 #if DEBUG
+import AgentBridgeDebugAX
 import UIKit
 #endif
 
@@ -14,6 +15,8 @@ extension AgentBridge {
         if !UIKitSetup.done {
             UIKitSetup.done = true
             addScreenEngine(UIKitScreenEngine())
+            addScreenEngine(SwiftUIScreenEngine())
+            setTouchSynthesizer(TouchSynthesizer())
             registerLinkTool()
         }
         connect(url: url, token: token, name: name, platform: "ios")
@@ -22,6 +25,13 @@ extension AgentBridge {
 }
 
 #if DEBUG
+@MainActor
+func makeTouchSynthesizer(hid: Bool = true) -> any TouchSynthesizing {
+    let synthesizer = TouchSynthesizer()
+    synthesizer.usesHID = hid
+    return synthesizer
+}
+
 @MainActor
 private enum UIKitSetup { static var done = false }
 

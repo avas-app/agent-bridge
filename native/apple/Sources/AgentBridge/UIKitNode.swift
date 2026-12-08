@@ -28,6 +28,11 @@ final class UIKitNode: ScreenNode {
         return view.isDescendant(of: other.view)
     }
 
+    func receivesTouch() -> Bool {
+        guard let hit = hitView(of: element.rect, in: view.window), hit.isDescendant(of: view) else { return false }
+        return !isPressBlocked(view, pressable: true)
+    }
+
     func press(action: String?) throws -> String? {
         if let action { return try perform(action) }
         if try deliver(to: view) { return via(view) }
@@ -37,7 +42,7 @@ final class UIKitNode: ScreenNode {
             up = parent.superview
         }
         if view.accessibilityActivate() { return "accessibilityActivate" }
-        throw ToolError("\(element.kind.rawValue) \(element.testID.map { "#\($0)" } ?? element.text ?? element.native ?? "") has no control, selectable cell or \"activate\" accessibility action; use a real tap")
+        throw ToolError("\(element.kind.rawValue) \(element.testID.map { "#\($0)" } ?? element.text ?? element.native ?? "") has no control, selectable cell or \"activate\" accessibility action; use a real tap", noControl: true)
     }
 
     private func via(_ view: UIView) -> String? {
@@ -161,6 +166,14 @@ final class UIKitNode: ScreenNode {
     }
 }
 
+/// The view a touch at the centre of a window-space rect would reach.
+@MainActor
+func hitView(of rect: ScreenRect?, in window: UIWindow?) -> UIView? {
+    guard let rect, let window else { return nil }
+    let point = CGPoint(x: rect.x + rect.width / 2, y: rect.y + rect.height / 2)
+    return window.bounds.contains(point) ? window.hitTest(point, with: nil) : nil
+}
+
 private func holdsValue(_ view: UIView) -> Bool {
     view is UISegmentedControl || view is UIStepper || view is UISlider || view is UIDatePicker || view is UIPageControl
 }
@@ -253,6 +266,11 @@ final class UIKitScroller: ScreenScroller {
     }
 
     func reveal(_ node: any ScreenNode) {
+        if let swiftUI = node as? SwiftUINode, let rect = swiftUI.element.rect {
+            let frame = view.convert(CGRect(x: rect.x, y: rect.y, width: rect.width, height: rect.height), from: nil)
+            scroll(to: Double(horizontal ? frame.midX : frame.midY) - metrics.page / 2)
+            return
+        }
         guard let target = (node as? UIKitNode)?.view, target.isDescendant(of: view) else { return }
         if let table = view as? UITableView,
            let cell = target as? UITableViewCell ?? enclosing(UITableViewCell.self, target),
