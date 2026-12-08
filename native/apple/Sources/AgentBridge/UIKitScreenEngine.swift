@@ -102,7 +102,6 @@ private struct Walk {
         if isInput || view is UISwitch || view is UISlider || view is UIStepper || view is UIPageControl
             || view is UISegmentedControl || view is UIActivityIndicatorView || view is UIProgressView { return }
         if let node, node.element.kind == .button { context.owner = wrapsControls(view) ? nil : node }
-        // A modal view hides the siblings under it; the ones drawn over it (a sheet over its dimming view) stay.
         let modal = view.subviews.last { $0.accessibilityViewIsModal && !$0.isHidden }
         // Lists keep their cells in reuse order; read them top to bottom.
         let children = view is UITableView || view is UICollectionView
@@ -110,7 +109,7 @@ private struct Walk {
             : view.subviews
         for child in children {
             var next = context
-            if let modal, isBelow(child, modal) { next.hidden = true }
+            if let modal, isCovered(child, by: modal) { next.hidden = true }
             visit(child, next)
         }
     }
@@ -258,8 +257,23 @@ private struct Walk {
     }
 }
 
+/// Whether a modal sibling puts this view out of reach.
 @MainActor
-func isBelow(_ view: UIView, _ other: UIView) -> Bool {
+func isCovered(_ view: UIView, by modal: UIView) -> Bool {
+    if view === modal { return false }
+    // A presentation's dimming view is modal and its sheet is drawn over it; over any other modal view, siblings stay covered.
+    let name = String(describing: type(of: modal))
+    var presents = name.contains("UIDimmingView") || name.contains("UITransitionView")
+    var controller = modal.window?.rootViewController
+    while !presents, let next = controller?.presentedViewController {
+        presents = next.presentationController?.containerView === modal
+        controller = next
+    }
+    return !presents || isBelow(view, modal)
+}
+
+@MainActor
+private func isBelow(_ view: UIView, _ other: UIView) -> Bool {
     guard view !== other, let siblings = other.superview?.subviews,
           let a = siblings.firstIndex(of: view), let b = siblings.firstIndex(of: other) else { return false }
     return a < b
@@ -268,7 +282,7 @@ func isBelow(_ view: UIView, _ other: UIView) -> Bool {
 @MainActor
 func isSelectableCell(_ view: UIView) -> Bool {
     if let cell = view as? UITableViewCell, let table = enclosing(UITableView.self, cell) {
-        return table.allowsSelection && responds(table.delegate, to: [
+        return table.allowsSelection && (!table.isEditing || table.allowsSelectionDuringEditing) && responds(table.delegate, to: [
             "tableView:didSelectRowAtIndexPath:", "tableView:performPrimaryActionForRowAtIndexPath:",
         ])
     }

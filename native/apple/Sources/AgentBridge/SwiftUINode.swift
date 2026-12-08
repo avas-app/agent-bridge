@@ -28,10 +28,13 @@ final class SwiftUINode: ScreenNode {
             shown = shown.intersection(scroll.convert(scroll.bounds.inset(by: scroll.adjustedContentInset), to: nil))
         }
         // A sliver at an edge is not enough; a tall row partly scrolled away still is.
-        let enough = !shown.isNull && shown.width > 0 && shown.height >= min(frame.height / 2, 44) && shown.height > 0
+        let enough = !shown.isNull && shown.width > 0 && shown.height > 0
+            && shown.width >= min(frame.width / 2, 44) && shown.height >= min(frame.height / 2, 44)
         // A view over the host (a sheet, a popover) takes the touch; no hit, or one on a view around the host, is just a part nothing listens to.
         let hit = enough ? window.hitTest(CGPoint(x: shown.midX, y: shown.midY), with: nil) : nil
-        let covered = hit.map { !$0.isDescendant(of: host) && !host.isDescendant(of: $0) } == true
+        // Whatever the screen's own hosting view draws over a list (a floating button) is part of the screen, not a cover.
+        let screen = sequence(first: host, next: \.superview).filter { String(describing: type(of: $0)).contains("HostingView") }.last ?? host
+        let covered = hit.map { !$0.isDescendant(of: screen) && !host.isDescendant(of: $0) } == true
         onScreen = enough && !covered
 
         var e = ScreenElement(kind: .view)
@@ -77,10 +80,8 @@ final class SwiftUINode: ScreenNode {
 
     /// `.accessibilityElement(children: .combine)` with an empty label of its own keeps the text only on its children.
     private static func combinedLabel(_ object: NSObject) -> String? {
-        let selector = NSSelectorFromString("automationElements")
-        guard object.isAccessibilityElement, object.responds(to: selector),
-              let children = object.perform(selector)?.takeUnretainedValue() as? [NSObject] else { return nil }
-        let text = children.compactMap { $0.accessibilityLabel }.filter { !$0.isEmpty }.joined(separator: ", ")
+        guard #available(iOS 17.0, *), object.isAccessibilityElement, let children = object.automationElements else { return nil }
+        let text = children.compactMap { ($0 as? NSObject)?.accessibilityLabel }.filter { !$0.isEmpty }.joined(separator: ", ")
         return text.isEmpty ? nil : text
     }
 

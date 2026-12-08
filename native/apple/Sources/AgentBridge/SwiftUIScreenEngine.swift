@@ -77,7 +77,7 @@ final class SwiftUIScreenEngine: ScreenEngine {
         if let root = UIKitScreenEngine.modalRoot(of: window), host !== root, !host.isDescendant(of: root) { return true }
         var child = host
         while let parent = child.superview {
-            if let modal = parent.subviews.last(where: { $0.accessibilityViewIsModal && !$0.isHidden }), isBelow(child, modal) { return true }
+            if let modal = parent.subviews.last(where: { $0.accessibilityViewIsModal && !$0.isHidden }), isCovered(child, by: modal) { return true }
             child = parent
         }
         return false
