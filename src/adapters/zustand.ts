@@ -78,12 +78,12 @@ const same = (a: unknown, b: unknown): boolean => {
   return [...keys].every((k) => same(a[k], b[k]))
 }
 
-async function hydrated(store: StoreLike): Promise<boolean> {
+async function hydrated(store: StoreLike, waitMs: number): Promise<boolean> {
   const p = store.persist
   if (!p?.hasHydrated || p.hasHydrated()) return true
   return new Promise((resolve) => {
     const off = p.onFinishHydration?.(() => finish(true))
-    const timer = setTimeout(() => finish(false), HYDRATION_WAIT_MS)
+    const timer = setTimeout(() => finish(false), waitMs)
     function finish(ok: boolean) {
       clearTimeout(timer)
       off?.()
@@ -120,7 +120,11 @@ function restore(store: StoreLike, snapshot: unknown, only?: Set<string>) {
   )
   store.setState({ ...snapshot, ...actions }, true)
 }
-export type StoreToolsOptions = { redact?: Redact }
+export type StoreToolsOptions = {
+  redact?: Redact
+  /** How long a reload's adopt waits for a persisted store to finish loading. Default 2000 ms. */
+  hydrationWaitMs?: number
+}
 
 
 /** Read, merge into, and call actions on named stores. */
@@ -275,7 +279,7 @@ export function storeTools(
         const retry: Record<string, StoreJournal> = {}
         // Waited for together, so unready stores cost one wait, not one each.
         const ready = await Promise.all(
-          Object.keys(data).map((n) => (stores[n] ? hydrated(stores[n]) : false)),
+          Object.keys(data).map((n) => (stores[n] ? hydrated(stores[n], options.hydrationWaitMs ?? HYDRATION_WAIT_MS) : false)),
         )
         const names = Object.keys(data)
         for (const [name, entry] of Object.entries(data)) {
