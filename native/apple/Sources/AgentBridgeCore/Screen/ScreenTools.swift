@@ -38,11 +38,12 @@ final class ScreenTools {
 
     private func collect() throws -> ScreenCollection {
         var all = ScreenCollection(nodes: [], scrollers: [])
-        for engine in engines {
-            let found = try engine.collect()
+        // Last engine first: reading SwiftUI's tree is what puts testIDs on the UIKit views it draws with.
+        for found in try engines.reversed().map({ try $0.collect() }).reversed() {
             all.nodes += found.nodes
             all.scrollers += found.scrollers
         }
+        all.nodes = mergeDuplicates(all.nodes)
         return all
     }
 

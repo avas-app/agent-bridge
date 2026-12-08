@@ -85,10 +85,14 @@ private struct Walk {
 
         var node: UIKitNode?
         let isInput = view is UITextField || (view as? UITextView)?.isEditable == true
-        if isInteresting(view, owned: context.owner != nil) {
+        if isInteresting(view, owned: context.owner != nil), context.owner.map({ !isBarButtonPart(view, of: $0.view) }) ?? true {
             let new = UIKitNode(view, element: element(for: view), scroller: context.scroller, hidden: context.hidden)
             nodes.append(new)
             node = new
+        }
+        if node == nil, let owner = context.owner, isBarButtonPart(view, of: owner.view), owner.element.label == nil,
+           let label = view.accessibilityLabel, !label.isEmpty {
+            owner.element.label = label
         }
         // A visible element doesn't read text that is hidden inside it.
         if let text = ownText(view), let target = node ?? context.owner, target.isHidden || !context.hidden {
@@ -98,7 +102,7 @@ private struct Walk {
         if isInput || view is UISwitch || view is UISlider || view is UIStepper || view is UIPageControl
             || view is UISegmentedControl || view is UIActivityIndicatorView || view is UIProgressView { return }
         if let node, node.element.kind == .button { context.owner = wrapsControls(view) ? nil : node }
-        // Later subviews draw over earlier ones: a modal one hides its siblings.
+        // A modal view hides the siblings under it; the ones drawn over it (a sheet over its dimming view) stay.
         let modal = view.subviews.last { $0.accessibilityViewIsModal && !$0.isHidden }
         // Lists keep their cells in reuse order; read them top to bottom.
         let children = view is UITableView || view is UICollectionView
@@ -106,9 +110,14 @@ private struct Walk {
             : view.subviews
         for child in children {
             var next = context
-            if let modal, child !== modal { next.hidden = true }
+            if let modal, isBelow(child, modal) { next.hidden = true }
             visit(child, next)
         }
+    }
+
+    /// The button UIKit draws a bar button item with, inside the control that takes the press.
+    private func isBarButtonPart(_ view: UIView, of owner: UIView) -> Bool {
+        view is UIControl && view !== owner && String(describing: type(of: owner)) == "_UIButtonBarButton"
     }
 
     func finish() -> [any ScreenNode] {
@@ -138,7 +147,8 @@ private struct Walk {
         // UIKit's own: SF Symbol names on a button's icon, and a cell's disclosure or checkmark.
         if owned, view is UIImageView, !view.isAccessibilityElement { return false }
         let native = String(describing: type(of: view))
-        if native.hasPrefix("_UITableCellAccessory") || native.contains("ScrollIndicator") { return false }
+        // The floating bar's container covers the whole screen and is labelled "Toolbar".
+        if native.hasPrefix("_UITableCellAccessory") || native.contains("ScrollIndicator") || native == "_UIFloatingBarContainerView" { return false }
         if view is UIControl || view is UITextView { return true }
         if !(view.accessibilityIdentifier ?? "").isEmpty { return true }
         // Inside a button, text and images are part of it.
@@ -249,16 +259,30 @@ private struct Walk {
 }
 
 @MainActor
+func isBelow(_ view: UIView, _ other: UIView) -> Bool {
+    guard view !== other, let siblings = other.superview?.subviews,
+          let a = siblings.firstIndex(of: view), let b = siblings.firstIndex(of: other) else { return false }
+    return a < b
+}
+
+@MainActor
 func isSelectableCell(_ view: UIView) -> Bool {
     if let cell = view as? UITableViewCell, let table = enclosing(UITableView.self, cell) {
-        return table.allowsSelection
-            && table.delegate?.responds(to: #selector(UITableViewDelegate.tableView(_:didSelectRowAt:))) == true
+        return table.allowsSelection && responds(table.delegate, to: [
+            "tableView:didSelectRowAtIndexPath:", "tableView:performPrimaryActionForRowAtIndexPath:",
+        ])
     }
     if let cell = view as? UICollectionViewCell, let list = enclosing(UICollectionView.self, cell) {
-        return list.allowsSelection
-            && list.delegate?.responds(to: #selector(UICollectionViewDelegate.collectionView(_:didSelectItemAt:))) == true
+        return list.allowsSelection && responds(list.delegate, to: [
+            "collectionView:didSelectItemAtIndexPath:", "collectionView:performPrimaryActionForItemAtIndexPath:",
+        ])
     }
     return false
+}
+
+@MainActor
+private func responds(_ delegate: AnyObject?, to selectors: [String]) -> Bool {
+    selectors.contains { delegate?.responds(to: NSSelectorFromString($0)) == true }
 }
 
 @MainActor

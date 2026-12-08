@@ -27,7 +27,8 @@ public struct FillOutcome: Sendable {
 /// One element as an engine found it, with what can be done to it.
 @MainActor
 public protocol ScreenNode: AnyObject {
-    var element: ScreenElement { get }
+    /// Settable so two engines' reports of one control can be merged.
+    var element: ScreenElement { get set }
     var onScreen: Bool { get }
     /// Behind another screen, or hidden: the user can't reach it.
     var isHidden: Bool { get }
@@ -35,6 +36,8 @@ public protocol ScreenNode: AnyObject {
     var identity: ObjectIdentifier { get }
     var canPress: Bool { get }
     var canFill: Bool { get }
+    /// A UIKit cell that SwiftUI draws a row in: its content is the other engine's.
+    var isSwiftUIWrapper: Bool { get }
     /// The nearest enclosing scrollable, or the element itself when it is one.
     var scroller: (any ScreenScroller)? { get }
     func isInside(_ other: any ScreenNode) -> Bool
@@ -48,6 +51,7 @@ public protocol ScreenNode: AnyObject {
 @MainActor
 public extension ScreenNode {
     func receivesTouch() -> Bool { true }
+    var isSwiftUIWrapper: Bool { false }
 }
 
 @MainActor

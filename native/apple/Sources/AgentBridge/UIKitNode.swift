@@ -22,6 +22,9 @@ final class UIKitNode: ScreenNode {
     var canPress: Bool { element.kind == .button }
     var canFill: Bool { view is UITextField || (view as? UITextView)?.isEditable == true }
     var scroller: (any ScreenScroller)? { enclosingScroller }
+    var isSwiftUIWrapper: Bool {
+        (view is UITableViewCell || view is UICollectionViewCell) && String(reflecting: type(of: view)).hasPrefix("SwiftUI.")
+    }
 
     func isInside(_ other: any ScreenNode) -> Bool {
         guard let other = other as? UIKitNode else { return false }
@@ -76,6 +79,11 @@ final class UIKitNode: ScreenNode {
             let chosen = table.delegate?.tableView?(table, willSelectRowAt: path) ?? path
             table.selectRow(at: chosen, animated: false, scrollPosition: .none)
             table.delegate?.tableView?(table, didSelectRowAt: chosen)
+            // UIKit follows a tap with the primary action, outside editing and multiple selection.
+            if #available(iOS 16.0, *), !table.isEditing, !table.allowsMultipleSelection,
+               table.delegate?.tableView?(table, canPerformPrimaryActionForRowAt: chosen) != false {
+                table.delegate?.tableView?(table, performPrimaryActionForRowAt: chosen)
+            }
             return true
         }
         if let cell = view as? UICollectionViewCell, isSelectableCell(cell), let list = enclosing(UICollectionView.self, cell),
@@ -83,6 +91,10 @@ final class UIKitNode: ScreenNode {
             if list.delegate?.collectionView?(list, shouldSelectItemAt: path) == false { return true }
             list.selectItem(at: path, animated: false, scrollPosition: [])
             list.delegate?.collectionView?(list, didSelectItemAt: path)
+            if #available(iOS 16.0, *), !list.allowsMultipleSelection,
+               list.delegate?.collectionView?(list, canPerformPrimaryActionForItemAt: path) != false {
+                list.delegate?.collectionView?(list, performPrimaryActionForItemAt: path)
+            }
             return true
         }
         return view.accessibilityActivate()
