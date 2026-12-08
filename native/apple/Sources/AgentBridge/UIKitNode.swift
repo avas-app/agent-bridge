@@ -22,6 +22,9 @@ final class UIKitNode: ScreenNode {
     var canPress: Bool { element.kind == .button }
     var canFill: Bool { view is UITextField || (view as? UITextView)?.isEditable == true }
     var scroller: (any ScreenScroller)? { enclosingScroller }
+    var isSwiftUIWrapper: Bool {
+        (view is UITableViewCell || view is UICollectionViewCell) && String(reflecting: type(of: view)).hasPrefix("SwiftUI.")
+    }
 
     func isInside(_ other: any ScreenNode) -> Bool {
         guard let other = other as? UIKitNode else { return false }
@@ -73,16 +76,28 @@ final class UIKitNode: ScreenNode {
         }
         if let cell = view as? UITableViewCell, isSelectableCell(cell), let table = enclosing(UITableView.self, cell),
            let path = table.indexPath(for: cell) {
-            let chosen = table.delegate?.tableView?(table, willSelectRowAt: path) ?? path
+            var chosen: IndexPath? = path
+            if let willSelect = table.delegate?.tableView(_:willSelectRowAt:) { chosen = willSelect(table, path) }
+            guard let chosen else { return true }
             table.selectRow(at: chosen, animated: false, scrollPosition: .none)
             table.delegate?.tableView?(table, didSelectRowAt: chosen)
+            // As iOS 27 does for a tap, editing and multiple selection included.
+            if #available(iOS 16.0, *), table.delegate?.tableView?(table, canPerformPrimaryActionForRowAt: chosen) != false {
+                table.delegate?.tableView?(table, performPrimaryActionForRowAt: chosen)
+            }
             return true
         }
         if let cell = view as? UICollectionViewCell, isSelectableCell(cell), let list = enclosing(UICollectionView.self, cell),
            let path = list.indexPath(for: cell) {
-            if list.delegate?.collectionView?(list, shouldSelectItemAt: path) == false { return true }
-            list.selectItem(at: path, animated: false, scrollPosition: [])
-            list.delegate?.collectionView?(list, didSelectItemAt: path)
+            // A refused selection stops didSelect, not the primary action: a tap does the same.
+            let allowed = list.delegate?.collectionView?(list, shouldSelectItemAt: path) != false
+            if allowed && (!list.isEditing || list.allowsSelectionDuringEditing) {
+                list.selectItem(at: path, animated: false, scrollPosition: [])
+                list.delegate?.collectionView?(list, didSelectItemAt: path)
+            }
+            if #available(iOS 16.0, *), list.delegate?.collectionView?(list, canPerformPrimaryActionForItemAt: path) != false {
+                list.delegate?.collectionView?(list, performPrimaryActionForItemAt: path)
+            }
             return true
         }
         return view.accessibilityActivate()
