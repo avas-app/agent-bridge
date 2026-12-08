@@ -13,8 +13,8 @@ func mergeDuplicates(_ nodes: [any ScreenNode]) -> [any ScreenNode] {
     for uikit in nodes where uikit.element.source == "uikit" {
         for other in swiftUI where !dropped.contains(uikit.identity) && !dropped.contains(other.identity) {
             guard uikit.isHidden == other.isHidden else { continue }
-            // A SwiftUI toggle spans its label; the UISwitch inside it has the live state.
-            let toggle = uikit.element.role == "switch" && other.element.role == "switch" && holds(other, uikit)
+            // A SwiftUI toggle spans its label, or is 2 pt narrower than its UISwitch, which has the live state.
+            let toggle = uikit.element.role == "switch" && other.element.role == "switch" && holdsCentre(other, uikit)
             guard toggle || (holds(uikit, other) && holds(other, uikit) && compatible(uikit.element, other.element)) else { continue }
             let preferOther = !toggle && !uikit.canFill && other.canPress && (!uikit.canPress || isBlank(uikit.element))
             let (kept, lost) = preferOther ? (other, uikit) : (uikit, other)
@@ -27,6 +27,13 @@ func mergeDuplicates(_ nodes: [any ScreenNode]) -> [any ScreenNode] {
 
 private func isBlank(_ e: ScreenElement) -> Bool {
     [e.testID, e.text, e.label, e.value, e.placeholder, e.role].allSatisfy { $0 == nil }
+}
+
+@MainActor
+private func holdsCentre(_ outer: any ScreenNode, _ inner: any ScreenNode) -> Bool {
+    guard let o = outer.element.rect, let i = inner.element.rect else { return false }
+    let (x, y) = (i.x + i.width / 2, i.y + i.height / 2)
+    return x >= o.x && x <= o.x + o.width && y >= o.y && y <= o.y + o.height
 }
 
 /// Within a point, for rounding.

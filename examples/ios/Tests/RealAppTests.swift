@@ -45,6 +45,30 @@ private struct SettingsList: View {
     }
 }
 
+/// The toggle's accessibility frame is 2 pt narrower than the UISwitch it draws.
+private struct BareToggle: View {
+    @ObservedObject var model: Model
+    var body: some View {
+        HStack {
+            Text("Languages")
+            Spacer()
+            Toggle("Languages", isOn: $model.sync).labelsHidden()
+        }
+        .padding()
+    }
+}
+
+private struct TallRows: View {
+    var body: some View {
+        ScrollView {
+            VStack(spacing: 0) { ForEach(0..<4, id: \.self) { i in
+                Color.orange.frame(width: 300, height: 600).accessibilityElement().accessibilityLabel("Tall \(i)")
+            } }
+        }
+        .frame(height: 400)
+    }
+}
+
 private struct Posts: View {
     @ObservedObject var model: Model
     var body: some View {
@@ -140,6 +164,13 @@ final class RealAppTests: XCTestCase {
         XCTAssertEqual(model.about, 3)
     }
 
+    func testARowScrolledPartlyAwayIsStillOnScreen() async throws {
+        try await show(UIHostingController(rootView: TallRows()))
+        _ = try await screen.scroll([["by": 450]])
+        try await pause()
+        XCTAssertEqual(try named("Tall 0").count, 1, listed())
+    }
+
     func testASwiftUIListHasOneNodePerControl() async throws {
         guard #available(iOS 16, *) else { return }
         let model = Model()
@@ -171,6 +202,16 @@ final class RealAppTests: XCTestCase {
         _ = try await screen.press(["Options"])
         try await pause()
         XCTAssertEqual(model.settings, 1)
+    }
+
+    func testABareToggleIsOneSwitchThatFollowsItsState() async throws {
+        let model = Model()
+        try await show(UIHostingController(rootView: BareToggle(model: model)))
+        XCTAssertEqual(try elements().filter { $0["role"] == "switch" }.count, 1, listed())
+        _ = try await screen.press([["text": "Languages", "index": 0]])
+        try await pause()
+        XCTAssertFalse(model.sync)
+        XCTAssertEqual(try elements().first { $0["role"] == "switch" }?["checked"], false)
     }
 
     func testBarButtonsAreListedOnce() async throws {

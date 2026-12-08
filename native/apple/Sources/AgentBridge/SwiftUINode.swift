@@ -22,16 +22,17 @@ final class SwiftUINode: ScreenNode {
         let traits = object.accessibilityTraits
         self.traits = traits
         isHidden = hidden
-        let shown = frame.intersection(window.bounds).intersection(host.convert(host.bounds, to: window))
-        // A view over the host (a sheet, a popover) takes the touch; a nil hit is just a part nothing listens to.
-        let centre = CGPoint(x: frame.midX, y: frame.midY)
-        let covered = window.bounds.contains(centre) && window.hitTest(centre, with: nil).map { !$0.isDescendant(of: host) } == true
+        var shown = frame.intersection(window.bounds).intersection(host.convert(host.bounds, to: window))
         // Content under a navigation bar or past a scroll view's edge is clipped away.
-        let clipped = sequence(first: host, next: \.superview).contains { view in
-            guard let scroll = view as? UIScrollView else { return false }
-            return !scroll.convert(scroll.bounds.inset(by: scroll.adjustedContentInset), to: nil).contains(centre)
+        for case let scroll as UIScrollView in sequence(first: host, next: \.superview) {
+            shown = shown.intersection(scroll.convert(scroll.bounds.inset(by: scroll.adjustedContentInset), to: nil))
         }
-        onScreen = !shown.isNull && shown.width > 0 && shown.height > 0 && !covered && !clipped
+        // A sliver at an edge is not enough; a tall row partly scrolled away still is.
+        let enough = !shown.isNull && shown.width > 0 && shown.height >= min(frame.height / 2, 44) && shown.height > 0
+        // A view over the host (a sheet, a popover) takes the touch; no hit, or one on a view around the host, is just a part nothing listens to.
+        let hit = enough ? window.hitTest(CGPoint(x: shown.midX, y: shown.midY), with: nil) : nil
+        let covered = hit.map { !$0.isDescendant(of: host) && !host.isDescendant(of: $0) } == true
+        onScreen = enough && !covered
 
         var e = ScreenElement(kind: .view)
         e.source = "swiftui"
