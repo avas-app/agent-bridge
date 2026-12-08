@@ -176,4 +176,26 @@ class GesturesTest {
         swipe("""[{"from":"box","by":[-100,0]}]""")
         assertEquals(40, steps)
     }
+
+    @Test
+    fun `a screen that keeps changing does not slow a swipe`() {
+        var frames = 0
+        val tools = ScreenTools(
+            ViewEngine(roots),
+            frame = { frames++; looper.idleFor(Duration.ofMillis(16)) },
+            touch = MotionTouch(roots, pause = { looper.idleFor(Duration.ofMillis(it)) }),
+        )
+        var ticks = 0
+        val ticker = object : TextView(activity) {
+            fun tick() {
+                text = "Tick ${ticks++}"
+                if (ticks < 1000) postDelayed({ tick() }, 16)
+            }
+        }
+        activity.setContentView(ticker)
+        ticker.tick()
+        looper.idleFor(Duration.ofMillis(16))
+        runBlocking { tools.swipe(args("""["up"]""")) }
+        assertTrue("waited $frames frames", frames < 30)
+    }
 }

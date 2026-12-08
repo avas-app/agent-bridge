@@ -5,7 +5,6 @@ import android.text.InputType
 import android.view.View
 import android.view.ViewGroup
 import android.view.WindowManager
-import android.view.accessibility.AccessibilityNodeInfo
 import android.view.inputmethod.EditorInfo
 import android.webkit.WebView
 import android.widget.AbsSpinner
@@ -65,6 +64,8 @@ internal class Rec(
     val hidden: Boolean,
     val parent: Rec?,
     val scroller: Scroller?,
+    /** Can be targeted and scoped to, but has no line in a text snapshot. */
+    val quiet: Boolean = false,
 ) {
     val texts = mutableListOf<String>()
 }
@@ -89,13 +90,13 @@ internal fun testIdOf(view: View): String? {
 
 private fun isAdapterItem(view: View) = (view.parent as? AdapterView<*>)?.onItemClickListener != null
 
-// The toolbar's overflow button overrides performClick and sets no listener. A bare container or selectable text is not a control.
-private fun clicksItself(view: View) =
-    view !is TextView && (view !is ViewGroup || view is AbsSpinner || !view.contentDescription.isNullOrBlank()) &&
-        view.createAccessibilityNodeInfo()?.actionList?.any { it.id == AccessibilityNodeInfo.ACTION_CLICK } == true
+// Action-menu views override performClick and may set no listener.
+private fun isActionMenu(view: View) = generateSequence<Class<*>>(view.javaClass) { it.superclass }
+    .any { it.name.endsWith("ActionMenuPresenter\$OverflowMenuButton") || it.name.endsWith(".ActionMenuItemView") }
 
 internal fun isPressable(view: View): Boolean =
-    view !is EditText && (view is CompoundButton || isAdapterItem(view) || (view.isClickable && (view.hasOnClickListeners() || view is Button || clicksItself(view))))
+    view !is EditText && (view is CompoundButton || isAdapterItem(view) || (view.isClickable &&
+        (view.hasOnClickListeners() || view is Button || view is AbsSpinner || isActionMenu(view) || !view.contentDescription.isNullOrBlank())))
 
 private fun children(view: View): List<View> =
     if (view is ViewGroup) (0 until view.childCount).map { view.getChildAt(it) } else emptyList()
@@ -123,25 +124,35 @@ private class ViewHandle(private val view: View) : ElementHandle {
 
     private fun chainFrom(start: View) = generateSequence(start) { it.parent as? View }
 
-    private fun pressTarget(long: Boolean): View? =
-        chainFrom(view).firstOrNull { if (long) it.isLongClickable else isPressable(it) || (it === view && it.hasOnClickListeners()) }
-
-    override fun blocked(long: Boolean): Boolean = pressTarget(long)?.let { target -> chainFrom(target).any { !it.isEnabled } } == true
-
-    override fun press(long: Boolean): String? {
-        val target = requireNotNull(pressTarget(long)) {
-            if (long) "Nothing here handles a long press" else "Nothing here handles a press: neither the element nor an ancestor has a click listener"
-        }
+    // By isClickable, not by what is listed: a disabled control must be refused, not passed over for the row around it.
+    private fun pressTargets(long: Boolean): Sequence<View> = chainFrom(view).filter {
         if (long) {
-            target.performLongClick()
-            return if (target === view) null else "ancestor"
+            it.isLongClickable
+        } else {
+            (it !is EditText && (it.isClickable || it is CompoundButton || isAdapterItem(it))) || (it === view && it.hasOnClickListeners())
         }
+    }
+
+    override fun blocked(long: Boolean): Boolean = pressTargets(long).firstOrNull()?.let { target -> chainFrom(target).any { !it.isEnabled } } == true
+
+    private fun click(target: View): Boolean {
         val list = target.parent as? AdapterView<*>
         if (!target.hasOnClickListeners() && target !is CompoundButton && list?.onItemClickListener != null) {
             val position = list.getPositionForView(target)
-            list.performItemClick(target, position, list.getItemIdAtPosition(position))
+            return list.performItemClick(target, position, list.getItemIdAtPosition(position))
+        }
+        // A CompoundButton toggles and still returns false when it has no click listener.
+        return target.performClick() || target is CompoundButton
+    }
+
+    override fun press(long: Boolean): String? {
+        val target = if (long) {
+            pressTargets(true).firstOrNull()?.also { it.performLongClick() }
         } else {
-            target.performClick()
+            pressTargets(false).firstOrNull(::click)
+        }
+        requireNotNull(target) {
+            if (long) "Nothing here handles a long press" else "Nothing here handles a press: neither the element nor an ancestor has a click listener"
         }
         return if (target === view) null else "ancestor"
     }
@@ -170,13 +181,33 @@ internal class ViewEngine(
     override fun busy(): Boolean =
         roots().any { it.visibility == View.VISIBLE && it.isLayoutRequested } || extensions.any { it.busy() }
 
+    override fun motion(x: Double, y: Double): () -> Any {
+        val scrollers = collect().scrollables.filter { !it.hidden && it.viewport()?.contains(x, y) == true }
+        val windows = roots().filter { it.isAttachedToWindow && it.visibility == View.VISIBLE }
+        val origin = originOf(windows)
+        val under = mutableListOf<View>()
+        fun find(view: View, px: Double, py: Double) {
+            val at = IntArray(2).also { view.getLocationOnScreen(it) }
+            if (view.visibility == View.VISIBLE && px >= at[0] && px <= at[0] + view.width && py >= at[1] && py <= at[1] + view.height) under += view
+            children(view).forEach { find(it, px, py) }
+        }
+        for (root in windows) {
+            val density = root.resources.displayMetrics.density
+            find(root, x * density + origin[0], y * density + origin[1])
+        }
+        return { scrollers.map { it.offset() } to under.map { listOf(it.x, it.y, it.scrollX, it.scrollY) } }
+    }
+
+    private fun originOf(windows: List<View>): IntArray {
+        val base = windows.lastOrNull { paramsOf(it)?.type == WindowManager.LayoutParams.TYPE_BASE_APPLICATION } ?: windows.firstOrNull()
+        return IntArray(2).also { base?.getLocationOnScreen(it) }
+    }
+
     override fun collect(): Collected {
         val windows = roots().filter { it.isAttachedToWindow }
         // A stopped activity's decor view is set invisible.
         val shown = windows.map { it.visibility == View.VISIBLE }
-        val activities = windows.indices.filter { paramsOf(windows[it])?.type == WindowManager.LayoutParams.TYPE_BASE_APPLICATION }
-        val base = windows.getOrNull(activities.lastOrNull { shown[it] } ?: shown.indexOfFirst { it })
-        val origin = IntArray(2).also { base?.getLocationOnScreen(it) }
+        val origin = originOf(windows.filterIndexed { index, _ -> shown[index] })
         // A window that takes every touch, like a dialog, hides the ones opened before it.
         val modal = windows.indices.lastOrNull { shown[it] && isModal(windows[it]) } ?: 0
 
@@ -215,7 +246,7 @@ internal class ViewEngine(
         val label = view.contentDescription?.toString()?.takeIf { it.isNotBlank() }
         val text = (view as? TextView)?.takeIf { it !is EditText }?.text?.toString()?.replace(Regex("\\s+"), " ")?.trim().orEmpty()
 
-        fun record(): Rec {
+        fun record(quiet: Boolean = false): Rec {
             val rec = Rec(
                 element(view, at.window, testID, label, input, pressable),
                 ViewHandle(view),
@@ -223,6 +254,7 @@ internal class ViewEngine(
                 hidden,
                 at.parent,
                 scroller,
+                quiet,
             )
             at.out += rec
             return rec
@@ -232,7 +264,8 @@ internal class ViewEngine(
         val button = pressable && !wrapsControls(view)
         // A resource id alone names layout, not content: containers and a button's own parts would drown the snapshot.
         val named = testID != null && (tagOf(view) != null || own != null || view.isLongClickable || ((view !is ViewGroup || view is WebView) && at.button == null))
-        var rec = if (input != null || pressable || named || label != null) record() else null
+        val listed = input != null || pressable || named || label != null
+        var rec = if (listed || testID != null) record(quiet = !listed) else null
         val owner = when {
             button -> rec
             input != null -> null
@@ -295,7 +328,7 @@ internal class ViewEngine(
             if (rec.texts.isNotEmpty()) {
                 element = element.copy(text = rec.texts.joinToString(" "), kind = if (element.kind == "view") "text" else element.kind)
             }
-            Found(element, rec.handle, rec.onScreen, rec.hidden, rec.parent?.let { done[it] }, rec.scroller).also { done[rec] = it }
+            Found(element, rec.handle, rec.onScreen, rec.hidden, rec.parent?.let { done[it] }, rec.scroller, rec.quiet && rec.texts.isEmpty()).also { done[rec] = it }
         }
     }
 }

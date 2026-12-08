@@ -19,7 +19,8 @@ import kotlinx.serialization.json.put
 private const val PAGE_LIMIT = 40
 private const val PAGE_STEP = 0.9
 private const val STILL_SAMPLES = 3
-private const val REST_LIMIT = 60
+// 3 frames a sample, so about 1 s.
+private const val REST_LIMIT = 20
 private const val SWIPE_MS = 250.0
 private const val PAN_MS = 600.0
 private val DIRECTIONS = listOf("up", "down", "left", "right")
@@ -73,11 +74,8 @@ internal class ScreenTools(
         frame()
     }
 
-    /** Waits for a fling or page change to stop: nothing moves for a few samples, or about 3 s pass. */
-    private suspend fun rest() {
-        fun look() = source.collect().let { now ->
-            now.found.map { Triple(it.handle.key, it.element.rect, it.element.text) } to now.scrollables.map { it.offset() }
-        }
+    /** Waits for a fling or page change to stop: [look] reads the same for a few samples, or about 1 s passes. */
+    private suspend fun rest(look: () -> Any) {
         settle()
         var last = look()
         var still = 0
@@ -101,7 +99,7 @@ internal class ScreenTools(
         val found = source.collect().found
         val shown = found.filterNot { it.hidden }
         var pool = if (all) found else shown.filter { it.onScreen }
-        val hidden = if (all) 0 else found.size - shown.size
+        val hidden = if (all) 0 else found.count { it.hidden && !it.quiet }
         val within = options["within"].orNull()
         var scoped = ""
         var items = pool
@@ -112,6 +110,7 @@ internal class ScreenTools(
             items = items.filter { it !== scope && generateSequence(it.parent) { p -> p.parent }.any { p -> p === scope } }
         }
         if (kinds.isNotEmpty()) items = items.filter { it.element.kind in kinds }
+        if (format == "text") items = items.filterNot { it.quiet }
         val elements = items.map {
             if (all) it.element.copy(onScreen = it.onScreen, hidden = true.takeIf { _ -> it.hidden }) else it.element
         }
@@ -435,8 +434,10 @@ internal class ScreenTools(
         require(duration >= 16) { "duration is at least 16 ms; got $duration" }
         val steps = options.int("steps") ?: (duration / 16).roundToInt().coerceAtLeast(2)
         require(steps in 1..500) { "steps is between 1 and 500; got $steps" }
+        // Taken before the drag, while what is under the finger is still under it.
+        val motion = source.motion(from.first, from.second)
         touch.drag(from.first, from.second, to.first, to.second, duration.roundToLong(), steps)
-        rest()
+        rest(motion)
         return buildJsonObject {
             put("from", JsonArray(listOf(JsonPrimitive(round(from.first)), JsonPrimitive(round(from.second)))))
             put("to", JsonArray(listOf(JsonPrimitive(round(to.first)), JsonPrimitive(round(to.second)))))

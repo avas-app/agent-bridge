@@ -303,4 +303,52 @@ class ScreenToolsTest {
         assertEquals("top 70", picked)
         assertThrows(IllegalArgumentException::class.java) { press("""["bottom 5", {"scroll":true,"within":"top"}]""") }
     }
+
+    private fun row(child: View) = LinearLayout(activity).apply {
+        setOnClickListener { count++ }
+        addView(child, LinearLayout.LayoutParams(40, 40))
+        addView(TextView(activity).apply { text = "Podcast" }, LinearLayout.LayoutParams(100, 20))
+    }
+
+    @Test
+    fun `a press walks past a clickable view that has no listener`() {
+        val avatar = android.widget.ImageView(activity).apply { tag = "avatar"; contentDescription = "Cover"; isClickable = true }
+        show(row(avatar))
+        assertEquals("ancestor", press("""["avatar"]""").jsonObject.getValue("via").jsonPrimitive.content)
+        assertEquals(1, count)
+    }
+
+    @Test
+    fun `a clickable view without a listener or description is not a button`() {
+        show(View(activity).apply { tag = "scrim"; isClickable = true })
+        assertEquals("view #scrim", text())
+        val error = assertThrows(IllegalArgumentException::class.java) { press("""["scrim"]""") }
+        assertTrue(error.message!!, "Nothing here handles a press" in error.message!!)
+    }
+
+    @Test
+    fun `refuses a disabled control inside a clickable row`() {
+        for (more in listOf(android.widget.ImageView(activity), TextView(activity))) {
+            show(row(more.apply { tag = "more"; isClickable = true; isEnabled = false }))
+            val error = assertThrows(IllegalArgumentException::class.java) { press("""["more"]""") }
+            assertTrue(error.message!!, "disabled" in error.message!!)
+        }
+        assertEquals(0, count)
+    }
+
+    @Test
+    fun `an id-only container is a target and a scope but not a line`() {
+        fun button(into: Int) = Button(activity).apply { text = "Go"; setOnClickListener { count = into } }
+        val section = LinearLayout(activity).apply {
+            id = androidx.compose.ui.R.id.compose_view_saveable_id_tag
+            addView(button(1), LinearLayout.LayoutParams(100, 40))
+        }
+        show(section, button(2))
+        assertEquals("button \"Go\" index=0\nbutton \"Go\" index=1", text())
+        press("""["Go", {"within":"compose_view_saveable_id_tag"}]""")
+        assertEquals(1, count)
+        assertEquals("button \"Go\"", text("""{"format":"text","within":"compose_view_saveable_id_tag"}"""))
+        val elements = tools.snapshot(args("[]")).jsonObject.getValue("elements").jsonArray
+        assertTrue(elements.toString(), elements.any { it.jsonObject["testID"]?.jsonPrimitive?.content == "compose_view_saveable_id_tag" })
+    }
 }

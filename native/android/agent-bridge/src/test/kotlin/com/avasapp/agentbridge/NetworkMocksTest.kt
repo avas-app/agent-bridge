@@ -275,4 +275,41 @@ class NetworkMocksTest {
         assertEquals(64_000, entry.getValue("responseBody").jsonPrimitive.content.length)
         assertTrue(entry.toString().takeLast(200), "note" in entry)
     }
+
+    private fun chunked(body: String, type: String? = "text/plain") = MockResponse().setChunkedBody(body, 4096).apply {
+        if (type != null) setHeader("content-type", type)
+    }
+
+    @Test
+    fun `a reply the app stops reading is not shown as complete`() {
+        warm()
+        server.enqueue(chunked("x".repeat(50_000)))
+        get("/part").use { response ->
+            response.body!!.source().readByte()
+            assertEquals("true", logged()["pending"].toString())
+            assertTrue(logged().toString().takeLast(200), "still streaming" in logged().getValue("note").jsonPrimitive.content)
+        }
+        assertTrue(logged().toString().takeLast(200), "pending" !in logged())
+        assertEquals("response body incomplete (app stopped reading)", logged().getValue("note").jsonPrimitive.content)
+        server.enqueue(chunked("done"))
+        get("/all").use { it.body!!.string() }
+        assertTrue(logged().toString(), "note" !in logged() && "pending" !in logged())
+    }
+
+    @Test
+    fun `a streamed reply with no content type is not copied`() {
+        warm()
+        server.enqueue(chunked("raw bytes", type = null))
+        assertEquals("raw bytes", get("/raw").use { it.body!!.string() })
+        assertTrue(logged().toString(), "responseBody" !in logged())
+        assertTrue(logged().toString(), "not captured" in logged().getValue("note").jsonPrimitive.content)
+    }
+
+    @Test
+    fun `the 64 KB cut keeps whole characters`() {
+        warm()
+        server.enqueue(chunked("€".repeat(30_000), "text/plain; charset=utf-8"))
+        get("/euros").use { it.body!!.string() }
+        assertEquals("€".repeat(21_333), logged().getValue("responseBody").jsonPrimitive.content)
+    }
 }
