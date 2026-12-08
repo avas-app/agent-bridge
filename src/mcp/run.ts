@@ -9,7 +9,7 @@ import { sessionFor, type SessionFlags } from '../client/session/cli'
 import { connectSession } from '../client/session/client'
 import { runSessionDaemon, type SessionDaemon } from '../client/session/daemon'
 import { projectRoot, readSession } from '../client/session/state'
-import { startMcpServer } from './server'
+import { serveMcp, sessionStopped } from './serve'
 
 /**
  * How `agent-bridge mcp` reaches the app: the project's running session (pinned
@@ -35,7 +35,7 @@ export function createConnector(flags: SessionFlags, options: ConnectOptions) {
   const viaSession = hookFor(false)
 
   const stopped = (name: string) => {
-    notice = `The session "${name}" this server was using stopped (session stop, or its idle time ran out). Stopping runs bridge.restore, so state changed through it was most likely undone. This call did not run; call again and the server uses a new session.`
+    notice = sessionStopped(name)
   }
 
   const connectBridge = async () => {
@@ -102,20 +102,5 @@ export async function mcpMain(
   version?: string,
 ) {
   const connector = createConnector(flags, options)
-  const server = startMcpServer({
-    input: process.stdin,
-    output: process.stdout,
-    connect: connector.connect,
-    takeNotice: connector.takeNotice,
-    sessionName: connector.sessionName,
-    log: (line) => console.error(line),
-    pollMs: flags['no-session'] ? 0 : undefined,
-    version,
-  })
-  const quit = () => server.close()
-  for (const signal of ['SIGTERM', 'SIGINT', 'SIGHUP'] as const)
-    process.on(signal, quit)
-  await server.done
-  const restore = await connector.stop()
-  if (restore && !restore.ok) console.error(`bridge.restore failed: ${restore.error}`)
+  await serveMcp(connector, { version, pollMs: flags['no-session'] ? 0 : undefined })
 }

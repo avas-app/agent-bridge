@@ -1,5 +1,6 @@
 import type { DeviceInfo, LogEntry, ToolInfo } from '../shared/protocol'
 import type { TransportName } from './connection'
+import { AgentBridgeCallError } from './call-error'
 import { callTimeout } from './call-timeout'
 import { daemonAppName, daemonStatus } from './daemon'
 import { listCdpTargets, metroHost } from './discover'
@@ -18,19 +19,7 @@ export type ConnectOptions = {
   timeoutMs?: number
 }
 
-export class AgentBridgeCallError extends Error {
-  constructor(
-    readonly tool: string,
-    message: string,
-    /** Errors the app attached to the failed reply. */
-    readonly logs: LogEntry[] = [],
-    /** Through a session: the app reloaded, so its pending restores are lost. */
-    readonly notice?: string,
-  ) {
-    super(`${tool}: ${message}${notice ? `\nWarning: ${notice}` : ''}`)
-    this.name = 'AgentBridgeCallError'
-  }
-}
+export { AgentBridgeCallError }
 
 /** `logs`: errors the app recorded since its previous reply. */
 export type Timed<T> = {

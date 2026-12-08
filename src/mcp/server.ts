@@ -4,11 +4,13 @@
 import { createInterface } from 'node:readline'
 import type { Readable, Writable } from 'node:stream'
 
-import { type AgentBridge, AgentBridgeCallError, type LogEntry } from '../client/index'
+import { AgentBridgeCallError } from '../client/call-error'
+import type { AgentBridge, LogEntry } from '../client/index'
+import type { ResultMessage } from '../shared/protocol'
 import { logLine } from '../client/log-lines'
 import { OUTPUT_LIMIT_BYTES, shapedResult } from '../client/output'
 import { isSnapshotText, withCompactSnapshot } from '../client/snapshot-format'
-import { SessionLinkError } from '../client/session/client'
+import { SessionLinkError } from '../client/session/link'
 import { encodeLine } from '../client/session/protocol'
 import { TOOL_DESCRIPTIONS, UNLISTED_WITHOUT_APP } from '../runtime/tools/descriptions'
 
@@ -19,7 +21,9 @@ export type McpOptions = {
   input: Readable
   output: Writable
   /** Opens (or reopens) the connection to the app. Called lazily and again after a failure. */
-  connect: () => Promise<AgentBridge>
+  connect: Connector['connect']
+  /** Changes that arrive by themselves, so a connected server needn't look for them. */
+  pushes?: Connector['pushes']
   /** How often to look for a reload or a different app. 0 turns it off. Default 5 s. */
   pollMs?: number
   version?: string
@@ -29,6 +33,20 @@ export type McpOptions = {
   sessionName?: () => string | undefined
   /** Notes for the operator (stderr). Connect failures are logged once per distinct message. */
   log?: (line: string) => void
+}
+
+/** How the server reaches the app, and what it needs to end with it. */
+export type Connector = {
+  /** `background`: a retry nobody is waiting on. */
+  connect: (how?: { background?: boolean }) => Promise<AgentBridge>
+  takeNotice: () => string | undefined
+  sessionName: () => string | undefined
+  stop: () => Promise<ResultMessage | null | undefined>
+  pushes?: {
+    /** Whether `listener` hears of every change right now. */
+    active: () => boolean
+    subscribe: (listener: () => void) => void
+  }
 }
 
 export type McpServer = {
@@ -214,10 +232,10 @@ export function startMcpServer(options: McpOptions): McpServer {
     }
   }
 
-  const ensure = (): Promise<AgentBridge> => {
+  const ensure = (background = false): Promise<AgentBridge> => {
     if (bridge) return Promise.resolve(bridge)
     opening ??= options
-      .connect()
+      .connect({ background })
       .then((next) => {
         adopt(next)
         return next
@@ -242,16 +260,23 @@ export function startMcpServer(options: McpOptions): McpServer {
 
   // Looks again for the app: it may have reloaded, or another one connected.
   let polling = false
+  // A pushed change that hasn't been read yet.
+  let stale = false
   const poll = async () => {
     if (polling || inflight || closed) return
+    if (bridge && !stale && options.pushes?.active()) return
     polling = true
     try {
       if (!bridge) {
-        await ensure()
+        await ensure(true)
         return
       }
-      const next = await options.connect()
-      if (inflight || closed) return next.close()
+      stale = false
+      const next = await options.connect({ background: true })
+      if (inflight || closed) {
+        stale = true
+        return next.close()
+      }
       const old = bridge
       adopt(next)
       if (old !== next) old.close()
@@ -263,6 +288,10 @@ export function startMcpServer(options: McpOptions): McpServer {
   }
   const timer = pollMs > 0 ? setInterval(() => void poll(), pollMs) : undefined
   ;(timer as { unref?: () => void } | undefined)?.unref?.()
+  options.pushes?.subscribe(() => {
+    stale = true
+    void poll()
+  })
 
   const statusTool = {
     name: STATUS_TOOL,
@@ -288,6 +317,11 @@ export function startMcpServer(options: McpOptions): McpServer {
   }
 
   const statusResult = async () => {
+    // Pushes only carry tool changes; a reload also changes the app's id.
+    if (bridge && options.pushes?.active()) {
+      stale = true
+      await poll()
+    }
     await ensure().catch(() => {})
     const json = {
       connected: !!bridge,
