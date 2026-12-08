@@ -18,6 +18,9 @@ import kotlinx.serialization.json.put
 
 private const val PAGE_LIMIT = 40
 private const val PAGE_STEP = 0.9
+private const val STILL_SAMPLES = 3
+// 3 frames a sample, so about 1 s.
+private const val REST_LIMIT = 20
 private const val SWIPE_MS = 250.0
 private const val PAN_MS = 600.0
 private val DIRECTIONS = listOf("up", "down", "left", "right")
@@ -32,6 +35,8 @@ private fun options(value: JsonElement?, tool: String, vararg known: String): Js
     require(unknown.isEmpty()) { "Unknown $tool option ${unknown.joinToString(", ") { "\"$it\"" }}. Valid: ${known.joinToString(", ")}" }
     return given
 }
+
+private fun JsonObject.within(): Target? = this["within"].orNull()?.let { Target.parse(it) }
 
 private fun JsonObject.flag(key: String): Boolean {
     val value = this[key].orNull() ?: return false
@@ -69,6 +74,20 @@ internal class ScreenTools(
         frame()
     }
 
+    /** Waits for a fling or page change to stop: [look] reads the same for a few samples, or about 1 s passes. */
+    private suspend fun rest(look: () -> Any) {
+        settle()
+        var last = look()
+        var still = 0
+        var samples = 0
+        while (still < STILL_SAMPLES && ++samples < REST_LIMIT) {
+            repeat(3) { frame() }
+            val now = look()
+            still = if (now == last) still + 1 else 0
+            last = now
+        }
+    }
+
     private fun reread(found: Found): Found = source.collect().found.firstOrNull { it.handle.key === found.handle.key } ?: found
 
     fun snapshot(args: JsonArray): JsonElement {
@@ -80,7 +99,7 @@ internal class ScreenTools(
         val found = source.collect().found
         val shown = found.filterNot { it.hidden }
         var pool = if (all) found else shown.filter { it.onScreen }
-        val hidden = if (all) 0 else found.size - shown.size
+        val hidden = if (all) 0 else found.count { it.hidden && !it.quiet }
         val within = options["within"].orNull()
         var scoped = ""
         var items = pool
@@ -91,6 +110,7 @@ internal class ScreenTools(
             items = items.filter { it !== scope && generateSequence(it.parent) { p -> p.parent }.any { p -> p === scope } }
         }
         if (kinds.isNotEmpty()) items = items.filter { it.element.kind in kinds }
+        if (format == "text") items = items.filterNot { it.quiet }
         val elements = items.map {
             if (all) it.element.copy(onScreen = it.onScreen, hidden = true.takeIf { _ -> it.hidden }) else it.element
         }
@@ -135,15 +155,22 @@ internal class ScreenTools(
         return resolveTarget(found, within, offscreen = all)
     }
 
+    /** [found] cut down to what is inside the `within` element, if one was given. */
+    private fun inside(found: List<Found>, scope: Any?): List<Found> =
+        if (scope == null) found else found.filter { f -> generateSequence(f.parent) { it.parent }.any { it.handle.key === scope } }
+
     /** The element a target means, paged to and scrolled into view first when [scroll] is set. */
-    private suspend fun resolve(target: Target, scroll: Boolean, index: Int?, afterText: Boolean, prefer: (Found) -> Boolean): Found {
+    private suspend fun resolve(target: Target, scroll: Boolean, index: Int?, afterText: Boolean, within: Target? = null, prefer: (Found) -> Boolean): Found {
         require(!scroll || target.at == null) { "{at:[x,y]} is a point on the screen and can't be scrolled to; drop {scroll:true} or target by text or testID" }
+        val scope = within?.let { scopeOf(source.collect().found, it, scroll) }
+        val key = scope?.handle?.key
         var note = ""
-        if (scroll && !rendered(target, index)) note = page(target, index, mainScrollable(source.collect().scrollables))
+        if (scroll && !rendered(target, index, key)) note = page(target, index, key, lists(scope))
         val found = try {
-            resolveTarget(source.collect().found, target, prefer, index, offscreen = scroll, afterText = afterText)
+            resolveTarget(inside(source.collect().found, key), target, prefer, index, offscreen = scroll, afterText = afterText)
         } catch (error: IllegalArgumentException) {
-            throw if (note.isEmpty()) error else IllegalArgumentException("${error.message}. $note")
+            val where = scope?.let { " Searched inside ${describe(it.element)}." }.orEmpty()
+            throw if (note.isEmpty() && where.isEmpty()) error else IllegalArgumentException("${error.message}.$where $note".trim())
         }
         if (found.onScreen) return found
         val shown = bringIntoView(found)
@@ -151,39 +178,55 @@ internal class ScreenTools(
         return shown
     }
 
-    private fun rendered(target: Target, index: Int?) =
-        matchTarget(source.collect().found.filterNot { it.hidden }, target).size > (target.index ?: index ?: 0)
+    private fun rendered(target: Target, index: Int?, scope: Any?) =
+        matchTarget(inside(source.collect().found, scope).filterNot { it.hidden }, target).size > (target.index ?: index ?: 0)
 
     private fun scrollableAgain(key: Any) = source.collect().scrollables.firstOrNull { it.key === key }
 
-    // Pages a list forward from where it is, then from its start, until the target renders.
-    private suspend fun page(target: Target, index: Int?, list: Scroller?): String {
-        if (list == null) return "{scroll:true} found no scrollable on screen to page"
-        val start = list.offset()
+    /** What paging may move: vertical lists first, each group largest first. With [scope], the lists in it, else the one around it. */
+    private fun lists(scope: Found?): List<Scroller> {
+        val now = source.collect()
+        var pool = now.scrollables.filterNot { it.hidden }
+        if (scope != null) {
+            val held = inside(now.found, scope.handle.key).plus(scope).mapNotNull { it.scroller?.key }
+            val own = pool.filter { it.key === scope.handle.key || (it.key in held && it.key !== scope.scroller?.key) }
+            pool = own.ifEmpty { listOfNotNull(scope.scroller) }
+        }
+        return pool.sortedWith(compareBy<Scroller> { it.horizontal }.thenByDescending { s -> s.viewport()?.let { it.width * it.height } ?: 0.0 })
+    }
+
+    private suspend fun page(target: Target, index: Int?, scope: Any?, lists: List<Scroller>): String {
+        if (lists.isEmpty()) return "{scroll:true} found no scrollable on screen to page"
+        var pages = 0
+        for (list in lists) {
+            val tried = pageList(target, index, scope, list.key) ?: return ""
+            pages += tried
+        }
+        return "{scroll:true} paged ${if (lists.size == 1) "the list" else "${lists.size} lists"} $pages page(s) without rendering a match, then scrolled back"
+    }
+
+    // Pages one list forward from where it is, then from its start. Null when the target rendered, else the pages tried.
+    private suspend fun pageList(target: Target, index: Int?, scope: Any?, key: Any): Int? {
+        val start = (scrollableAgain(key) ?: return 0).offset()
         var pages = 0
         suspend fun sweep(): Boolean {
             while (pages < PAGE_LIMIT) {
-                val now = scrollableAgain(list.key) ?: return false
+                val now = scrollableAgain(key) ?: return false
                 if (!now.canScroll(true)) return false
                 val view = now.viewport() ?: return false
                 now.scrollBy((if (now.horizontal) view.width else view.height) * PAGE_STEP)
                 pages++
                 settle()
-                if (rendered(target, index)) return true
+                if (rendered(target, index, scope)) return true
             }
             return false
         }
-        if (sweep()) return ""
-        scrollableAgain(list.key)?.scrollToStart()
+        if (sweep()) return null
+        scrollableAgain(key)?.scrollToStart()
         settle()
-        if (rendered(target, index) || sweep()) return ""
-        scrollableAgain(list.key)?.let { now ->
-            now.scrollToStart()
-            settle()
-            if (start != null && start > 0) now.scrollBy(start)
-            settle()
-        }
-        return "{scroll:true} paged the list $pages page(s) without rendering a match, then scrolled back"
+        if (rendered(target, index, scope) || sweep()) return null
+        scrollableAgain(key)?.restore(start) { settle() }
+        return pages
     }
 
     // Innermost first: a list that can't move the target leaves it to the one around it.
@@ -210,17 +253,11 @@ internal class ScreenTools(
         return current
     }
 
-    private fun mainScrollable(all: List<Scroller>): Scroller? {
-        val shown = all.filterNot { it.hidden }
-        val pool = shown.filterNot { it.horizontal }.ifEmpty { shown }
-        return pool.maxByOrNull { s -> s.viewport()?.let { it.width * it.height } ?: 0.0 }
-    }
-
     suspend fun press(args: JsonArray): JsonElement {
         val target = Target.parse(args.getOrNull(0))
-        val options = options(args.getOrNull(1), "screen.press", "force", "index", "scroll", "long")
+        val options = options(args.getOrNull(1), "screen.press", "force", "index", "scroll", "long", "within")
         val long = options.flag("long")
-        val found = resolve(target, options.flag("scroll"), options.int("index"), false) { it.handle.canPress }
+        val found = resolve(target, options.flag("scroll"), options.int("index"), false, options.within()) { it.handle.canPress }
         require(options.flag("force") || (found.element.disabled != true && !found.handle.blocked(long))) {
             "${describe(found.element)} is disabled; pass {\"force\":true} as the last argument to act on it anyway"
         }
@@ -233,8 +270,8 @@ internal class ScreenTools(
     suspend fun fill(args: JsonArray): JsonElement {
         val target = Target.parse(args.getOrNull(0))
         val text = requireNotNull((args.getOrNull(1) as? JsonPrimitive)?.takeIf { it.isString }?.content) { "screen.fill takes a target and a string" }
-        val options = options(args.getOrNull(2), "screen.fill", "submit", "type", "index", "scroll")
-        val found = resolve(target, options.flag("scroll"), options.int("index"), true) { it.handle.isInput }
+        val options = options(args.getOrNull(2), "screen.fill", "submit", "type", "index", "scroll", "within")
+        val found = resolve(target, options.flag("scroll"), options.int("index"), true, options.within()) { it.handle.isInput }
         require(found.handle.isInput) { "${describe(found.element)} is not a text input" }
         require(found.element.editable != false) { "${describe(found.element)} is not editable" }
         var filled = ""
@@ -248,11 +285,16 @@ internal class ScreenTools(
         } else {
             filled = found.handle.setText(text)
         }
-        if (options.flag("submit")) found.handle.submit()
         settle()
+        // Read before submitting: a submit often clears the field.
+        val kept = source.collect().found.firstOrNull { it.handle.key === found.handle.key }?.element?.value ?: filled
+        if (options.flag("submit")) {
+            found.handle.submit()
+            settle()
+        }
         val after = reread(found).element
         return buildJsonObject {
-            put("filled", after.value ?: filled)
+            put("filled", kept)
             put("element", after.toJson())
         }
     }
@@ -282,7 +324,7 @@ internal class ScreenTools(
                 val target = Target.parse(value)
                 val index = options.int("index")
                 var note = ""
-                if (target.at == null && !rendered(target, index)) note = page(target, index, within ?: mainScrollable(source.collect().scrollables))
+                if (target.at == null && !rendered(target, index, null)) note = page(target, index, null, within?.let(::listOf) ?: lists(null))
                 var found = try {
                     resolveTarget(source.collect().found, target, index = index, offscreen = true)
                 } catch (error: IllegalArgumentException) {
@@ -302,7 +344,7 @@ internal class ScreenTools(
                 element = if (found.onScreen) found else bringIntoView(found)
             }
             else -> {
-                scroller = scroller ?: requireNotNull(mainScrollable(source.collect().scrollables)) { "No scrollable on screen to scroll" }
+                scroller = scroller ?: requireNotNull(lists(null).firstOrNull()) { "No scrollable on screen to scroll" }
                 when (command) {
                     "toEnd" -> scroller.scrollToEnd()
                     "toStart" -> scroller.scrollToStart()
@@ -392,8 +434,10 @@ internal class ScreenTools(
         require(duration >= 16) { "duration is at least 16 ms; got $duration" }
         val steps = options.int("steps") ?: (duration / 16).roundToInt().coerceAtLeast(2)
         require(steps in 1..500) { "steps is between 1 and 500; got $steps" }
+        // Taken before the drag, while what is under the finger is still under it.
+        val motion = source.motion(from.first, from.second)
         touch.drag(from.first, from.second, to.first, to.second, duration.roundToLong(), steps)
-        settle()
+        rest(motion)
         return buildJsonObject {
             put("from", JsonArray(listOf(JsonPrimitive(round(from.first)), JsonPrimitive(round(from.second)))))
             put("to", JsonArray(listOf(JsonPrimitive(round(to.first)), JsonPrimitive(round(to.second)))))
@@ -409,8 +453,8 @@ internal class ScreenTools(
 
     fun register(registry: Registry) {
         registry.builtin("screen.snapshot", "Buttons, inputs, text, and testID or labelled views on screen, with rects. Options: {format:\"json\"|\"text\", all, kinds, within}.") { snapshot(it) }
-        registry.builtin("screen.press", "Press a button, then wait for the layout. $TARGET_HELP Options: {force, index, scroll, long}.") { press(it) }
-        registry.builtin("screen.fill", "Type into an input, replacing what is there. $TARGET_HELP Options: {submit, type, index, scroll}.") { fill(it) }
+        registry.builtin("screen.press", "Press a button, then wait for the layout. $TARGET_HELP Options: {force, index, scroll, long, within: target}.") { press(it) }
+        registry.builtin("screen.fill", "Type into an input, replacing what is there. $TARGET_HELP Options: {submit, type, index, scroll, within: target}.") { fill(it) }
         registry.builtin("screen.swipe", "A quick finger swipe that flings lists and flips pages: \"up\" | \"down\" | \"left\" | \"right\" (the way the finger moves) or {from: [x,y] | target, to: [x,y] | by: [dx,dy] | direction, distance}; then {duration (ms, 250), steps}. Without from it is centred on the screen; distance defaults to 60% of the screen (or of the from element).") { swipe(it) }
         registry.builtin("screen.pan", "A slow finger drag, for sliders, draggable views and pull-to-refresh: the same arguments as screen.swipe, duration 600 ms by default.") { pan(it) }
         registry.builtin("screen.scroll", "Scroll a list or scroll view: a target (or {to}), {toEnd:true}, {toStart:true} or {by: points}; then {within, index}. $TARGET_HELP") { scroll(it) }

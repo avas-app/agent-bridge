@@ -157,4 +157,45 @@ class GesturesTest {
         assertThrows(IllegalStateException::class.java) { runBlocking { touch.drag(10.0, 10.0, 50.0, 50.0, 100, 5) } }
         assertEquals(listOf(MotionEvent.ACTION_DOWN, MotionEvent.ACTION_MOVE), seen)
     }
+
+    @Test
+    fun `a swipe returns once what it moved has stopped`() {
+        var steps = 0
+        val box = object : View(activity) {
+            override fun onTouchEvent(event: MotionEvent): Boolean {
+                if (event.actionMasked == MotionEvent.ACTION_UP) glide()
+                return true
+            }
+            fun glide() {
+                translationX -= 4f
+                if (++steps < 40) postDelayed({ glide() }, 16)
+            }
+        }.apply { tag = "box" }
+        activity.setContentView(FrameLayout(activity).apply { addView(box, FrameLayout.LayoutParams(300, 300)) })
+        looper.idle()
+        swipe("""[{"from":"box","by":[-100,0]}]""")
+        assertEquals(40, steps)
+    }
+
+    @Test
+    fun `a screen that keeps changing does not slow a swipe`() {
+        var frames = 0
+        val tools = ScreenTools(
+            ViewEngine(roots),
+            frame = { frames++; looper.idleFor(Duration.ofMillis(16)) },
+            touch = MotionTouch(roots, pause = { looper.idleFor(Duration.ofMillis(it)) }),
+        )
+        var ticks = 0
+        val ticker = object : TextView(activity) {
+            fun tick() {
+                text = "Tick ${ticks++}"
+                if (ticks < 1000) postDelayed({ tick() }, 16)
+            }
+        }
+        activity.setContentView(ticker)
+        ticker.tick()
+        looper.idleFor(Duration.ofMillis(16))
+        runBlocking { tools.swipe(args("""["up"]""")) }
+        assertTrue("waited $frames frames", frames < 30)
+    }
 }

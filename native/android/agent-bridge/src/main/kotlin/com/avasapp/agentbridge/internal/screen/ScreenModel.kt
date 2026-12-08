@@ -93,6 +93,16 @@ internal interface Scroller {
     fun scrollBy(dp: Double)
     fun scrollToStart()
     fun scrollToEnd()
+
+    /** Goes back to where [offset] read [start]. */
+    suspend fun restore(start: Double?, settle: suspend () -> Unit) {
+        scrollToStart()
+        settle()
+        if (start != null && start > 0) {
+            scrollBy(start)
+            settle()
+        }
+    }
 }
 
 internal class Found(
@@ -105,6 +115,8 @@ internal class Found(
     val parent: Found?,
     /** The nearest enclosing scrollable, or the element itself when it is one. */
     val scroller: Scroller?,
+    /** Named only by a resource id on layout: left out of text snapshots. */
+    val quiet: Boolean = false,
 )
 
 internal class Collected(val found: List<Found>, val scrollables: List<Scroller>)
@@ -114,4 +126,6 @@ internal interface ScreenSource {
     fun collect(): Collected
     /** Whether a layout pass is still due. */
     fun busy(): Boolean
+    /** A cheap reading of what a finger put down at [x], [y] could move; it changes while that moves. */
+    fun motion(x: Double, y: Double): () -> Any
 }

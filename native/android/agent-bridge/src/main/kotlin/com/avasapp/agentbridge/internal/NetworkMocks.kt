@@ -1,5 +1,10 @@
 package com.avasapp.agentbridge.internal
 
+import java.nio.charset.Charset
+import okio.ForwardingSource
+import okio.buffer
+import okhttp3.ResponseBody
+import okhttp3.ResponseBody.Companion.asResponseBody
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
@@ -193,6 +198,62 @@ private class Mock(
     var hits: Int = 0,
 )
 
+/** A body copied as the app reads it. Guarded by itself, so net.log never holds up the app's reads. */
+private class Tee(private val charset: Charset) {
+    private val kept = Buffer()
+    private var cut = false
+    private var ended = false
+    private var closed = false
+
+    @Synchronized
+    fun add(sink: Buffer, count: Long) {
+        val room = BODY_LIMIT - kept.size
+        if (count > room) cut = true
+        if (room > 0) sink.copyTo(kept, sink.size - count, minOf(count, room))
+    }
+
+    @Synchronized
+    fun end() {
+        ended = true
+    }
+
+    @Synchronized
+    fun close() {
+        closed = true
+    }
+
+    class Read(val body: String?, val note: String?, val open: Boolean)
+
+    @Synchronized
+    fun read(): Read {
+        val bytes = kept.clone().readByteArray()
+        val length = if (charset == Charsets.UTF_8) wholeCharacters(bytes) else bytes.size
+        val open = !ended && !closed
+        val note = when {
+            open -> "response body still streaming"
+            !ended -> "response body incomplete (app stopped reading)"
+            cut -> "response body cut at 64 KB"
+            else -> null
+        }
+        return Read(String(bytes, 0, length, charset).takeIf { length > 0 }, note, open)
+    }
+
+    // The length without a UTF-8 character that was split at the end.
+    private fun wholeCharacters(bytes: ByteArray): Int {
+        var lead = bytes.size - 1
+        while (lead >= 0 && bytes.size - lead < 4 && bytes[lead].toInt() and 0xC0 == 0x80) lead--
+        if (lead < 0) return bytes.size
+        val first = bytes[lead].toInt() and 0xFF
+        val needs = when {
+            first >= 0xF0 -> 4
+            first >= 0xE0 -> 3
+            first >= 0xC0 -> 2
+            else -> 1
+        }
+        return if (bytes.size - lead < needs) lead else bytes.size
+    }
+}
+
 private class Entry(
     val id: Int,
     val method: String,
@@ -202,6 +263,7 @@ private class Entry(
     var ms: Long = 0,
     var requestBody: String? = null,
     var responseBody: String? = null,
+    var streamed: Tee? = null,
     var requestHeaders: Map<String, String> = emptyMap(),
     var responseHeaders: Map<String, String> = emptyMap(),
     var error: String? = null,
@@ -272,18 +334,26 @@ internal class NetworkMocks {
                 return response
             }
             val response = chain.proceed(request)
-            // Peeking an unbounded body would hold the response back until it ends: only small, known-length text is read.
+            // Peeking an unbounded body would hold the response back until it ends: only small, known-length text is peeked.
             val reply = response.body
             val length = reply?.contentLength() ?: -1L
-            val readable = textual(reply?.contentType()) && length in 0..BODY_LIMIT
-            val peek = if (readable) runCatching { response.peekBody(BODY_LIMIT).string() }.getOrNull() else null
+            val encoded = response.header("content-encoding")?.equals("identity", true) == false
+            val text = reply != null && !encoded && textual(reply.contentType())
+            val peek = if (text && length in 0..BODY_LIMIT) runCatching { response.peekBody(BODY_LIMIT).string() }.getOrNull() else null
+            // Unknown length (chunked, or gzip OkHttp unpacked) is copied as the app reads it.
+            val type = reply?.contentType()
+            val tee = if (text && type != null && length < 0 && response.code != 101) Tee(type.charset(Charsets.UTF_8) ?: Charsets.UTF_8) else null
             finish {
                 status = response.code
                 responseBody = peek
-                if (peek == null) note = "response body not captured: it is binary, streamed, over 64 KB or of unknown length"
+                if (tee != null) {
+                    streamed = tee
+                } else if (peek == null) {
+                    note = "response body not captured: it is binary, untyped, an event stream, encoded or over 64 KB"
+                }
                 responseHeaders = response.headers.toMultimap().mapKeys { it.key.lowercase() }.mapValues { it.value.joinToString(", ") }
             }
-            return response
+            return if (tee != null) response.newBuilder().body(copied(reply!!, tee)).build() else response
         } catch (error: IOException) {
             finish { this.error = error.message ?: error.javaClass.simpleName }
             throw error
@@ -292,6 +362,28 @@ internal class NetworkMocks {
             Thread.currentThread().interrupt()
             throw InterruptedIOException("Request interrupted while waiting for mock ${mock?.id}")
         }
+    }
+
+    /** Passes [body] through, keeping the first bytes the app reads. It never reads on its own. */
+    private fun copied(body: ResponseBody, tee: Tee): ResponseBody {
+        val source = object : ForwardingSource(body.source()) {
+            override fun read(sink: Buffer, byteCount: Long): Long {
+                val count = try {
+                    super.read(sink, byteCount)
+                } catch (error: IOException) {
+                    tee.close()
+                    throw error
+                }
+                if (count > 0) tee.add(sink, count) else if (count == -1L) tee.end()
+                return count
+            }
+
+            override fun close() {
+                tee.close()
+                super.close()
+            }
+        }
+        return source.buffer().asResponseBody(body.contentType(), -1L)
     }
 
     private fun bodyOf(request: okhttp3.Request): String? {
@@ -325,16 +417,18 @@ internal class NetworkMocks {
         put("startedAt", e.startedAt)
         e.status?.let { put("status", it) }
         put("ms", e.ms)
-        if (e.pending) put("pending", true)
+        val streamed = e.streamed?.read()
+        if (e.pending || streamed?.open == true) put("pending", true)
         e.requestBody?.let { put("requestBody", if (full) it else cut(it)) }
-        e.responseBody?.let { put("responseBody", if (full) it else cut(it)) }
+        val reply = e.responseBody ?: streamed?.body
+        reply?.let { put("responseBody", if (full) it else cut(it)) }
         if (headers) {
             fun shown(map: Map<String, String>) = JsonObject(map.mapValues { (k, v) -> JsonPrimitive(if (!whole && k in CREDENTIALS) v.take(6) + "…" else v) })
             put("requestHeaders", shown(e.requestHeaders))
             put("responseHeaders", shown(e.responseHeaders))
         }
         e.error?.let { put("error", it) }
-        e.note?.let { put("note", it) }
+        (e.note ?: streamed?.note)?.let { put("note", it) }
         if (e.mocked) put("mocked", true)
     }
 

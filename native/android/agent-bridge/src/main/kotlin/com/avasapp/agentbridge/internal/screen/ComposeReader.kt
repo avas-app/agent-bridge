@@ -3,6 +3,9 @@
 package com.avasapp.agentbridge.internal.screen
 
 import android.view.View
+import android.view.ViewGroup
+import java.util.IdentityHashMap
+import androidx.compose.ui.layout.LayoutInfo
 import androidx.compose.runtime.ExperimentalComposeApi
 import androidx.compose.runtime.Recomposer
 import androidx.compose.runtime.snapshots.Snapshot
@@ -21,6 +24,8 @@ import kotlin.math.max
 import kotlin.math.min
 
 private const val UNLIMITED = 1e7f
+// LazyLayoutSemantics reports a lazy list's position as item index * 500 + pixels into that item.
+private const val LAZY_ITEM = 500
 
 private fun SemanticsNode.has(key: androidx.compose.ui.semantics.SemanticsPropertyKey<*>) = config.contains(key)
 private fun SemanticsNode.ancestors() = generateSequence(this) { it.parent }
@@ -34,7 +39,8 @@ private fun SemanticsNode.find(id: Int): SemanticsNode? =
 internal object ComposeReader {
     fun recomposing(): Boolean = Recomposer.runningRecomposers.value.any { it.hasPendingWork }
 
-    fun read(engine: ComposeEngine, view: View, at: Walk) {
+    /** Reads the host and returns, for each AndroidView holder in it, where a walk of its views starts. */
+    fun read(engine: ComposeEngine, view: View, at: Walk): Map<View, Walk> {
         val owner = (view as RootForTest).semanticsOwner
         val ids = mutableListOf<Int>()
         fun collectIds(node: SemanticsNode) {
@@ -48,8 +54,9 @@ internal object ComposeReader {
         val hidden = at.hidden || !view.isShown || view.alpha == 0f
         val out = mutableListOf<Rec>()
         val scrollables = mutableListOf<Scroller>()
+        val places = IdentityHashMap<LayoutInfo, Walk>()
 
-        fun visit(node: SemanticsNode, parent: Rec?, enclosing: Scroller?, cover: Boolean, bounds: FloatArray) {
+        fun visit(node: SemanticsNode, parent: Rec?, enclosing: Scroller?, cover: Boolean, bounds: FloatArray, linkName: String?) {
             val here = hidden || cover || node.has(SemanticsProperties.InvisibleToUser)
             val box = node.boundsInWindow
             val onScreen = !here && node.layoutInfo.isPlaced &&
@@ -62,22 +69,53 @@ internal object ComposeReader {
                 inner = floatArrayOf(max(bounds[0], box.left), max(bounds[1], box.top), min(bounds[2], box.right), min(bounds[3], box.bottom))
             }
             var rec = parent
-            element(node, at.window)?.let {
+            element(node, at.window, linkName)?.let {
                 rec = Rec(it, ComposeHandle(engine, owner, node, keys.getValue(node.id)), onScreen, here, parent, scroller)
                 out += rec!!
             }
-            for (child in node.children) visit(child, rec, scroller, here, inner)
+            places[node.layoutInfo] = at.under(parent = rec, scroller = scroller, hidden = here)
+            val links = linkNames(node)
+            var link = 0
+            for (child in node.children) {
+                val name = if (child.isLink()) links.getOrNull(link++) else null
+                visit(child, rec, scroller, here, inner, name)
+            }
         }
-        visit(owner.rootSemanticsNode, at.parent, at.scroller, false, clip)
+        visit(owner.rootSemanticsNode, at.parent, at.scroller, false, clip, null)
         at.out += out
         at.scrollables += scrollables
+        return holdersIn(view).mapNotNull { holder ->
+            val place = generateSequence(layoutOf(holder)) { it.parentInfo }.firstNotNullOfOrNull { places[it] }
+            place?.let { holder to it }
+        }.toMap()
     }
 
-    private fun element(node: SemanticsNode, window: Window): ScreenElement? {
+    private fun holdersIn(view: View): List<View> {
+        fun children(of: View) = (of as? ViewGroup)?.let { group -> (0 until group.childCount).map(group::getChildAt) }.orEmpty()
+        return children(view).flatMap { children(it) }.filter { layoutOf(it) != null }
+    }
+
+    // AndroidViewHolder is Compose's internal class; without it the views keep the host's ancestors, as before.
+    private fun layoutOf(holder: View): LayoutInfo? =
+        runCatching { holder.javaClass.getMethod("getLayoutNode").invoke(holder) as? LayoutInfo }.getOrNull()
+
+    // The marker's key is not public API, so it is matched by name.
+    private fun SemanticsNode.isLink() = config.any { it.key.name == "LinkTestMarker" }
+
+    // A link in a Text is its own clickable node with no words; the words are in the parent's annotations, in the same order.
+    private fun linkNames(node: SemanticsNode): List<String> = try {
+        node.config.getOrNull(SemanticsProperties.Text).orEmpty().flatMap { text ->
+            text.getLinkAnnotations(0, text.length).map { text.text.substring(it.start, it.end).replace(Regex("\\s+"), " ").trim() }
+        }
+    } catch (_: LinkageError) {
+        emptyList()
+    }
+
+    private fun element(node: SemanticsNode, window: Window, linkName: String?): ScreenElement? {
         val config = node.config
         val testID = config.getOrNull(SemanticsProperties.TestTag)?.takeIf { it.isNotBlank() }
         val label = config.getOrNull(SemanticsProperties.ContentDescription)?.joinToString(" ")?.takeIf { it.isNotBlank() }
-        val text = config.getOrNull(SemanticsProperties.Text)?.joinToString(" ") { it.text }?.replace(Regex("\\s+"), " ")?.trim()?.takeIf { it.isNotEmpty() }
+        val text = config.getOrNull(SemanticsProperties.Text)?.joinToString(" ") { it.text }?.replace(Regex("\\s+"), " ")?.trim()?.takeIf { it.isNotEmpty() } ?: linkName?.takeIf { it.isNotEmpty() }
         val input = node.settable()
         val role = config.getOrNull(SemanticsProperties.Role)
         val toggle = config.getOrNull(SemanticsProperties.ToggleableState)
@@ -237,6 +275,21 @@ private class ComposeScroller(
     }
 
     override fun scrollBy(dp: Double) = by((dp * window.density).toFloat())
+
+    // A pager reports plain pixels, so correcting by what is left over after the jump suits both.
+    override suspend fun restore(start: Double?, settle: suspend () -> Unit) {
+        if (!byItems() || start == null) return super.restore(start, settle)
+        scrollToStart()
+        settle()
+        if (start <= 0) return
+        tryIndex((start / LAZY_ITEM).toInt())
+        settle()
+        val left = start - (offset() ?: return)
+        if (left != 0.0) {
+            by(left.toFloat())
+            settle()
+        }
+    }
     override fun scrollToStart() {
         if (!toIndex(0)) by(-UNLIMITED)
     }

@@ -11,6 +11,8 @@ private const val COMPOSE_VIEW = "androidx.compose.ui.platform.AndroidComposeVie
 internal class ComposeEngine : SubtreeEngine {
     private val keys = WeakHashMap<View, Map<Int, Any>>()
     private var broken = false
+    // Where the walk of each AndroidView's views starts, filled while its host is read.
+    private val holders = WeakHashMap<View, Walk>()
 
     // The offset of the scroll that ran last, read until it stops moving.
     private var watch: (() -> Float)? = null
@@ -44,9 +46,13 @@ internal class ComposeEngine : SubtreeEngine {
     }
 
     override fun collect(view: View, walk: Walk, descend: (View, Walk) -> Unit): Boolean {
+        holders.remove(view)?.let { place ->
+            if (view is ViewGroup) for (i in 0 until view.childCount) descend(view.getChildAt(i), place)
+            return true
+        }
         if (broken || view.javaClass.name != COMPOSE_VIEW) return false
         try {
-            ComposeReader.read(this, view, walk)
+            holders.putAll(ComposeReader.read(this, view, walk))
         } catch (error: Exception) {
             fail(error)
             return false

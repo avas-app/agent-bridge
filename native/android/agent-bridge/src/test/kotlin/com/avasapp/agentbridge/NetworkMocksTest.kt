@@ -1,5 +1,8 @@
 package com.avasapp.agentbridge
 
+import okio.buffer
+import okio.GzipSink
+import okio.Buffer
 import com.avasapp.agentbridge.internal.Call
 import com.avasapp.agentbridge.internal.LogBuffer
 import com.avasapp.agentbridge.internal.NetworkMocks
@@ -227,5 +230,86 @@ class NetworkMocksTest {
         caller.join()
         assertTrue(failure.toString(), failure is InterruptedIOException)
         assertTrue(network.log(args("[]")).jsonArray.single().jsonObject.toString(), "pending" !in network.log(args("[]")).jsonArray.single().jsonObject)
+    }
+
+    private fun warm() {
+        repeat(3) { get("/warm").close() }
+        network.clearLog()
+    }
+
+    private fun logged() = network.log(args("""[{"full":true}]""")).jsonArray.first().jsonObject
+
+    @Test
+    fun `a chunked or gzip reply is logged as the app reads it`() {
+        warm()
+        server.enqueue(MockResponse().setHeader("content-type", "application/json").setChunkedBody("""{"chunked":true}""", 4))
+        server.enqueue(
+            MockResponse().setHeader("content-type", "application/json").setHeader("content-encoding", "gzip")
+                .setBody(Buffer().also { out -> GzipSink(out).buffer().use { it.writeUtf8("""{"zipped":true}""") } }),
+        )
+        assertEquals("""{"chunked":true}""", get("/chunked").use { it.body!!.string() })
+        assertEquals("""{"chunked":true}""", logged().getValue("responseBody").jsonPrimitive.content)
+        assertEquals("""{"zipped":true}""", get("/gzip").use { it.body!!.string() })
+        assertEquals("""{"zipped":true}""", logged().getValue("responseBody").jsonPrimitive.content)
+    }
+
+    @Test(timeout = 10_000)
+    fun `an endless chunked reply is not read ahead of the app`() {
+        warm()
+        server.enqueue(
+            MockResponse().setHeader("content-type", "application/x-ndjson").setChunkedBody("{}\n".repeat(300_000), 600)
+                .throttleBody(1024, 1, TimeUnit.SECONDS),
+        )
+        get("/stream").use { response ->
+            assertEquals("{}", response.body!!.source().readUtf8Line())
+            assertTrue(logged().toString(), logged().getValue("responseBody").jsonPrimitive.content.startsWith("{}\n"))
+        }
+    }
+
+    @Test
+    fun `a long chunked reply keeps its first 64 KB`() {
+        warm()
+        server.enqueue(MockResponse().setHeader("content-type", "text/plain").setChunkedBody("x".repeat(200_000), 4096))
+        assertEquals(200_000, get("/long").use { it.body!!.string().length })
+        val entry = network.entry(args("[${logged().getValue("id")}]")).jsonObject
+        assertEquals(64_000, entry.getValue("responseBody").jsonPrimitive.content.length)
+        assertTrue(entry.toString().takeLast(200), "note" in entry)
+    }
+
+    private fun chunked(body: String, type: String? = "text/plain") = MockResponse().setChunkedBody(body, 4096).apply {
+        if (type != null) setHeader("content-type", type)
+    }
+
+    @Test
+    fun `a reply the app stops reading is not shown as complete`() {
+        warm()
+        server.enqueue(chunked("x".repeat(50_000)))
+        get("/part").use { response ->
+            response.body!!.source().readByte()
+            assertEquals("true", logged()["pending"].toString())
+            assertTrue(logged().toString().takeLast(200), "still streaming" in logged().getValue("note").jsonPrimitive.content)
+        }
+        assertTrue(logged().toString().takeLast(200), "pending" !in logged())
+        assertEquals("response body incomplete (app stopped reading)", logged().getValue("note").jsonPrimitive.content)
+        server.enqueue(chunked("done"))
+        get("/all").use { it.body!!.string() }
+        assertTrue(logged().toString(), "note" !in logged() && "pending" !in logged())
+    }
+
+    @Test
+    fun `a streamed reply with no content type is not copied`() {
+        warm()
+        server.enqueue(chunked("raw bytes", type = null))
+        assertEquals("raw bytes", get("/raw").use { it.body!!.string() })
+        assertTrue(logged().toString(), "responseBody" !in logged())
+        assertTrue(logged().toString(), "not captured" in logged().getValue("note").jsonPrimitive.content)
+    }
+
+    @Test
+    fun `the 64 KB cut keeps whole characters`() {
+        warm()
+        server.enqueue(chunked("€".repeat(30_000), "text/plain; charset=utf-8"))
+        get("/euros").use { it.body!!.string() }
+        assertEquals("€".repeat(21_333), logged().getValue("responseBody").jsonPrimitive.content)
     }
 }

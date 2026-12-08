@@ -85,7 +85,8 @@ private fun area(f: Found) = f.element.rect?.let { it.width * it.height } ?: 0.0
 
 /** Matches from the first tier that has any. */
 internal fun matchTarget(found: List<Found>, target: Target): List<Found> {
-    for (pool in listOf(found.filterNot(::labelOnly), found.filter(::labelOnly))) {
+    val (quiet, listed) = found.partition { it.quiet }
+    for (pool in listOf(listed.filterNot(::labelOnly), listed.filter(::labelOnly), quiet)) {
         for (test in tiers(target)) {
             val matches = pool.filter { test(it.element) }
             // Innermost first, so a point on an icon means the icon, not its screen.
@@ -143,7 +144,7 @@ internal fun snapshotText(lines: List<TextLine>, hidden: Int = 0, empty: String 
 }
 
 private fun onScreenSummary(found: List<Found>, max: Int = 15): String {
-    val on = found.filter { it.onScreen && !it.hidden }
+    val on = found.filter { it.onScreen && !it.hidden && !it.quiet }
     if (on.isEmpty()) return "nothing"
     val shown = on.take(max).map { describe(it.element) }.toMutableList()
     if (on.size > max) shown += "+${on.size - max} more"
