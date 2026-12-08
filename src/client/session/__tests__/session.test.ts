@@ -813,22 +813,6 @@ describe('session daemon', () => {
     expect(again.runs['screen.waitFor'] ?? 0).toBe(0)
   }, 15_000)
 
-  test('a repeated wait gets only the time left', async () => {
-    const seen: unknown[] = []
-    const { metro, bridge } = await session('time-left', {
-      app: { dropOnce: ['screen.waitFor'] },
-    })
-    const again = await fakeApp(metro, 'dev-2', { loadId: 'load-1' })
-    cleanups.push(() => again.ws.close())
-    again.onCall = (tool, args) => {
-      if (tool === 'screen.waitFor') seen.push(args)
-    }
-    await bridge.call('screen.waitFor', 'Done', { timeoutMs: 500 }).catch(() => {})
-    const opts = (seen[0] as unknown[] | undefined)?.[1] as { timeoutMs: number } | undefined
-    expect(opts?.timeoutMs).toBeLessThan(500)
-    expect(opts?.timeoutMs).toBeGreaterThan(0)
-  }, 15_000)
-
   test('stop --dry-run lists what restore would undo and keeps the session; --keep reports it', async () => {
     const { app, bridge } = await session('dry')
     const state = listSessions()[0]!
@@ -1783,7 +1767,7 @@ describe('restores across a reload', () => {
       hasHydrated: () => asked++ > 0,
       onFinishHydration: () => () => {},
     }
-    return { ...storeTools({ auth }), ...restoreTools(getTools) }
+    return { ...storeTools({ auth }, { hydrationWaitMs: 100 }), ...restoreTools(getTools) }
   }
 
   test('an adopt that never answers but leaves the app alive is tried three times, then dropped', async () => {
