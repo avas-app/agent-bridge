@@ -42,6 +42,7 @@ import { appDaemonCommand } from './daemon/cli'
 import { nodeIo, runInit } from './init/index'
 import { mcpMain } from './mcp/run'
 import { scanBundles } from './shared/assert-absent'
+import { runMain } from './shared/run-main'
 
 const HELP = `agent-bridge: drive a running React Native app from an agent
 
@@ -143,14 +144,6 @@ async function readStdin(): Promise<string> {
 }
 
 async function main() {
-  // `call --batch | head -1`: the reader left, so stop quietly. Not a stdout
-  // 'error' listener: under bun that truncates large output.
-  process.on('uncaughtException', (error: NodeJS.ErrnoException) => {
-    if (error.code === 'EPIPE') process.exit(process.exitCode ?? 0)
-    // Rethrowing here would exit 7, not the 1 a crash normally gives.
-    console.error(error)
-    process.exit(1)
-  })
   const { values, positionals } = parseArgs({
     allowPositionals: true,
     options: {
@@ -467,7 +460,4 @@ async function main() {
   }
 }
 
-main().catch((error: unknown) => {
-  console.error(error instanceof Error ? error.message : String(error))
-  process.exitCode = 1
-})
+runMain(main)
