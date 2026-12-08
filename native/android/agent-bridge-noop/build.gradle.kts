@@ -7,7 +7,7 @@ plugins {
 android {
     namespace = "com.avasapp.agentbridge.noop"
     compileSdk = 36
-    defaultConfig { minSdk = 24 }
+    defaultConfig { minSdk = 21 }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17

@@ -1,5 +1,12 @@
 package com.avasapp.agentbridge
 
+import androidx.compose.ui.text.withLink
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.LinkAnnotation
+import androidx.compose.ui.viewinterop.AndroidView
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.rememberScrollState
+import android.widget.Button
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
@@ -47,6 +54,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34], qualifiers = "w400dp-h800dp-mdpi")
@@ -218,5 +226,57 @@ class ComposeEngineTest {
         assertThrows(IllegalStateException::class.java) { engine.guard { throw NoSuchMethodError("x") } }
         val shown = text()
         assertTrue(shown, "#add" !in shown)
+    }
+
+    @Test
+    fun `a failed search scrolls a lazy list back to where it was`() {
+        show()
+        scroll("""[{"by":330}]""")
+        val before = text()
+        val offset = scroll("""[{"by":0}]""").jsonObject.getValue("offset")
+        assertThrows(IllegalArgumentException::class.java) { scroll("""["nope"]""") }
+        assertEquals(offset, scroll("""[{"by":0}]""").jsonObject.getValue("offset"))
+        assertEquals(before, text())
+    }
+
+    @Test
+    fun `a view inside AndroidView keeps its compose ancestors`() {
+        var tapped = 0
+        rule.setContent {
+            Column(Modifier.testTag("page").height(200.dp).verticalScroll(rememberScrollState())) {
+                Box(Modifier.size(100.dp, 600.dp))
+                AndroidView(
+                    factory = { Button(it).apply { text = "Native"; setOnClickListener { tapped++ } } },
+                    modifier = Modifier.testTag("holder").size(200.dp, 60.dp),
+                )
+            }
+        }
+        rule.waitForIdle()
+        press("""["Native", {"scroll":true}]""")
+        assertEquals(1, tapped)
+        press("""["Native", {"within":"holder"}]""")
+        assertEquals(2, tapped)
+        val scoped = tools.snapshot(args("""[{"within":"holder","format":"text"}]""")).jsonPrimitive.content
+        assertTrue(scoped, "button \"Native\"" in scoped)
+    }
+
+    @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun `names a text link from its words`() {
+        var opened = ""
+        rule.setContent {
+            BasicText(
+                buildAnnotatedString {
+                    append("Read our ")
+                    withLink(LinkAnnotation.Clickable("a") { opened = "privacy" }) { append("Privacy policy") }
+                    append(" and ")
+                    withLink(LinkAnnotation.Clickable("b") { opened = "terms" }) { append("Terms") }
+                },
+            )
+        }
+        rule.waitForIdle()
+        assertTrue(text(), "button \"Privacy policy\"" in text() && "button \"Terms\"" in text())
+        press("""["Terms"]""")
+        assertEquals("terms", opened)
     }
 }

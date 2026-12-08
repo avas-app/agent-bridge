@@ -5,7 +5,10 @@ import android.text.InputType
 import android.view.View
 import android.view.ViewGroup
 import android.view.WindowManager
+import android.view.accessibility.AccessibilityNodeInfo
 import android.view.inputmethod.EditorInfo
+import android.webkit.WebView
+import android.widget.AbsSpinner
 import android.widget.AdapterView
 import android.widget.Button
 import android.widget.CheckBox
@@ -68,10 +71,12 @@ internal class Rec(
 
 private const val FRAMEWORK_PACKAGE = 0x01
 
+// Data binding's own tags are not the app's.
+private fun tagOf(view: View): String? =
+    (view.tag as? String)?.takeIf { it.isNotBlank() && !it.startsWith("layout/") && !it.startsWith("binding_") }
+
 internal fun testIdOf(view: View): String? {
-    val tag = view.tag as? String
-    // Data binding's own tags.
-    if (!tag.isNullOrBlank() && !tag.startsWith("layout/") && !tag.startsWith("binding_")) return tag
+    tagOf(view)?.let { return it }
     val id = view.id
     // Package 0 is a generated id; the framework's own ids (android:id/content) name nothing of the app's.
     if (id == View.NO_ID || id ushr 24 == 0 || id ushr 24 == FRAMEWORK_PACKAGE) return null
@@ -84,8 +89,13 @@ internal fun testIdOf(view: View): String? {
 
 private fun isAdapterItem(view: View) = (view.parent as? AdapterView<*>)?.onItemClickListener != null
 
+// The toolbar's overflow button overrides performClick and sets no listener. A bare container or selectable text is not a control.
+private fun clicksItself(view: View) =
+    view !is TextView && (view !is ViewGroup || view is AbsSpinner || !view.contentDescription.isNullOrBlank()) &&
+        view.createAccessibilityNodeInfo()?.actionList?.any { it.id == AccessibilityNodeInfo.ACTION_CLICK } == true
+
 internal fun isPressable(view: View): Boolean =
-    view !is EditText && (view is CompoundButton || isAdapterItem(view) || (view.isClickable && (view.hasOnClickListeners() || view is Button)))
+    view !is EditText && (view is CompoundButton || isAdapterItem(view) || (view.isClickable && (view.hasOnClickListeners() || view is Button || clicksItself(view))))
 
 private fun children(view: View): List<View> =
     if (view is ViewGroup) (0 until view.childCount).map { view.getChildAt(it) } else emptyList()
@@ -196,7 +206,8 @@ internal class ViewEngine(
             view.visibility != View.VISIBLE ||
             view.alpha == 0f ||
             view.importantForAccessibility == View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
-        val scroller = scrollerOf(view, at.window, hidden, at.scroller)?.also { at.scrollables += it } ?: at.scroller
+        val own = scrollerOf(view, at.window, hidden, at.scroller)?.also { at.scrollables += it }
+        val scroller = own ?: at.scroller
 
         val input = view as? EditText
         val pressable = isPressable(view)
@@ -219,7 +230,9 @@ internal class ViewEngine(
 
         // A Switch has its own text; a clickable layout takes the text under it unless it wraps controls.
         val button = pressable && !wrapsControls(view)
-        var rec = if (input != null || pressable || testID != null || label != null) record() else null
+        // A resource id alone names layout, not content: containers and a button's own parts would drown the snapshot.
+        val named = testID != null && (tagOf(view) != null || own != null || view.isLongClickable || ((view !is ViewGroup || view is WebView) && at.button == null))
+        var rec = if (input != null || pressable || named || label != null) record() else null
         val owner = when {
             button -> rec
             input != null -> null

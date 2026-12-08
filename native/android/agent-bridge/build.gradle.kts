@@ -8,7 +8,7 @@ android {
     namespace = "com.avasapp.agentbridge"
     compileSdk = 36
     defaultConfig {
-        minSdk = 24
+        minSdk = 21
         consumerProguardFiles("consumer-rules.pro")
     }
     compileOptions {

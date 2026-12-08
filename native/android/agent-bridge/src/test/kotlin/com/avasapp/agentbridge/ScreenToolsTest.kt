@@ -1,5 +1,7 @@
 package com.avasapp.agentbridge
 
+import android.widget.Toolbar
+import android.view.MenuItem
 import android.app.Activity
 import android.app.AlertDialog
 import android.os.Looper
@@ -40,6 +42,22 @@ private class Rows : RecyclerView.Adapter<RecyclerView.ViewHolder>() {
     ) {}
     override fun onBindViewHolder(holder: RecyclerView.ViewHolder, position: Int) {
         (holder.itemView as TextView).text = "Item $position"
+    }
+}
+
+private class Named(private val name: String, private val picked: (String) -> Unit) : RecyclerView.Adapter<RecyclerView.ViewHolder>() {
+    override fun getItemCount() = 100
+    override fun onCreateViewHolder(parent: ViewGroup, viewType: Int) = object : RecyclerView.ViewHolder(
+        LinearLayout(parent.context).apply {
+            layoutParams = RecyclerView.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 50)
+            addView(Button(context), LinearLayout.LayoutParams(200, 50))
+            addView(Button(context), LinearLayout.LayoutParams(100, 50))
+        },
+    ) {}
+    override fun onBindViewHolder(holder: RecyclerView.ViewHolder, position: Int) {
+        val row = holder.itemView as ViewGroup
+        (row.getChildAt(0) as Button).apply { text = "$name $position"; setOnClickListener { picked("$name $position") } }
+        (row.getChildAt(1) as Button).apply { text = "Go"; setOnClickListener { picked("go $name $position") } }
     }
 }
 
@@ -220,5 +238,69 @@ class ScreenToolsTest {
         val shown = text()
         assertTrue(shown, "\"Sure?\"" in shown && "#add" !in shown && "hidden: on screens not in front" in shown)
         assertThrows(IllegalArgumentException::class.java) { press("""["add"]""") }
+    }
+
+    @Test
+    fun `presses the toolbar overflow button`() {
+        val bar = Toolbar(activity)
+        bar.menu.add("Settings").setShowAsAction(MenuItem.SHOW_AS_ACTION_NEVER)
+        show(bar, height = 60)
+        assertTrue(text(), "button label=\"More options\"" in text())
+        press("""["More options"]""")
+        idle()
+        assertTrue(text(), "\"Settings\"" in text())
+    }
+
+    @Test
+    fun `a container with only a resource id is not listed`() {
+        val plain = LinearLayout(activity).apply {
+            id = androidx.compose.ui.R.id.compose_view_saveable_id_tag
+            addView(TextView(activity).apply { text = "Inside" }, LinearLayout.LayoutParams(100, 20))
+        }
+        val tagged = LinearLayout(activity).apply { tag = "tagged" }
+        val item = LinearLayout(activity).apply {
+            setOnClickListener { }
+            addView(View(activity).apply { id = androidx.compose.ui.R.id.consume_window_insets_tag }, LinearLayout.LayoutParams(20, 20))
+            addView(LinearLayout(activity).apply {
+                id = androidx.compose.ui.R.id.hide_in_inspector_tag
+                addView(TextView(activity).apply { id = androidx.compose.ui.R.id.inspection_slot_table_set; text = "Home" })
+            })
+        }
+        val list = ScrollView(activity).apply { id = androidx.compose.ui.R.id.wrapped_composition_tag }
+        show(plain, tagged, item, list)
+        assertEquals("text \"Inside\"\nview #tagged\nbutton \"Home\"\nview #wrapped_composition_tag", text())
+    }
+
+    @Test
+    fun `fill with submit reports what was typed when the app clears the field`() {
+        val input = EditText(activity).apply {
+            tag = "chat"
+            isSingleLine = true
+            setOnEditorActionListener { v, _, _ -> v.text = ""; true }
+        }
+        show(input)
+        val reply = fill("""["chat", "Hello", {"submit":true}]""").jsonObject
+        assertEquals("Hello", reply.getValue("filled").jsonPrimitive.content)
+        assertEquals("", reply.getValue("element").jsonObject.getValue("value").jsonPrimitive.content)
+    }
+
+    @Test
+    fun `scroll pages each list and within picks one`() {
+        var picked = ""
+        fun list(name: String) = RecyclerView(activity).apply {
+            tag = name
+            layoutManager = LinearLayoutManager(activity)
+            adapter = Named(name) { picked = it }
+        }
+        show(list("top"), list("bottom"), height = 200)
+        press("""["bottom 60", {"scroll":true}]""")
+        assertEquals("bottom 60", picked)
+        press("""["Go", {"within":"top","index":0}]""")
+        assertTrue(picked, picked.startsWith("go top"))
+        press("""["Go", {"within":"bottom","index":0}]""")
+        assertTrue(picked, picked.startsWith("go bottom"))
+        press("""["top 70", {"scroll":true,"within":"top"}]""")
+        assertEquals("top 70", picked)
+        assertThrows(IllegalArgumentException::class.java) { press("""["bottom 5", {"scroll":true,"within":"top"}]""") }
     }
 }

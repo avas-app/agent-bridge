@@ -93,6 +93,16 @@ internal interface Scroller {
     fun scrollBy(dp: Double)
     fun scrollToStart()
     fun scrollToEnd()
+
+    /** Goes back to where [offset] read [start]. */
+    suspend fun restore(start: Double?, settle: suspend () -> Unit) {
+        scrollToStart()
+        settle()
+        if (start != null && start > 0) {
+            scrollBy(start)
+            settle()
+        }
+    }
 }
 
 internal class Found(

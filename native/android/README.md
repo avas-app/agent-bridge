@@ -4,6 +4,8 @@ Lets `agent-bridge` drive a native Android debug build through `agent-bridge dae
 
 ## Install
 
+`minSdk` 21 or higher.
+
 ```kotlin
 // settings.gradle.kts
 dependencyResolutionManagement { repositories { maven("https://jitpack.io") } }
@@ -43,7 +45,7 @@ Tools run on the main thread unless you pass a `dispatcher`.
 
 An emulator reaches the daemon at `ws://10.0.2.2:8099`. A device needs `adb reverse tcp:8099 tcp:8099`, or `AgentBridge.start(this, url = …, token = …)`; add any other host to your own network security config.
 
-Built in: `bridge.*`, `app.info`, `prefs.get/set/remove`, `link.open`, `screen.snapshot/press/fill/scroll/swipe/pan`, and `net.*` for requests through `AgentBridge.okHttpInterceptor()`. See [docs/android.md](../../docs/android.md). A view's `testID` is its string tag, else its resource id name.
+Built in: `bridge.*`, `app.info`, `prefs.get/set/remove`, `link.open`, `screen.snapshot/press/fill/scroll/swipe/pan`, and `net.*` for requests through `AgentBridge.okHttpInterceptor()`. See [docs/android.md](../../docs/android.md). A view's `testID` is its string tag, else its resource id name ([which views are listed](../../docs/android.md#views)).
 
 ## Develop
 

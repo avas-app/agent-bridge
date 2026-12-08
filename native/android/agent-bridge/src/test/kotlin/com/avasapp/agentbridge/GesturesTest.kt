@@ -157,4 +157,23 @@ class GesturesTest {
         assertThrows(IllegalStateException::class.java) { runBlocking { touch.drag(10.0, 10.0, 50.0, 50.0, 100, 5) } }
         assertEquals(listOf(MotionEvent.ACTION_DOWN, MotionEvent.ACTION_MOVE), seen)
     }
+
+    @Test
+    fun `a swipe returns once what it moved has stopped`() {
+        var steps = 0
+        val box = object : View(activity) {
+            override fun onTouchEvent(event: MotionEvent): Boolean {
+                if (event.actionMasked == MotionEvent.ACTION_UP) glide()
+                return true
+            }
+            fun glide() {
+                translationX -= 4f
+                if (++steps < 40) postDelayed({ glide() }, 16)
+            }
+        }.apply { tag = "box" }
+        activity.setContentView(FrameLayout(activity).apply { addView(box, FrameLayout.LayoutParams(300, 300)) })
+        looper.idle()
+        swipe("""[{"from":"box","by":[-100,0]}]""")
+        assertEquals(40, steps)
+    }
 }
