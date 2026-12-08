@@ -96,9 +96,11 @@ export function createSessions(deps: {
         ),
       others: () => [...claimed.values()],
       onClaim: (state) => claimed.set(name, state),
-      onClose: () => {
+      // Pushed here, while the name is still this session's: it is free after this.
+      onClose: (reason) => {
         claimed.delete(name)
         hosted.delete(name)
+        push({ push: 'session.gone', session: name, reason })
         deps.changed()
       },
       abandoned: () => {
@@ -125,12 +127,9 @@ export function createSessions(deps: {
         await daemon.stop(keep)
         throw new Error(`Opening session "${name}" was abandoned`)
       }
-      // An idle timeout can have ended it already.
-      if (claimed.has(name)) {
-        members.add(client)
-        hosted.set(name, { daemon, owner, keep, members })
-        void daemon.done.then((reason) => push({ push: 'session.gone', session: name, reason }))
-      }
+      if (!claimed.has(name)) throw new Error(`Session "${name}" ended while opening`)
+      if (!client.gone.aborted) members.add(client)
+      hosted.set(name, { daemon, owner, keep, members })
       return daemon.state
     })()
     opening.set(name, run)

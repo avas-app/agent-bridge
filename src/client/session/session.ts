@@ -55,7 +55,7 @@ export type SessionOptions = {
   /** `state` changed. Never called once teardown has begun. */
   onStateChange?: (state: SessionState) => void
   /** Teardown restored and disconnected: drop whatever leads to this session. */
-  onClose?: () => void
+  onClose?: (reason: string) => void
 }
 
 export type Session = {
@@ -619,7 +619,7 @@ export async function openSession(options: SessionOptions): Promise<Session> {
       clearTimeout(cut)
       cutOff.abort()
       conn.close()
-      options.onClose?.()
+      options.onClose?.(reason)
       const outcome = !restore
         ? 'kept app state'
         : restore.ok

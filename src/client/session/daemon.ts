@@ -51,7 +51,7 @@ export type Hosting = {
   /** Sessions this process holds, which may have no state file yet. */
   others: () => SessionState[]
   onClaim: (state: SessionState) => void
-  onClose: () => void
+  onClose: (reason: string) => void
   /** Asked once connected: true leaves the app untouched and fails the open. */
   abandoned: () => boolean
   hook?: { command: string; env: Record<string, string> }
@@ -112,6 +112,7 @@ export async function runSessionDaemon(
       } catch {
         return
       }
+      if (!req || typeof req !== 'object') return
       const res = await session.handle(req)
       if (!socket.writableEnded) socket.write(encodeLine(res))
       if (req.op === 'stop' && !req.dryRun) closeClients()
@@ -141,12 +142,12 @@ export async function runSessionDaemon(
     onStateChange: guard((state: SessionState) =>
       writePrivate(files.state, JSON.stringify(state, null, 2)),
     ),
-    onClose: () => {
+    onClose: (reason) => {
       guard(() => {
         server.close()
         removeSessionFiles(name, dir)
       })()
-      guard(() => host?.onClose())()
+      guard(() => host?.onClose(reason))()
     },
   })
   if (host) session.state.host = 'daemon'

@@ -1,6 +1,7 @@
 import { afterAll, afterEach, beforeAll, describe, expect, test } from 'bun:test'
 import { spawn } from 'node:child_process'
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'
+import { createConnection } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
@@ -243,6 +244,35 @@ describe('sessions in the app daemon', () => {
     expect(back.calls('bridge.restore')).toHaveLength(0)
     expect((await c.send({ op: 'session.list' })).sessions).toEqual([])
     expect((await c.open('late')).error).toBeUndefined()
+  })
+
+  test('a line that is not a request leaves the daemon and its sessions running', async () => {
+    const d = await daemon()
+    await app(d)
+    const c = await client()
+    const { state } = await c.open('s')
+    for (const path of [d.socket, state!.socket]) {
+      const raw = createConnection(path)
+      await new Promise((resolve) => raw.once('connect', resolve))
+      raw.write('null\n7\n')
+      await Bun.sleep(50)
+      raw.destroy()
+    }
+    expect((await c.call('s', 'who')).result?.ok).toBe(true)
+  })
+
+  test('a stopped session says so before its name can be taken again', async () => {
+    const d = await daemon()
+    await app(d)
+    const c = await client()
+    await c.open('s')
+    const onItsSocket = await connectSession({ name: 's' })
+    cleanups.push(() => onItsSocket.close())
+    await c.send({ op: 'session.stop', session: 's' })
+    expect(c.pushes).toEqual([{ push: 'session.gone', session: 's', reason: 'stop' }])
+    expect((await c.open('s')).error).toBeUndefined()
+    await Bun.sleep(100)
+    expect(c.pushes).toHaveLength(1)
   })
 
   test('says when the app offers other tools', async () => {

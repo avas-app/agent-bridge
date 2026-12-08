@@ -379,7 +379,10 @@ export async function runAppDaemon(options: AppDaemonOptions = {}): Promise<AppD
     } else if (req.op === 'attach') {
       const app = apps.get(req.deviceId)
       const attachMs = options.attachMs ?? 3000
-      if (app && !(await refresh(app, attachMs)) && apps.get(req.deviceId) === app) {
+      const answered = app && (await refresh(app, attachMs))
+      // Gone while the app was asked: adding it now would leave it there for good.
+      if (client.gone.aborted) return
+      if (app && !answered && apps.get(req.deviceId) === app) {
         // Calls in flight mean its code runs and is only busy; a reload leftover has none.
         if (app.pending.size > 0) {
           client.send({ id: req.id, error: `${app.device.name} is busy and did not answer within ${attachMs} ms; try again` })
@@ -540,6 +543,11 @@ export async function runAppDaemon(options: AppDaemonOptions = {}): Promise<AppD
       try {
         req = JSON.parse(line) as DaemonRequest
       } catch {
+        socket.destroy()
+        return
+      }
+      // `null` or a number parses, and reading its id would throw uncaught.
+      if (!req || typeof req !== 'object') {
         socket.destroy()
         return
       }
