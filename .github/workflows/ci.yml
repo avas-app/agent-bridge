@@ -33,7 +33,7 @@ jobs:
             echo "android=true" >> "$GITHUB_OUTPUT"; echo "apple=true" >> "$GITHUB_OUTPUT"; exit 0
           fi
           files=$(gh api "repos/$GITHUB_REPOSITORY/pulls/$PR/files" --paginate --jq '.[].filename')
-          shared='^(\.github/workflows/|src/shared/assert-absent\.ts$|src/cli\.ts$|package\.json$|bun\.lock$)'
+          shared='^(\.github/workflows/|protocol/|src/shared/assert-absent\.ts$|src/cli\.ts$|package\.json$|bun\.lock$)'
           has() { echo "$files" | grep -Eq "$1|$shared" && echo true || echo false; }
           echo "android=$(has '^(native/android/|examples/android/|android/|scripts/android-sms-harness/|jitpack\.yml$)')" >> "$GITHUB_OUTPUT"
           echo "apple=$(has '^(native/apple/|examples/ios/|Package\.swift$)')" >> "$GITHUB_OUTPUT"
