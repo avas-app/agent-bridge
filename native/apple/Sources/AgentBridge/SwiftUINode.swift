@@ -22,17 +22,26 @@ final class SwiftUINode: ScreenNode {
         let traits = object.accessibilityTraits
         self.traits = traits
         isHidden = hidden
-        let shown = frame.intersection(window.bounds).intersection(host.convert(host.bounds, to: window))
-        // A view over the host (a sheet, a popover) takes the touch; a nil hit is just a part nothing listens to.
-        let centre = CGPoint(x: frame.midX, y: frame.midY)
-        let covered = window.bounds.contains(centre) && window.hitTest(centre, with: nil).map { !$0.isDescendant(of: host) } == true
-        onScreen = !shown.isNull && shown.width > 0 && shown.height > 0 && !covered
+        var shown = frame.intersection(window.bounds).intersection(host.convert(host.bounds, to: window))
+        // Content under a navigation bar or past a scroll view's edge is clipped away.
+        for case let scroll as UIScrollView in sequence(first: host, next: \.superview) {
+            shown = shown.intersection(scroll.convert(scroll.bounds.inset(by: scroll.adjustedContentInset), to: nil))
+        }
+        // A sliver at an edge is not enough; a tall row partly scrolled away still is.
+        let enough = !shown.isNull && shown.width > 0 && shown.height > 0
+            && shown.width >= min(frame.width / 2, 44) && shown.height >= min(frame.height / 2, 44)
+        // A view over the host (a sheet, a popover) takes the touch; no hit, or one on a view around the host, is just a part nothing listens to.
+        let hit = enough ? window.hitTest(CGPoint(x: shown.midX, y: shown.midY), with: nil) : nil
+        // Whatever the screen's own hosting view draws over a list (a floating button) is part of the screen, not a cover.
+        let screen = sequence(first: host, next: \.superview).filter { String(describing: type(of: $0)).contains("HostingView") }.last ?? host
+        let covered = hit.map { !$0.isDescendant(of: screen) && !host.isDescendant(of: $0) } == true
+        onScreen = enough && !covered
 
         var e = ScreenElement(kind: .view)
         e.source = "swiftui"
         e.native = String(describing: type(of: object))
         e.testID = identifier(of: object)
-        let label = object.accessibilityLabel.flatMap { $0.isEmpty ? nil : $0 }
+        let label = object.accessibilityLabel.flatMap { $0.isEmpty ? nil : $0 } ?? SwiftUINode.combinedLabel(object)
         let value = object.accessibilityValue.flatMap { $0.isEmpty ? nil : $0 }
         e.rect = ScreenRect(
             x: Double(frame.minX.rounded()), y: Double(frame.minY.rounded()),
@@ -69,6 +78,13 @@ final class SwiftUINode: ScreenNode {
         self.element = e
     }
 
+    /// `.accessibilityElement(children: .combine)` with an empty label of its own keeps the text only on its children.
+    private static func combinedLabel(_ object: NSObject) -> String? {
+        guard #available(iOS 17.0, *), object.isAccessibilityElement, let children = object.automationElements else { return nil }
+        let text = children.compactMap { ($0 as? NSObject)?.accessibilityLabel }.filter { !$0.isEmpty }.joined(separator: ", ")
+        return text.isEmpty ? nil : text
+    }
+
     /// `UIAccessibilityTraitToggleButton`, iOS 17.
     static let toggleButton = UIAccessibilityTraits(rawValue: 1 << 53)
 
@@ -79,7 +95,8 @@ final class SwiftUINode: ScreenNode {
     var scroller: (any ScreenScroller)? {
         guard let window = host.window, let rect = element.rect else { return nil }
         let point = CGPoint(x: rect.x + rect.width / 2, y: rect.y + rect.height / 2)
-        guard var view = window.hitTest(point, with: nil) else { return nil }
+        // Off screen or covered, the hit says nothing about this element: start from its host.
+        var view = window.hitTest(point, with: nil).flatMap { $0.isDescendant(of: host) ? $0 : nil } ?? host
         while !(view is UIScrollView && !(view is UITextView)) {
             guard let up = view.superview else { return nil }
             view = up
