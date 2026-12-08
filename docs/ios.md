@@ -52,7 +52,8 @@ label → `text` or `label`, value → `value`, traits → kind, `disabled` and 
 works. `List` rows that SwiftUI has not rendered are not in the tree; `{scroll:true}` pages for them.
 
 One control is listed once: when both engines report it (same frame ± 1 pt, compatible role; or a
-SwiftUI toggle over its `UISwitch`), the one that can act is kept, and blank `List` row cells are dropped.
+SwiftUI toggle over its `UISwitch`), the one that can act is kept. A blank `List` row cell is dropped when something in it can be pressed or
+filled; otherwise it takes the row's text, so pressing the text selects the row.
 
 ## Gestures
 
