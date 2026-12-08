@@ -1,0 +1,20 @@
+// Stands in for the React Native app that android/ expects around it, so CI can build the module alone.
+pluginManagement {
+  repositories {
+    google()
+    mavenCentral()
+    gradlePluginPortal()
+  }
+}
+
+dependencyResolutionManagement {
+  repositories {
+    google()
+    mavenCentral()
+  }
+}
+
+rootProject.name = "android-sms-harness"
+
+include ":sms"
+project(":sms").projectDir = file("../../android")

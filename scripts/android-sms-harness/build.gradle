@@ -1,0 +1,48 @@
+plugins {
+  id "base"
+  id "com.android.library" version "8.13.2" apply false
+  id "org.jetbrains.kotlin.android" version "2.2.21" apply false
+}
+
+ext {
+  compileSdkVersion = 36
+  minSdkVersion = 24
+}
+
+def reactNativeVersion = "0.86.3"
+
+subprojects {
+  tasks.withType(Test).configureEach {
+    testLogging {
+      events "passed", "skipped", "failed"
+      exceptionFormat "full"
+    }
+  }
+
+  // The module names react-android without a version; in an app, React Native's Gradle plugin sets it.
+  configurations.configureEach {
+    resolutionStrategy.eachDependency {
+      if (requested.group == "com.facebook.react" && requested.name == "react-android") {
+        useVersion reactNativeVersion
+      }
+    }
+  }
+}
+
+def checkReleaseStub = tasks.register("checkReleaseStub") {
+  dependsOn ":sms:assembleRelease"
+  def aar = file("../../android/build/outputs/aar/sms-release.aar")
+  def jar = zipTree(aar).matching { include "classes.jar" }
+  doLast {
+    def classes = []
+    zipTree(jar.singleFile).visit { if (!it.directory && it.name.endsWith(".class")) classes << it.relativePath.pathString }
+    def stub = ["com/avasapp/agentbridge/sms/AgentBridgeSmsPackage.class"]
+    if (classes.sort() != stub) {
+      throw new GradleException("The release AAR must hold only the empty stub $stub, found $classes")
+    }
+  }
+}
+
+tasks.register("verify") {
+  dependsOn ":sms:assembleDebug", ":sms:testDebugUnitTest", checkReleaseStub
+}
