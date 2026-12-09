@@ -8,11 +8,12 @@ import { daemonTransport } from '../runtime/daemon-transport'
 import type { AgentBridgeOptions } from '../runtime/types'
 import { prepareDevToolsHook } from './devtools-hook'
 import { createNitroHost } from './host'
+import { loadNative } from './native'
 
 // At import, so it is in place before NitroUI's renderer first commits.
 prepareDevToolsHook()
 
-const nitroHost = createNitroHost({ Platform, DevBundles, Application, WebSocket })
+const nitroHost = createNitroHost({ Platform, DevBundles, Application, WebSocket }, loadNative)
 
 const withDefaults = (options: AgentBridgeOptions): AgentBridgeOptions => ({
   ...options,

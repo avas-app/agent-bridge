@@ -10,6 +10,7 @@ import { composite, installHook, tree } from '../../runtime/screen/__tests__/fak
 import type { TransportContext } from '../../runtime/types'
 import { prepareDevToolsHook } from '../devtools-hook'
 import { createNitroHost, type NitroModules } from '../host'
+import type { NativeGestures } from '../native'
 import { type NitroSocket, standardSocket } from '../socket'
 
 let cleanup: Array<() => void> = []
@@ -75,7 +76,7 @@ function recognizer<T extends object>(callbacks: T) {
   return Object.assign(Object.create(proto) as { state: number; isEnabled: boolean }, { isEnabled: true }, callbacks)
 }
 
-function app(screen: Fiber[]) {
+function app(screen: Fiber[], native: NativeGestures | null = null) {
   const reloads: string[] = []
   const modules: NitroModules = {
     Platform: { OS: 'ios' },
@@ -99,7 +100,7 @@ function app(screen: Fiber[]) {
   let context!: TransportContext
   cleanup.push(
     startBridge({
-      host: createNitroHost(modules),
+      host: createNitroHost(modules, () => native),
       transports: [{ name: 'fake', start: (c) => ((context = c), () => {}) }],
     }),
   )
@@ -181,17 +182,146 @@ test('fill runs onBeforeTextChange, setText, then onTextChanged', async () => {
   expect((await reply('screen.fill', 'Code', 'x', { submit: true })).error).toContain('no submit event')
 })
 
-test('scroll, swipe and pan say they are not supported', async () => {
+test('scroll, swipe and pan name the package when it is not installed', async () => {
   const pan = recognizer({ onPan: () => {} })
   const { reply } = app([
     view(100, { gestureRecognizers: [pan] }, label('Drag me', 100)),
     label('Below the fold', 900),
   ])
-  for (const tool of ['screen.scroll', 'screen.swipe', 'screen.pan'])
-    expect((await reply(tool, { toEnd: true })).error).toBe(`${tool} is not supported on NitroUI yet; use agent-device`)
-  expect((await reply('screen.press', 'Below the fold', { scroll: true })).error).toContain(
-    'Scrolling is not supported on NitroUI yet',
+  expect((await reply('screen.scroll', { toEnd: true })).error).toContain('install @avasapp/agent-bridge-nitro')
+  expect((await reply('screen.swipe', 'up')).error).toBe(
+    'screen.swipe needs @avasapp/agent-bridge-nitro: install @avasapp/agent-bridge-nitro, rebuild the app, or use agent-device',
   )
+  expect((await reply('screen.press', 'Below the fold', { scroll: true })).error).toContain(
+    'Scrolling is not supported on NitroUI yet; install @avasapp/agent-bridge-nitro',
+  )
+})
+
+/** A scroll view whose content moves with the native offset, and the module that moves it. */
+function scrolling(viewport: Rect, contentHeight: number) {
+  const calls: string[] = []
+  let offset = 0
+  const native: NativeGestures = {
+    enabled: true,
+    scrollState: () => ({
+      offsetX: 0,
+      offsetY: offset,
+      maxX: 0,
+      maxY: contentHeight - viewport.height,
+      width: viewport.width,
+      height: viewport.height,
+    }),
+    scrollTo: (x, y, offsetX, offsetY, animated) => {
+      calls.push(`scrollTo ${x},${y} -> ${offsetX},${offsetY} ${animated}`)
+      offset = Math.min(offsetY, contentHeight - viewport.height)
+      return native.scrollState(x, y)
+    },
+    swipe: async (...args) => void calls.push(`swipe ${args.join(',')}`),
+  }
+  const shifted = (y: number) => ({
+    ...nativeView({ ...row(y), x: 20 }),
+    getFrameInWindow: () => ({ ...row(y), x: 20, y: y - offset }),
+  })
+  const content = host(
+    'ScrollViewContent',
+    {},
+    {
+      ...nativeView(viewport),
+      getFrameInWindow: () => ({ ...viewport, y: viewport.y - offset, height: contentHeight }),
+    },
+    host('Text', { children: 'Top item' }, shifted(100)),
+    host('Text', { children: 'Bottom item' }, shifted(1500)),
+  )
+  const scroll = host('ScrollView', {}, nativeView(viewport), content)
+  return { scroll, native, calls, offset: () => offset }
+}
+
+test('screen.scroll moves the native scroll view until an item below the fold shows', async () => {
+  const { scroll, native, calls, offset } = scrolling(WINDOW, 1700)
+  const { call } = app([scroll], native)
+  const before = await call('screen.snapshot')
+  expect(before.elements.map((e: { text: string }) => e.text)).toEqual(['Top item'])
+  await call('screen.scroll', 'Bottom item')
+  expect(calls[0]).toContain('scrollTo')
+  expect(offset()).toBeGreaterThan(0)
+  expect((await call('screen.snapshot')).elements.map((e: { text: string }) => e.text)).toContain('Bottom item')
+  await call('screen.scroll', { toStart: true })
+  expect(offset()).toBe(0)
+  await call('screen.scroll', { toEnd: true })
+  expect(offset()).toBe(900)
+})
+
+test('{scroll:true} brings a target below the fold into view before pressing', async () => {
+  const { scroll, native, offset } = scrolling(WINDOW, 1700)
+  let tapped = 0
+  const tap = recognizer({ onTap: () => tapped++ })
+  const inner = scroll.child as Fiber
+  const buy = host(
+    'View',
+    { gestureRecognizers: [tap] },
+    { ...nativeView(row(1300)), getFrameInWindow: () => ({ ...row(1300), y: 1300 - offset() }) },
+    host('Text', { children: 'Buy' }, { ...nativeView(row(1300)), getFrameInWindow: () => ({ ...row(1300), y: 1300 - offset() }) }),
+  )
+  let last = inner.child as Fiber
+  while (last.sibling) last = last.sibling
+  last.sibling = buy
+  buy.return = inner
+  const { call } = app([scroll], native)
+  await call('screen.press', 'Buy', { scroll: true })
+  expect(tapped).toBe(1)
+  expect(offset()).toBeGreaterThan(0)
+})
+
+test('swipe takes a direction or {from, to}, with the same defaults as Android', async () => {
+  const { native, calls } = scrolling(WINDOW, 1700)
+  const { call, reply } = app([label('x', 40)], native)
+  // 60% of the 800 high window, centred on the screen.
+  expect(await call('screen.swipe', 'up', { duration: 160, steps: 4 })).toMatchObject({ from: [200, 640], to: [200, 160], duration: 160, steps: 4 })
+  expect(calls).toEqual(['swipe 200,640,200,160,160,4'])
+  await call('screen.swipe', { from: [10, 700], by: [0, -400] })
+  expect(calls[1]).toBe('swipe 10,700,10,300,250,16')
+  expect((await reply('screen.swipe', 'sideways')).error).toContain('direction is up, down, left or right')
+  expect((await reply('screen.swipe', { to: [1, 1], by: [1, 1] })).error).toContain('exactly one of to, by or direction')
+  expect((await reply('screen.swipe', 'up', { speed: 3 })).error).toContain('Unknown screen.swipe option')
+})
+
+test('pan calls onPan with Began, Changed and Ended and a growing translation', async () => {
+  const seen: string[] = []
+  const pan = recognizer({
+    onPan: (r: any) => seen.push(`${r.state} ${JSON.stringify(r.translation())}`),
+  })
+  const { call } = app([view(100, { gestureRecognizers: [pan] }, label('Drag me', 100))])
+  const result = await call('screen.pan', { from: 'Drag me', by: [40, -20] }, { duration: 32, steps: 2 })
+  expect(result).toMatchObject({ via: 'recognizer', from: [120, 120], to: [160, 100] })
+  expect(seen).toEqual(['1 {"x":0,"y":0}', '2 {"x":20,"y":-10}', '2 {"x":40,"y":-20}', '3 {"x":40,"y":-20}'])
+  expect(Object.getOwnPropertyDescriptor(pan, 'translation')).toBeUndefined()
+  expect(pan.state).toBe(0)
+})
+
+test('pan from a point finds the recognizer under it', async () => {
+  const seen: number[] = []
+  const pan = recognizer({ onPan: (r: any) => seen.push(r.translation().x) })
+  const { call } = app([view(100, { gestureRecognizers: [pan] }, label('Drag me', 100))])
+  await call('screen.pan', { from: [120, 120], to: [220, 120] }, { duration: 32, steps: 2 })
+  expect(seen).toEqual([0, 50, 100, 100])
+})
+
+test('pan fails clearly when the recognizer will not take a shadowed state', async () => {
+  let called = 0
+  const pan = recognizer({ onPan: () => called++ })
+  Object.defineProperty(pan, 'state', { get: () => 0, configurable: false })
+  const { reply } = app([view(100, { gestureRecognizers: [pan] }, label('Drag me', 100))])
+  const result = await reply('screen.pan', { from: 'Drag me', by: [40, -20] }, { duration: 32, steps: 2 })
+  expect(result.error).toContain("Could not set the pan recognizer's state")
+  expect(called).toBe(0)
+})
+
+test('pan on a view with no pan recognizer drags a finger, 600 ms by default', async () => {
+  const { native, calls } = scrolling(WINDOW, 1700)
+  const { call } = app([label('Plain', 100)], native)
+  const result = await call('screen.pan', { from: 'Plain', by: [0, 50] })
+  expect(result).toMatchObject({ via: 'scroll', duration: 600, steps: 38 })
+  expect(calls).toEqual(['swipe 120,120,120,170,600,38'])
 })
 
 test('hidden screens, transparent views and Suspense fallbacks are not listed', async () => {
@@ -435,11 +565,4 @@ test('a failed send reports an error and closes the socket once', async () => {
   await new Promise((resolve) => setTimeout(resolve, 10))
   expect(events).toEqual(['error', 'close'])
   expect(state.closes).toBe(1)
-})
-
-test('an unsupported built-in keeps its description and argument docs', () => {
-  const tools = createNitroHost({} as NitroModules).tools!()
-  expect((tools['screen.scroll'] as { description: string }).description).toBe(
-    `Not supported on NitroUI yet: ${TOOL_DESCRIPTIONS['screen.scroll']}`,
-  )
 })

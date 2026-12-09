@@ -3,8 +3,9 @@
 import { type Fiber, HOST_COMPONENT } from '../runtime/find-text-core'
 import type { ScreenAdapter } from '../runtime/host'
 import { firstHost } from '../runtime/screen/elements'
+import { type NativeGestures, type ScrollState, PACKAGE } from './native'
 
-export const SCROLL_UNSUPPORTED = 'Scrolling is not supported on NitroUI yet; use agent-device'
+export const SCROLL_UNSUPPORTED = `Scrolling is not supported on NitroUI yet; install ${PACKAGE} or use agent-device`
 
 const OFFSCREEN_FIBER = 22
 // GestureRecognizerState in nitro-ui-renderer.
@@ -228,7 +229,70 @@ function hostProps(fiber: Fiber, props: Props): Props | undefined {
   return out
 }
 
-export const nitroScreen: ScreenAdapter = {
+type Frame = { x: number; y: number; width: number; height: number }
+
+/** Where a ScrollView sits, to find its native scroll view from a window point. */
+function probes(frame: Frame): { x: number; y: number }[] {
+  const inset = Math.min(8, frame.width / 4, frame.height / 4)
+  const { x, y, width, height } = frame
+  return [
+    { x: x + width / 2, y: y + height / 2 },
+    { x: x + inset, y: y + inset },
+    { x: x + width - inset, y: y + height - inset },
+  ]
+}
+
+const scrollers = new WeakMap<object, object>()
+
+// What a scroll method needs: the native scroll view whose size is the view's own, not a list inside it.
+function scrollerFor(view: { getFrameInWindow: () => Frame }, native: NativeGestures) {
+  let scroller = scrollers.get(view)
+  if (scroller) return scroller
+  const aim = () => {
+    const frame = view.getFrameInWindow()
+    let first: { x: number; y: number; state: ScrollState } | undefined
+    let error: unknown
+    for (const point of probes(frame)) {
+      try {
+        const state = native.scrollState(point.x, point.y)
+        const match = { ...point, state }
+        if (Math.abs(state.width - frame.width) < 1 && Math.abs(state.height - frame.height) < 1) return match
+        first ??= match
+      } catch (e) {
+        error ??= e
+      }
+    }
+    if (first) return first
+    throw error
+  }
+  scroller = {
+    scrollTo({ x = 0, y = 0, animated = false }: { x?: number; y?: number; animated?: boolean }) {
+      const { x: px, y: py } = aim()
+      native.scrollTo(px, py, x, y, animated)
+    },
+  }
+  scrollers.set(view, scroller)
+  return scroller
+}
+
+/** The screen adapter; it scrolls through the native module when the app has one. */
+export function createNitroScreen(native: () => NativeGestures | null): ScreenAdapter {
+  return {
+    ...nitroScreen,
+    get scrollError() {
+      return native() ? undefined : SCROLL_UNSUPPORTED
+    },
+    instance(fiber) {
+      if (fiber.tag !== HOST_COMPONENT || fiber.type !== 'ScrollView') return undefined
+      const module = native()
+      const view = fiber.stateNode as { getFrameInWindow?: () => Frame } | null
+      if (!module || !view?.getFrameInWindow) return null
+      return scrollerFor(view as { getFrameInWindow: () => Frame }, module)
+    },
+  }
+}
+
+const nitroScreen: ScreenAdapter = {
   props(fiber) {
     const props = propsOf(fiber)
     if (!props) return undefined
@@ -248,5 +312,4 @@ export const nitroScreen: ScreenAdapter = {
     if (Array.isArray(content)) return content.join('') || null
     return typeof content === 'string' || typeof content === 'number' ? String(content) : null
   },
-  scrollError: SCROLL_UNSUPPORTED,
 }

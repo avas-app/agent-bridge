@@ -1,0 +1,4 @@
+// Applied by nitro-ui-runtime, which only compiles src/main itself. Release gets a stub, so no R8 rule is needed.
+def source = buildscript.sourceFile.parentFile
+android.sourceSets.debug.java.srcDir(new File(source, 'src/debug/java'))
+android.sourceSets.release.java.srcDir(new File(source, 'src/release/java'))
