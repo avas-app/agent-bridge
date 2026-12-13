@@ -70,11 +70,16 @@ function phase(
   })
 }
 
+/** Native runtimes have no Metro; only the daemon can reach them. */
+const daemonOnly = (pin?: AppPin) =>
+  pin?.runtime === 'nitroui' || pin?.runtime === 'ios' || pin?.runtime === 'android'
+
 /** A raw connection to one app: the daemon first, then Expo's socket, then CDP, unless forced. */
 export async function openConnection(
   options: OpenOptions = {},
 ): Promise<Connection> {
-  const want = options.transport ?? 'auto'
+  const asked = options.transport ?? 'auto'
+  const want = asked === 'auto' && daemonOnly(options.pin) ? 'daemon' : asked
   let daemonNote: string | undefined
   if (want === 'auto' || want === 'daemon') {
     try {

@@ -362,11 +362,13 @@ export async function runSessionDaemon(
         } catch (error) {
           if (stopping.signal.aborted || Date.now() >= deadline) {
             stale = true
-            log(`reconnect failed: ${message(error)}`)
+            const note = (error as { daemonNote?: string } | null)?.daemonNote
+            const why = note ? `${note}; ${message(error)}` : message(error)
+            log(`reconnect failed: ${why}`)
             throw new Error(
               patient
-                ? `The app is reloading; its bridge isn't ready yet (${message(error)})`
-                : `The app is gone (${reason}). Reconnecting failed: ${message(error)}`,
+                ? `The app is reloading; its bridge isn't ready yet (${why})`
+                : `The app is gone (${reason}). Reconnecting failed: ${why}`,
             )
           }
           await pause(300, stopping.signal)

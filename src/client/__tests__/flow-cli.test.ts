@@ -1,11 +1,12 @@
 import { afterAll, expect, test } from 'bun:test'
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
 import { checkRunFlags, loadFlows, logToStderr, selectFlows, writeReport } from '../flow-cli'
 
-const dir = mkdtempSync(join(tmpdir(), 'flow-cli-'))
+// The CLI passes resolved paths, and macOS's temp dir is behind a symlink.
+const dir = realpathSync(mkdtempSync(join(tmpdir(), 'flow-cli-')))
 afterAll(() => rmSync(dir, { recursive: true, force: true }))
 const put = (name: string, body: string) => {
   mkdirSync(join(dir, 'f'), { recursive: true })
