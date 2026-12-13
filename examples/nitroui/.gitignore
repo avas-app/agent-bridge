@@ -3,6 +3,7 @@ node_modules/
 .DS_Store
 *.tsbuildinfo
 **/xcuserdata/
+ios/*.xcodeproj/project.xcworkspace/
 android/.gradle/
 android/.kotlin/
 android/local.properties

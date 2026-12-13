@@ -194,6 +194,26 @@ describe('agent-bridge daemon', () => {
     expect(session.state.transport).toBe('daemon')
   })
 
+  test.each([
+    ['nitroui', false],
+    ['rn', true],
+  ] as const)('a session whose %s app is gone says so', async (runtime, triesMetro) => {
+    const d = await daemon()
+    const app = fakeApp(d, { runtime })
+    await app.welcomed
+    const session = await runSessionDaemon({ name: `gone-${runtime}`, metro: METRO, idleMs: 0 })
+    cleanups.push(() => session.stop(true))
+    const b = await connectSession({ name: `gone-${runtime}` })
+    cleanups.push(() => b.close())
+    await app.close()
+    const error = await b.call('bridge.ping').then(
+      () => '',
+      (e: Error) => e.message,
+    )
+    expect(error).toContain(`Reconnecting failed: Demo (ios, ${runtime}) is not connected to the daemon; connected: none`)
+    expect(error.includes('Expo socket')).toBe(triesMetro)
+  }, 15_000)
+
   test('fails a call in flight when the app disconnects', async () => {
     const d = await daemon()
     const app = fakeApp(d)

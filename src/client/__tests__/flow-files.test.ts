@@ -5,7 +5,8 @@ import { join } from 'node:path'
 
 import { flowName, resolveFlowFiles } from '../flow-files'
 
-const dir = mkdtempSync(join(tmpdir(), 'flows-'))
+// Resolved paths come back, and macOS's temp dir is behind a symlink.
+const dir = realpathSync(mkdtempSync(join(tmpdir(), 'flows-')))
 afterAll(() => rmSync(dir, { recursive: true, force: true }))
 mkdirSync(join(dir, 'flows/sub'), { recursive: true })
 for (const f of ['b.flow.mjs', 'a.flow.mjs', 'x.txt', 'sub/c.flow.mjs'])
