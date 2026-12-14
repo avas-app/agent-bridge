@@ -11,6 +11,7 @@ import { isSnapshotText, withCompactSnapshot } from '../client/snapshot-format'
 import { SessionLinkError } from '../client/session/client'
 import { encodeLine } from '../client/session/protocol'
 import { TOOL_DESCRIPTIONS, UNLISTED_WITHOUT_APP } from '../runtime/tools/descriptions'
+import { IMAGE_MAGIC, imageValue } from '../shared/image'
 
 const SUPPORTED = ['2025-06-18', '2024-11-05']
 const STATUS_TOOL = 'agent_bridge_status'
@@ -90,15 +91,19 @@ const text = (t: string): Content => ({ type: 'text', text: t })
 const logBlock = (logs: LogEntry[]): Content[] =>
   logs.length ? [text(`App errors:\n${logs.map(logLine).join('\n')}`)] : []
 
-const IMAGE_MAGIC: Array<[string, string]> = [
-  ['iVBORw0KGgo', 'image/png'],
-  ['/9j/', 'image/jpeg'],
-  ['UklGR', 'image/webp'],
-  ['R0lGOD', 'image/gif'],
-]
-
-/** screen.capture's base64 as an image block, the rest of the value as text. Anything that isn't an image stays text. */
+/** A value with an `image` data URL (any tool), or screen.capture's base64, as an image block; anything that isn't an image stays text. */
 function withImage(tool: string, value: unknown): Content[] | null {
+  const carried = imageValue(value)
+  if (carried) {
+    const image: Content = {
+      type: 'image',
+      data: carried.image.base64,
+      mimeType: carried.image.mimeType,
+    }
+    return Object.keys(carried.rest).length
+      ? [image, text(JSON.stringify(carried.rest, null, 2))]
+      : [image]
+  }
   if (tool !== 'screen.capture' || !value || typeof value !== 'object') return null
   const { base64, ...rest } = value as { base64?: unknown }
   if (typeof base64 !== 'string' || !base64) return null
