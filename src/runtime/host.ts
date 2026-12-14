@@ -48,6 +48,8 @@ export type Host = {
   webSocket?: SocketConstructor
   /** Built-in tools this host adds or replaces. */
   tools?: () => Tools
+  /** Built-in tools to leave out, by name, e.g. `(name) => name.startsWith('screen.')`. */
+  omitTools?: (name: string) => boolean
   /** react-native-view-shot or the like, for `screen.capture`. */
   viewShot?: () => ViewShot | undefined
   screen?: ScreenAdapter

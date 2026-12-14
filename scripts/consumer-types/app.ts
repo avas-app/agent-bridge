@@ -8,6 +8,7 @@ import { configureStore } from '@reduxjs/toolkit'
 import { createStore as createJotaiStore, atom } from 'jotai'
 
 import { startAgentBridge, daemonTransport } from '@avasapp/agent-bridge/nitro-ui'
+import { startAgentBridge as startWebBridge, useAgentBridge as useWebBridge } from '@avasapp/agent-bridge/web'
 import { ablyTools } from '@avasapp/agent-bridge/ably'
 import { socketIoTools } from '@avasapp/agent-bridge/socket.io'
 import { queryTools } from '@avasapp/agent-bridge/tanstack-query'
@@ -39,3 +40,6 @@ export const label: string = dial.useText('label', 'x') + dial.useColor('tint', 
 queryTools({})
 
 startAgentBridge({ transports: [daemonTransport()], tools: { ping: () => 'pong' } })
+
+export const stopWeb: () => void = startWebBridge({ name: 'page' })
+export const webHook: () => void = () => useWebBridge()

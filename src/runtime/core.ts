@@ -1,5 +1,4 @@
 // The bridge without a platform: must never import react-native.
-import { useEffect, useRef } from 'react'
 
 import { type DeviceInfo, PROTOCOL_VERSION } from '../shared/protocol'
 import { builtinTools } from './builtin-tools'
@@ -68,31 +67,4 @@ export function startBridge(
     logs.stop()
     stopHooks()
   }
-}
-
-/** `useAgentBridge` for the entry whose host is `defaultHost`. */
-export function useBridge(options: AgentBridgeOptions, defaultHost: Host): void {
-  const latest = useRef(options)
-  useEffect(() => {
-    latest.current = options
-  })
-  useEffect(() => {
-    const { transports, name, host } = latest.current
-    return startBridge({
-      name,
-      transports,
-      host: host ?? defaultHost,
-      tools: () => {
-        const { tools } = latest.current
-        return typeof tools === 'function' ? tools() : (tools ?? {})
-      },
-      // Decided at mount: scenario.* tools are there or not for the bridge's life.
-      scenarios: latest.current.scenarios
-        ? () => {
-            const { scenarios } = latest.current
-            return typeof scenarios === 'function' ? scenarios() : (scenarios ?? {})
-          }
-        : undefined,
-    })
-  }, [])
 }

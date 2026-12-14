@@ -45,6 +45,27 @@ for (const gate of readdirSync('entries')) {
   }
 }
 
+// The web entry also ships as ESM, picked by the "production" and "import" export conditions.
+{
+  const esmExports = (text) => {
+    const block = text.match(/export \{([\s\S]*?)\};?\s*$/)
+    return block ? block[1].split(',').map((n) => n.trim()).filter(Boolean) : []
+  }
+  const [noopEsm, realEsm] = ['dist/noop/web.js', 'dist/web/index.js']
+  if (!existsSync(noopEsm) || !existsSync(realEsm)) {
+    problems.push(`web: ${existsSync(noopEsm) ? realEsm : noopEsm} is missing`)
+  } else {
+    const noopText = readFileSync(noopEsm, 'utf8')
+    if (/^\s*import[\s{"']/m.test(noopText)) problems.push(`web: ${noopEsm} imports another module`)
+    for (const marker of [MARKER, DIALS_MARKER])
+      if (noopText.includes(marker)) problems.push(`web: ${noopEsm} contains the marker ${marker}`)
+    const stubNames = esmExports(noopText)
+    for (const name of esmExports(readFileSync(realEsm, 'utf8')))
+      if (name !== 'RUNTIME_MARKER' && !stubNames.includes(name))
+        problems.push(`web: ${noopEsm} is missing export "${name}"`)
+  }
+}
+
 if (!readFileSync('dist/runtime/index.cjs', 'utf8').includes(MARKER)) {
   problems.push(
     'dist/runtime/index.cjs lost the runtime marker; assert-absent would pass on anything',

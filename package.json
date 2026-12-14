@@ -34,6 +34,12 @@
       "types": "./dist/nitro-ui/index.d.cts",
       "default": "./entries/nitro-ui.cjs"
     },
+    "./web": {
+      "types": "./dist/web/index.d.cts",
+      "production": "./dist/noop/web.js",
+      "import": "./dist/web/index.js",
+      "default": "./entries/web.cjs"
+    },
     "./expo": {
       "types": "./dist/expo/index.d.cts",
       "default": "./entries/expo.cjs"

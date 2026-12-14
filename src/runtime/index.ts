@@ -1,6 +1,7 @@
-import { startBridge, useBridge } from './core'
+import { startBridge } from './core'
 import { rnHost } from './rn/host'
 import type { AgentBridgeOptions } from './types'
+import { useBridge } from './use-bridge'
 
 /** Starts the bridge outside React. Returns a function that stops it. */
 export function startAgentBridge(options: AgentBridgeOptions = {}): () => void {
@@ -12,7 +13,7 @@ export function startAgentBridge(options: AgentBridgeOptions = {}): () => void {
  * so passing a fresh object each render is fine. Transports start once.
  */
 export function useAgentBridge(options: AgentBridgeOptions = {}): void {
-  useBridge(options, rnHost)
+  useBridge(startBridge, options, rnHost)
 }
 
 export * from './public'

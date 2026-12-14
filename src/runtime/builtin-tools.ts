@@ -18,7 +18,7 @@ export function builtinTools(
   logs: LogCapture,
   getScenarios?: () => Scenarios,
 ): Tools {
-  return {
+  const all: Tools = {
     ...bridgeTools(listTools),
     ...appTools(() => requireHost().reload(), getTools),
     ...logTools(logs),
@@ -30,4 +30,7 @@ export function builtinTools(
     // Only when the app defines scenarios, so `tools` doesn't list empty ones.
     ...(getScenarios && scenarioTools(getScenarios, getTools)),
   }
+  const omit = activeHost()?.omitTools
+  if (!omit) return all
+  return Object.fromEntries(Object.entries(all).filter(([name]) => !omit(name)))
 }

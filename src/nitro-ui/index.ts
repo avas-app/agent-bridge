@@ -3,9 +3,10 @@ import { Platform } from 'nitro-ui-core'
 import { DevBundles } from 'nitro-ui-dev'
 import { Application } from 'nitro-ui-renderer/hybrids'
 
-import { startBridge, useBridge } from '../runtime/core'
+import { startBridge } from '../runtime/core'
 import { daemonTransport } from '../runtime/daemon-transport'
 import type { AgentBridgeOptions } from '../runtime/types'
+import { useBridge } from '../runtime/use-bridge'
 import { prepareDevToolsHook } from './devtools-hook'
 import { createNitroHost } from './host'
 import { loadNative } from './native'
@@ -30,7 +31,7 @@ export function startAgentBridge(options: AgentBridgeOptions = {}): () => void {
  * so passing a fresh object each render is fine. Transports start once.
  */
 export function useAgentBridge(options: AgentBridgeOptions = {}): void {
-  useBridge(withDefaults(options), nitroHost)
+  useBridge(startBridge, withDefaults(options), nitroHost)
 }
 
 export * from '../runtime/public'
