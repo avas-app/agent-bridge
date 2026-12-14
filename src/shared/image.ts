@@ -16,9 +16,11 @@ export type ParsedImage = { mimeType: string; base64: string }
 /** A `data:image/<png|jpeg|webp|gif>;base64,` URL as its mime type and base64, or null. The bytes must look like the declared type. */
 export function parseImageDataUrl(value: unknown): ParsedImage | null {
   if (typeof value !== 'string') return null
-  const match = /^data:([^;,]+);base64,/.exec(value)
+  // Parameters such as `;charset=utf-8` may come before `;base64`.
+  const match = /^data:([^;,]+)(?:;(?!base64,)[^;,]*)*;base64,/i.exec(value)
   if (!match) return null
-  const mimeType = match[1] as string
+  const declared = (match[1] as string).toLowerCase()
+  const mimeType = declared === 'image/jpg' ? 'image/jpeg' : declared
   const magic = IMAGE_MAGIC.find(([, mime]) => mime === mimeType)?.[0]
   if (!magic) return null
   const base64 = value.slice(match[0].length)

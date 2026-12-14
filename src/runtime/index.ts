@@ -13,7 +13,9 @@ export function startAgentBridge(options: AgentBridgeOptions = {}): () => void {
  * so passing a fresh object each render is fine. Transports start once.
  */
 export function useAgentBridge(options: AgentBridgeOptions = {}): void {
-  useBridge(startBridge, options, rnHost)
+  useBridge(startBridge, options, () => rnHost)
 }
 
 export * from './public'
+// Exported so the marker survives minification in a CommonJS bundle; the web entry's ESM keeps it through startBridge.
+export { RUNTIME_MARKER } from '../shared/protocol'

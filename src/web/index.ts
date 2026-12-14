@@ -23,7 +23,7 @@ export function startAgentBridge(options: AgentBridgeOptions = {}): () => void {
  * so passing a fresh object each render is fine. Transports start once.
  */
 export function useAgentBridge(options: AgentBridgeOptions = {}): void {
-  useBridge(startBridge, withDefaults(options), hostOf())
+  useBridge(startBridge, withDefaults(options), hostOf)
 }
 
 export * from '../runtime/public'

@@ -6,8 +6,8 @@ import type { startBridge } from './core'
 import type { Host } from './host'
 import type { AgentBridgeOptions } from './types'
 
-/** `useAgentBridge` for the entry whose host is `defaultHost`. */
-export function useBridge(start: typeof startBridge, options: AgentBridgeOptions, defaultHost: Host): void {
+/** `useAgentBridge` for the entry whose host `defaultHost` returns; called only in the effect, so server rendering never builds it. */
+export function useBridge(start: typeof startBridge, options: AgentBridgeOptions, defaultHost: () => Host): void {
   const latest = useRef(options)
   useEffect(() => {
     latest.current = options
@@ -17,7 +17,7 @@ export function useBridge(start: typeof startBridge, options: AgentBridgeOptions
     return start({
       name,
       transports,
-      host: host ?? defaultHost,
+      host: host ?? defaultHost(),
       tools: () => {
         const { tools } = latest.current
         return typeof tools === 'function' ? tools() : (tools ?? {})

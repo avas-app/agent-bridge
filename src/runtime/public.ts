@@ -1,12 +1,10 @@
 // What every host's entry exports besides its own startAgentBridge and useAgentBridge.
-import { RUNTIME_MARKER } from '../shared/protocol'
 import { cdpTransport } from './cdp-transport'
 import { createGate } from './gate'
 import { settle } from './screen/settle'
 import { onRestore } from './undo'
 
-// Exported so the marker survives minification in every non-release bundle.
-export { cdpTransport, RUNTIME_MARKER }
+export { cdpTransport }
 export { daemonTransport, type DaemonTransportOptions } from './daemon-transport'
 // For app side effects a scenario must hold off, e.g. a realtime connection.
 export { createGate }

@@ -31,7 +31,9 @@ export function startAgentBridge(options: AgentBridgeOptions = {}): () => void {
  * so passing a fresh object each render is fine. Transports start once.
  */
 export function useAgentBridge(options: AgentBridgeOptions = {}): void {
-  useBridge(startBridge, withDefaults(options), nitroHost)
+  useBridge(startBridge, withDefaults(options), () => nitroHost)
 }
 
 export * from '../runtime/public'
+// Exported so the marker survives minification in a CommonJS bundle.
+export { RUNTIME_MARKER } from '../shared/protocol'

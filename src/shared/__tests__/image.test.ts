@@ -16,6 +16,12 @@ describe('parseImageDataUrl', () => {
     expect(parseImageDataUrl(`data:image/gif;base64,${GIF}`)).toEqual({ mimeType: 'image/gif', base64: GIF })
   })
 
+  test('reads an upper-case type, image/jpg and parameters before base64', () => {
+    expect(parseImageDataUrl(`data:image/PNG;base64,${PNG}`)).toEqual({ mimeType: 'image/png', base64: PNG })
+    expect(parseImageDataUrl(`data:image/jpg;base64,${JPEG}`)).toEqual({ mimeType: 'image/jpeg', base64: JPEG })
+    expect(parseImageDataUrl(`data:image/png;charset=utf-8;base64,${PNG}`)).toEqual({ mimeType: 'image/png', base64: PNG })
+  })
+
   test('rejects anything that is not an accepted, matching data URL', () => {
     expect(parseImageDataUrl('data:image/png;base64,')).toBeNull()
     expect(parseImageDataUrl('data:image/png;base64,aGVsbG8=')).toBeNull()

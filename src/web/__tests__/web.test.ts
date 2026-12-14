@@ -96,6 +96,25 @@ test('startAgentBridge dials the daemon on the page host and says hello as web',
 })
 
 test('the production stub exports what the real entry does', () => {
-  const missing = Object.keys(real).filter((name) => name !== 'RUNTIME_MARKER' && !(name in noop))
+  const missing = Object.keys(real).filter((name) => !(name in noop))
   expect(missing).toEqual([])
+})
+
+test('useAgentBridge renders on a server, where there is no window', async () => {
+  const { createElement } = await import('react')
+  const { renderToString } = await import('react-dom/server')
+  const g = globalThis as { window?: unknown }
+  const saved = g.window
+  delete g.window
+  // A fresh copy: the shared one may have built its host in an earlier test.
+  const fresh = (await import(`../index?ssr=${Date.now()}`)) as typeof real
+  try {
+    const Page = () => {
+      fresh.useAgentBridge({ name: 'page' })
+      return null
+    }
+    expect(() => renderToString(createElement(Page))).not.toThrow()
+  } finally {
+    g.window = saved
+  }
 })

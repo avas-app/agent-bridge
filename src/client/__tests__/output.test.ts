@@ -78,6 +78,7 @@ describe('agent-bridge call with an image result', () => {
   const PNG =
     'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAAC0lEQVR4nGNgAAIAAAUAAXpeqz8AAAAASUVORK5CYII='
   const bytes = Buffer.from(PNG, 'base64')
+  const JPEG = '/9j/4AAQSkZJRg=='
 
   const run = (args: string[], stdin = '') =>
     new Promise<{ stdout: string; stderr: string; code: number | null }>((done) => {
@@ -97,6 +98,7 @@ describe('agent-bridge call with an image result', () => {
   async function setup() {
     const registry = createRegistry(() => ({
       'demo.image': () => ({ image: `data:image/png;base64,${PNG}`, name: 'shot' }),
+      'demo.jpeg': () => ({ image: `data:image/jpeg;base64,${JPEG}` }),
     }))
     const info = (): DeviceInfo => ({
       deviceId: 'dev',
@@ -124,7 +126,7 @@ describe('agent-bridge call with an image result', () => {
     expect(value.name).toBe('shot')
     expect(value.image.mimeType).toBe('image/png')
     expect(value.image.bytes).toBe(bytes.length)
-    expect(value.image.path).toMatch(/agent-bridge[\\/]+demo\.image-\d+\.png$/)
+    expect(value.image.path).toMatch(/agent-bridge[\\/]+demo\.image-\d+-[0-9a-f]{6}\.png$/)
     expect(readFileSync(value.image.path)).toEqual(bytes)
   })
 
@@ -139,7 +141,7 @@ describe('agent-bridge call with an image result', () => {
     const summary = await run(['call', 'demo.image', '--out', jsonFile, ...base])
     expect(JSON.parse(summary.stdout).file).toBe(jsonFile)
     const written = JSON.parse(readFileSync(jsonFile, 'utf8'))
-    expect(written.image.path).toMatch(/agent-bridge[\\/]+demo\.image-\d+\.png$/)
+    expect(written.image.path).toMatch(/agent-bridge[\\/]+demo\.image-\d+-[0-9a-f]{6}\.png$/)
     expect(readFileSync(written.image.path)).toEqual(bytes)
   })
 
@@ -160,7 +162,24 @@ describe('agent-bridge call with an image result', () => {
     const line = JSON.parse(res.stdout.trim())
     expect(line.value.file).toBe(join(outDir, '1-demo.image.json'))
     const saved = JSON.parse(readFileSync(line.value.file, 'utf8'))
+    expect(saved.image.path).toBe(join(outDir, '1-demo.image.png'))
     expect(readFileSync(saved.image.path)).toEqual(bytes)
+  })
+
+  test('call --batch gives two images from one tool their own files', async () => {
+    const base = await setup()
+    const res = await run(['call', '--batch', ...base], 'demo.image\ndemo.image\n')
+    const [a, b] = res.stdout.trim().split('\n').map((l) => JSON.parse(l).value.image.path)
+    expect(a).not.toBe(b)
+  })
+
+  test('--out shot.png with a JPEG result gets a .jpg name', async () => {
+    const base = await setup()
+    const png = join(tmp(), 'shot.png')
+    const out = await run(['call', 'demo.jpeg', '--out', png, ...base])
+    const jpg = png.replace(/\.png$/, '.jpg')
+    expect(JSON.parse(out.stdout).image.path).toBe(jpg)
+    expect(readFileSync(jpg)).toEqual(Buffer.from(JPEG, 'base64'))
   })
 })
 

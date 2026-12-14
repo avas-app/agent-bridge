@@ -55,4 +55,4 @@ The MCP server hands it to the agent as an image. `agent-bridge call` writes it 
 
 ## Release builds
 
-The entry has `production` and `development` export conditions, so Vite and webpack (Next.js included) resolve it to an empty stub in a production build. Check the output with `agent-bridge assert-absent dist/assets/*.js` (Vite) or `$(find .next/static -name "*.js")` (Next.js). [examples/web](../examples/web) is a working page.
+The entry has a `production` export condition, so Vite and webpack (Next.js included) resolve it to an empty stub in a production build. Check the output with `agent-bridge assert-absent dist/assets/*.js` (Vite) or `$(find .next/static -name "*.js")` (Next.js). [examples/web](../examples/web) is a working page.
