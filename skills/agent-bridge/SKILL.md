@@ -1,6 +1,6 @@
 ---
 name: agent-bridge
-description: "Drive a running React Native or Expo dev build directly through @avasapp/agent-bridge: start from an app-defined scenario such as a locally signed-in user, see what's on screen, fill in forms, press buttons, seed query data, flip feature flags, set store state, navigate, mock the network, fake realtime messages and undo it all, in milliseconds per call instead of tapping through the app. Pairs with agent-device, which opens the app and covers native UI, real taps and screenshots. Use whenever you need the app in a particular state to test a change, or need to verify what a screen shows."
+description: "Drive a running React Native or Expo dev build directly through @avasapp/agent-bridge: start from an app-defined scenario such as a locally signed-in user, see what's on screen, fill in forms, press buttons, seed query data, flip feature flags, set store state, navigate, mock the network, fake realtime messages and undo it all, in milliseconds per call instead of tapping through the app. Pairs with agent-device, which opens the app and covers native UI, real taps and screenshots. Also drives web pages that use @avasapp/agent-bridge/web (runtime web in devices). Use whenever you need the app in a particular state to test a change, or need to verify what a screen shows."
 ---
 
 # Driving an app with agent-bridge
@@ -175,6 +175,7 @@ from the real state.
 | Run many calls at once, write a flow file, or measure timing | [references/flows.md](references/flows.md) |
 | Understand what restore undoes, or fix a value restore got wrong | [references/restore.md](references/restore.md) |
 | Add a scenario to the app | [references/writing-scenarios.md](references/writing-scenarios.md) |
+| Drive a web page (`runtime: web` in `devices`): its own tools only, no `screen.*`; image results | [references/web.md](references/web.md) |
 | Tune colours, sizes, tokens or a component with the user in a web panel, then write the result into source (`dial.*`, `agent-bridge dials`) | [references/dials.md](references/dials.md) |
 
 The app may expose its own tools for hooks the bridge has no tool for

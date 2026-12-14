@@ -1,0 +1,17 @@
+{
+  "name": "web-example",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "vite --host",
+    "build": "vite build",
+    "check:release": "vite build && agent-bridge assert-absent dist/assets"
+  },
+  "dependencies": {
+    "@avasapp/agent-bridge": "file:../.."
+  },
+  "devDependencies": {
+    "typescript": "7.0.2",
+    "vite": "^8.4.3"
+  }
+}
