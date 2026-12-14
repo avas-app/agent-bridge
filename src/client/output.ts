@@ -1,7 +1,46 @@
-import { writeFile } from 'node:fs/promises'
+import { mkdir, writeFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { dirname, join } from 'node:path'
+
+import { imageValue } from '../shared/image'
 
 /** Bigger results print as a summary unless --full or --out is given. */
 export const OUTPUT_LIMIT_BYTES = 32 * 1024
+
+/** `--out` paths with one of these ends take the image bytes themselves. */
+const IMAGE_OUT = /\.(png|jpe?g|webp|gif)$/i
+
+const IMAGE_EXT: Record<string, string> = {
+  'image/png': 'png',
+  'image/jpeg': 'jpg',
+  'image/webp': 'webp',
+  'image/gif': 'gif',
+}
+
+/**
+ * Writes a value's data-URL image to `out` when that names an image, else to a new
+ * file in the OS temp dir, and returns the value with `image` replaced by
+ * `{ path, mimeType, bytes }`. Null when the value carries no image.
+ */
+async function saveImage(value: unknown, out?: string, tool?: string): Promise<unknown | null> {
+  const carried = imageValue(value)
+  if (!carried) return null
+  const { mimeType, base64 } = carried.image
+  const bytes = Buffer.from(base64, 'base64')
+  const path =
+    out && IMAGE_OUT.test(out)
+      ? out
+      : join(
+          tmpdir(),
+          'agent-bridge',
+          `${(tool ?? 'image').replace(/[^\w.-]/g, '_')}-${Date.now()}.${IMAGE_EXT[mimeType]}`,
+        )
+  await mkdir(dirname(path), { recursive: true })
+  await writeFile(path, bytes)
+  return { ...carried.rest, image: { path, mimeType, bytes: bytes.length } }
+}
+
+const isImageOut = (out: string | undefined): boolean => !!out && IMAGE_OUT.test(out)
 
 const kb = (bytes: number) =>
   bytes < 1024 * 1024
@@ -37,6 +76,8 @@ export type RenderOptions = {
   limit?: number
   /** What `--out` names in the hint of a summary. */
   outKind?: 'file' | 'dir'
+  /** The tool that made the value, for the temp name an image is saved under. */
+  tool?: string
 }
 
 const fileSummary = (file: string, bytes: number, value: unknown) => ({
@@ -63,6 +104,14 @@ export async function shapedResult(
   value: unknown,
   options: RenderOptions = {},
 ): Promise<unknown> {
+  const replaced = await saveImage(value, options.out, options.tool)
+  if (replaced !== null) {
+    // The bytes are in the image file; only a non-image --out keeps writing the value.
+    if (!options.out || isImageOut(options.out)) return replaced
+    const json = JSON.stringify(replaced, null, 2) ?? 'null'
+    await writeFile(options.out, `${json}\n`)
+    return fileSummary(options.out, Buffer.byteLength(json), replaced)
+  }
   const json = JSON.stringify(value, null, 2) ?? 'null'
   const bytes = Buffer.byteLength(json)
   if (options.out) {
@@ -79,6 +128,13 @@ export async function renderResult(
   value: unknown,
   options: RenderOptions = {},
 ): Promise<string> {
+  const replaced = await saveImage(value, options.out, options.tool)
+  if (replaced !== null) {
+    const json = JSON.stringify(replaced, null, 2) ?? 'null'
+    if (!options.out || isImageOut(options.out)) return json
+    await writeFile(options.out, `${json}\n`)
+    return JSON.stringify(fileSummary(options.out, Buffer.byteLength(json), replaced), null, 2)
+  }
   const json = JSON.stringify(value, null, 2) ?? 'null'
   const bytes = Buffer.byteLength(json)
   if (options.out) {

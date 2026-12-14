@@ -33,6 +33,7 @@ const EXPECTED_APP_TOOLS = [
   'demo_echo',
   'demo_fail',
   'demo_file',
+  'demo_image',
   'demo_slow',
   'screen_capture',
   'screen_snapshot',
@@ -54,6 +55,12 @@ async function fakeApp(metro: string, deviceId: string, extra: Tools = {}) {
     'screen.snapshot': (o?: { format?: string }) =>
       o?.format === 'text' ? 'button #ok "OK"' : { elements: [{ kind: 'button', testID: 'ok', text: 'OK', rect: { x: 1, y: 2, width: 3, height: 4 } }] },
     'demo.file': () => ({ base64: 'aGVsbG8gd29ybGQ=', name: 'notes.txt' }),
+    'demo.image': (mode?: string) =>
+      mode === 'bad'
+        ? { image: 'data:image/png;base64,aGVsbG8gd29ybGQ=', name: 'shot' }
+        : mode === 'other'
+          ? { image: 'data:text/plain;base64,aGVsbG8gd29ybGQ=', name: 'shot' }
+          : { image: `data:image/png;base64,${PNG}`, name: 'shot' },
     'demo.slow': () => new Promise((r) => setTimeout(() => r('slow'), 400)),
     'bridge.restore': () => {
       restores++
@@ -535,7 +542,7 @@ describe('errors', () => {
 })
 
 describe('images', () => {
-  test('only screen.capture makes images, and a jpeg keeps its type', async () => {
+  test('screen.capture base64 becomes an image block, and a jpeg keeps its type', async () => {
     const s = await setup()
     await s.request('tools/list')
     const jpeg = (await s.call('screen_capture', ['jpeg'])).result
@@ -546,6 +553,25 @@ describe('images', () => {
     const file = (await s.call('demo_file')).result
     expect(file.content.every((c: any) => c.type === 'text')).toBe(true)
     expect(file.content[0].text).toContain('notes.txt')
+  })
+
+  test('any tool value with an image data URL becomes an image block, plus its rest as text', async () => {
+    const s = await setup()
+    await s.request('tools/list')
+    const res = (await s.call('demo_image')).result
+    expect(res.content[0]).toEqual({ type: 'image', data: PNG, mimeType: 'image/png' })
+    expect(JSON.parse(res.content[1].text)).toEqual({ name: 'shot' })
+  })
+
+  test('a bad base64 or a non-image data URL stays JSON', async () => {
+    const s = await setup()
+    await s.request('tools/list')
+    const bad = (await s.call('demo_image', ['bad'])).result
+    expect(bad.content.every((c: any) => c.type === 'text')).toBe(true)
+    expect(bad.content[0].text).toContain('data:image/png;base64,aGVsbG8')
+    const other = (await s.call('demo_image', ['other'])).result
+    expect(other.content.every((c: any) => c.type === 'text')).toBe(true)
+    expect(other.content[0].text).toContain('data:text/plain')
   })
 })
 
