@@ -5,7 +5,7 @@
   "scripts": {
     "dev": "vite --host",
     "build": "vite build",
-    "check:release": "vite build && agent-bridge assert-absent dist/assets"
+    "check:release": "vite build && agent-bridge assert-absent dist/assets/*.js"
   },
   "dependencies": {
     "@avasapp/agent-bridge": "file:../.."

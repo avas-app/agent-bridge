@@ -1,6 +1,6 @@
 // The bridge without a platform: must never import react-native.
 
-import { type DeviceInfo, PROTOCOL_VERSION } from '../shared/protocol'
+import { type DeviceInfo, PROTOCOL_VERSION, RUNTIME_MARKER } from '../shared/protocol'
 import { builtinTools } from './builtin-tools'
 import { cdpTransport } from './cdp-transport'
 import { installRootTracking } from './commit-hook'
@@ -25,6 +25,8 @@ export function startBridge(
   options: AgentBridgeOptions & { host: Host },
 ): () => void {
   const { host } = options
+  // A use, so tree-shaking ESM bundlers keep the marker assert-absent looks for.
+  ;(globalThis as Record<symbol, unknown>)[Symbol.for(RUNTIME_MARKER)] = true
   setHost(host)
   installRootTracking()
   const deviceId = randomId()

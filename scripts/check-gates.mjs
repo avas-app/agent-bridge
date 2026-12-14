@@ -6,6 +6,8 @@
 import { existsSync, readdirSync, readFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 
+import { build } from 'esbuild'
+
 const MARKER = '@avasapp/agent-bridge/runtime'
 const DIALS_MARKER = '@avasapp/agent-bridge/dials'
 const require = createRequire(import.meta.url)
@@ -71,6 +73,20 @@ if (!readFileSync('dist/runtime/index.cjs', 'utf8').includes(MARKER)) {
     'dist/runtime/index.cjs lost the runtime marker; assert-absent would pass on anything',
   )
 }
+
+// A page's bundler tree-shakes the ESM entry; the marker must survive that, or assert-absent passes on a dev bundle.
+const pageBundle = await build({
+  stdin: { contents: "import { startAgentBridge } from './dist/web/index.js'; startAgentBridge()", resolveDir: process.cwd() },
+  bundle: true,
+  minify: true,
+  write: false,
+  format: 'esm',
+  platform: 'browser',
+  external: ['react'],
+  logLevel: 'silent',
+})
+if (!pageBundle.outputFiles[0].text.includes(MARKER))
+  problems.push('a minified page bundle of dist/web/index.js lost the runtime marker; assert-absent would pass on it')
 
 if (!readFileSync('dist/dials/index.cjs', 'utf8').includes(DIALS_MARKER)) {
   problems.push(
