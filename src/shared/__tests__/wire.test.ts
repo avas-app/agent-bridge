@@ -10,11 +10,9 @@ const parsers = { app: parseAppMessage, daemon: parseDaemonMessage }
 type Case = { name: string; message: unknown }
 
 const kinds = readdirSync(DIR).filter((f) => f !== 'frames.json')
-// result-image.json is an extra `result` case, not a message kind of its own.
-const kindFiles = kinds.filter((f) => f !== 'result-image.json')
 
 test('there is a fixture file for every message kind', () => {
-  expect(kindFiles.sort()).toEqual(
+  expect(kinds.sort()).toEqual(
     ['call', 'error', 'event', 'hello', 'listTools', 'result', 'toolsChanged', 'welcome'].map((k) => `${k}.json`),
   )
 })
