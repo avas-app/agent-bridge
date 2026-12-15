@@ -100,7 +100,7 @@ import { queryTools } from '@avasapp/agent-bridge/tanstack-query'
 useAgentBridge({ name: 'my-site', tools: { ...queryTools(queryClient) } })
 ```
 
-Run `agent-bridge daemon` and open the page. The adapters work on any React page, Next.js and Vite included, and production builds resolve the entry to an empty stub. See [web pages](docs/web.md) for pages on another host or `https://`.
+Run `agent-bridge daemon` and open the page. The adapters and the `screen.*` tools work on any react-dom page, Next.js and Vite included, and production builds resolve the entry to an empty stub. See [web pages](docs/web.md) for pages on another host or `https://`.
 
 ## From the agent
 
@@ -133,7 +133,7 @@ The screen tools measure with Fabric, so they need React Native's New Architectu
 - [Adapters](docs/adapters.md): TanStack Query, Zustand, Redux, Jotai, MMKV, AsyncStorage, SecureStore, Expo Router, React Navigation, network
 - [WebViews](docs/webviews.md)
 - [NitroUI](docs/nitro-ui.md): drive a NitroUI dev build through the daemon
-- [Web pages](docs/web.md): Next.js, Vite or any React page: adapters, your own tools, images, `https://`
+- [Web pages](docs/web.md): Next.js, Vite or any React page: adapters, `screen.*`, images, `https://`
 - [Realtime](docs/realtime.md): Ably, socket.io, any other library
 - [Device events](docs/device-events.md): deep links, app state, offline, push notifications, the clock
 - [Security and release builds](docs/security.md)

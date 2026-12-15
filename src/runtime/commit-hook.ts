@@ -1,5 +1,6 @@
 // The one wrapper on the DevTools hook's `onCommitFiberRoot`: it counts commits
 // for settle() and, on hooks without `getFiberRoots`, records the roots.
+import { activeHost } from './host'
 
 export type FiberRoot = {
   current: unknown
@@ -125,4 +126,11 @@ export function hookRoots(hook: DevToolsHook): FiberRoot[] {
   for (const id of hook.renderers?.keys() ?? [])
     for (const root of hook.getFiberRoots(id)) roots.push(root as FiberRoot)
   return roots
+}
+
+/** The roots on screen: the host's own when it lists them, else the DevTools hook's. */
+export function liveRoots(hook: DevToolsHook | undefined = devToolsHook()): FiberRoot[] {
+  const own = activeHost()?.roots
+  if (own) return own()
+  return hook ? hookRoots(hook) : []
 }
