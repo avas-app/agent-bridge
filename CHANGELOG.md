@@ -1,5 +1,28 @@
 # @avasapp/agent-bridge
 
+## 0.9.0
+
+### Minor Changes
+
+- Beyond React Native: `agent-bridge daemon` and `daemonTransport()`. Apps dial out to the daemon over WebSocket, so runtimes with no Metro or debugger work too; the CLI and MCP server find them first, then Expo and CDP. Protocol v1 is written down in `docs/protocol.md`.
+- Web pages: the new `@avasapp/agent-bridge/web` entry drives a browser page (Next.js, Vite or any React page). The adapters work as in an app. Vite and webpack (Next.js included) resolve the entry to an empty stub in production builds; other bundlers pass the `production` condition. `screen.*` works there too, with no DevTools hook: it reads `data-testid`, `aria-*`, labels, `onClick` and form fields, and shows password values as `[hidden]`, also when a component wraps the field. React Native inputs with `secureTextEntry` are hidden the same way. `diag.*` is left out on the web for now. Docs: docs/web.md, with a Tailscale recipe for `https://` pages; demo: examples/web-demo.
+- NitroUI: `@avasapp/agent-bridge/nitro-ui` drives NitroUI dev builds through the daemon: snapshot, press, long press and fill, plus your own tools. The new `@avasapp/agent-bridge-nitro` native module adds `screen.scroll`, `{scroll:true}`, `screen.swipe` and `screen.pan` there, and does nothing in release builds. The `react-native` peer dependency is now optional.
+- Native iOS apps can connect to the daemon with the new `AgentBridge` Swift package (UIKit screen tools, custom tools, UserDefaults and links). It does nothing in Release builds.
+- `agent-bridge assert-absent` also checks `.apk`, `.aab`, `.ipa`, `.app` and `.xcarchive` builds for the native runtime, and names the file inside that holds it. `agent-bridge init` recognises NitroUI and native iOS and Android projects and prints their setup steps.
+- Images from any tool: a result with an `image` data URL (PNG, JPEG, WebP or GIF) comes back as an MCP image block (over 5 MB, as text that says how to save it), and `agent-bridge call` saves the bytes to a file and prints its path (`--out shot.png` picks it).
+- Four dev-only tools read the React tree. `diag.tree` lists the components and `diag.inspect` shows one component's props, class state and hooks. `diag.renders.start` and `diag.renders.stop` record which components each commit renders and why, and `stop` can take a budget that fails when a limit is broken. Nothing is recorded until you call one. They work on React Native (react-native-web included) and NitroUI.
+- `deviceTools({ sms: true })` adds `device.sms`, which fakes an incoming OTP SMS in dev builds by emitting the event that react-native-otp-verify, @eabdullazyanov/react-native-sms-user-consent, @peacechen/react-native-otp-autocomplete, expo-otp-autofill and expo-sms-retriever listen to, and resolves a pending `waitForOtp` of @avasapp/react-native-otp-autofill. `sms: { plugins }` adds your own library (`emitterPlugin`, `expoEventPlugin`, `promisePlugin` or any `{ name, install?, deliver }`). Android debug builds rebuilt with this version also link a small native module that calls the SMS library's own receiver; release builds get only an empty package class.
+- The CLI runs itself on Bun when `bun` is on `PATH`, so the daemon, sessions and the MCP server use about half the memory. Set `AGENT_BRIDGE_RUNTIME=node` to stay on Node.
+- `storeTools` takes `hydrationWaitMs`: how long a reload's adopt waits for a persisted store to finish loading (default 2000 ms).
+
+### Patch Changes
+
+- The runtime no longer depends on `react-native` outside its React Native host. `useAgentBridge` and `startAgentBridge` take an optional `host` for other renderers, and screen tools find fiber roots on DevTools hooks that have no `getFiberRoots`.
+- `agent-bridge daemon` uses less memory: it loads only the daemon's code and runs with `bun --smol`, or on Node with `--max-semi-space-size=1`.
+- When an app connected through the daemon goes away, the session says so instead of reporting a Metro error.
+- iOS screen tools on real apps: sheets list their content, SwiftUI `ScrollView` and toolbar items are listed, each control is listed once, cell presses run the primary action, and combined SwiftUI elements have their text.
+- Fixed: a Metro address with a long run of slashes no longer stalls the CLI, WebView snapshots find labels for ids with backslashes or newlines, and the dials panel server logs unexpected errors instead of sending them to the page.
+
 ## 0.8.0
 
 ### Minor Changes
