@@ -1,4 +1,4 @@
-// The README demo flow, ported to the web demo page: page.* tools stand in for screen.*.
+// The README demo flow, ported to the web demo page: the same screen.* tools, on react-dom.
 //   npx @avasapp/agent-bridge run flows/demo.flow.mjs              no pauses
 //   PACE=paced npx @avasapp/agent-bridge run flows/demo.flow.mjs   holds each step for viewers
 const HOLD_MS = { none: 0, paced: 1200 }[process.env.PACE ?? 'none'] ?? Number(process.env.PACE)
@@ -41,17 +41,17 @@ export default async ({ step, call }) => {
 
   await shown('open Plants', 'page.navigate', '/')
   await shown('flag: Shop off', 'query.pin', ['flags'], { ...flags, shop: false })
-  expectOnScreen(await shown('Shop tab gone?', 'page.findText', 'Shop', { exact: true }), 0)
+  expectOnScreen(await shown('Shop tab gone?', 'screen.findText', 'Shop', { exact: true }), 0)
   await shown('dark mode', 'store.call', 'settings', 'setTheme', 'dark')
-  await shown('tap +', 'page.press', 'add-plant')
-  await shown('save empty form', 'page.press', 'save-plant')
-  await shown('error shown?', 'page.waitFor', 'Name is required')
-  await shown('type name', 'page.fill', 'plant-name', 'Fiddle leaf fig')
-  await shown('type days', 'page.fill', 'water-days', '7')
-  await shown('save', 'page.press', 'save-plant')
-  await shown('new plant listed?', 'page.waitFor', 'Fiddle leaf fig')
+  await shown('tap +', 'screen.press', 'add-plant')
+  await shown('save empty form', 'screen.press', 'save-plant')
+  await shown('error shown?', 'screen.waitFor', 'Name is required')
+  await shown('type name', 'screen.fill', 'plant-name', 'Fiddle leaf fig')
+  await shown('type days', 'screen.fill', 'water-days', '7')
+  await shown('save', 'screen.press', 'save-plant')
+  await shown('new plant listed?', 'screen.waitFor', 'Fiddle leaf fig')
   await shown('seed edge cases', 'query.pin', ['plants'], plants)
-  expectOnScreen(await shown('overdue pill?', 'page.findText', '3 days late'), 1)
+  expectOnScreen(await shown('overdue pill?', 'screen.findText', '3 days late'), 1)
   // Realtime: no server needed. Mute the live feed so nothing real lands
   // mid-demo, then send the app a message through its own socket handler.
   await shown('open Inbox', 'page.navigate', '/inbox')
@@ -60,7 +60,7 @@ export default async ({ step, call }) => {
     id: 'demo-live', icon: '✨', title: 'Monstera has a new leaf',
     body: 'Spotted just now.', time: 'Now', unread: true,
   })
-  await shown('message shown?', 'page.waitFor', 'Monstera has a new leaf')
+  await shown('message shown?', 'screen.waitFor', 'Monstera has a new leaf')
   await shown('undo everything', 'bridge.restore')
   // bridge.restore unmutes, but the faked message is app state now; a refetch
   // puts the inbox back to what the backend has.

@@ -27,6 +27,13 @@ const event = (nativeEvent: Record<string, unknown>, target?: unknown) => ({
 
 let eventCount = 0
 
+// A host adapter that gives the input's host node its own onChangeText drives
+// the real field, so a wrapper component's onChange would only get a fake event.
+const fieldOf = (found: Found): Fiber =>
+  found.host !== found.input && typeof activeHost()?.screen?.props?.(found.host)?.onChangeText === 'function'
+    ? found.host
+    : (found.input as Fiber)
+
 const has = (v: unknown) => v !== undefined && v !== null
 
 /** Whether the input keeps its own text: no `value` prop on it or the host under it. */
@@ -98,25 +105,25 @@ export async function fillInput(
   const change = (next: string) => {
     const target = { value: next }
     if (uncontrolled && setNativeText(current, next)) native = true
-    const input = current.input as Fiber
+    const input = fieldOf(current)
     handler(input, 'onChangeText')?.(next)
     eventCount += 1
     handler(input, 'onChange')?.(event({ text: next, eventCount }, target))
   }
   const target = { value }
-  handler(found.input, 'onFocus')?.(event({ text: value }, target))
+  handler(fieldOf(found), 'onFocus')?.(event({ text: value }, target))
   if (options.type && value) {
     const keys = keysOf(value)
     let typed = ''
     for (const key of keys) {
       typed += key
-      handler(current.input as Fiber, 'onKeyPress')?.(event({ key: key === '\n' ? 'Enter' : key }))
+      handler(fieldOf(current), 'onKeyPress')?.(event({ key: key === '\n' ? 'Enter' : key }))
       change(typed)
       if (options.between) await options.between()
       if (options.again) current = options.again(current)
     }
   } else change(value)
-  const input = current.input as Fiber
+  const input = fieldOf(current)
   if (options.submit) handler(input, 'onSubmitEditing')?.(event({ text: value }, target))
   handler(input, 'onEndEditing')?.(event({ text: value }, target))
   handler(input, 'onBlur')?.(event({ text: value }, target))

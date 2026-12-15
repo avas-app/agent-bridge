@@ -1,6 +1,6 @@
 // Walks React's committed fiber tree. Kept free of react-native imports so it
 // can be tested with a fake tree, and so it bundles on web.
-import { type DevToolsHook, hookRoots } from './commit-hook'
+import { type DevToolsHook, liveRoots } from './commit-hook'
 import { activeHost } from './host'
 import { measureDomOrFabric } from './measure'
 
@@ -21,7 +21,7 @@ export const HOST_COMPONENT = 5
 export const HOST_TEXT = 6
 
 export function fiberRoots(hook: DevToolsHook | undefined): Fiber[] {
-  return hook ? hookRoots(hook).map((root) => root.current as Fiber) : []
+  return liveRoots(hook).map((root) => root.current as Fiber)
 }
 
 /** Where a host component is in the window, or null when it isn't displayed. */
@@ -35,10 +35,14 @@ export function measureHost(host: Fiber): Rect | null {
  * Native gives text its own fiber; react-dom puts a lone string child in the
  * host component's props instead.
  */
+// DOM elements whose contents are code or markup, never text on screen.
+const NOT_TEXT = new Set(['style', 'script', 'noscript', 'template'])
+
 export function textOf(fiber: Fiber): { text: string; host: Fiber | null } | null {
   if (fiber.tag === HOST_TEXT && typeof fiber.memoizedProps === 'string') {
     let host = fiber.return
     while (host && host.tag !== HOST_COMPONENT) host = host.return
+    if (typeof host?.type === 'string' && NOT_TEXT.has(host.type)) return null
     return { text: fiber.memoizedProps, host }
   }
   if (fiber.tag === HOST_COMPONENT) {
@@ -50,6 +54,7 @@ export function textOf(fiber: Fiber): { text: string; host: Fiber | null } | nul
   if (
     fiber.tag === HOST_COMPONENT &&
     !fiber.child &&
+    !(typeof fiber.type === 'string' && NOT_TEXT.has(fiber.type)) &&
     (typeof children === 'string' || typeof children === 'number')
   ) {
     return { text: String(children), host: fiber }
