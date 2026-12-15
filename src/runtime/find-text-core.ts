@@ -1,6 +1,6 @@
 // Walks React's committed fiber tree. Kept free of react-native imports so it
 // can be tested with a fake tree, and so it bundles on web.
-import { type DevToolsHook, hookRoots } from './commit-hook'
+import { type DevToolsHook, liveRoots } from './commit-hook'
 import { activeHost } from './host'
 import { measureDomOrFabric } from './measure'
 
@@ -21,7 +21,7 @@ export const HOST_COMPONENT = 5
 export const HOST_TEXT = 6
 
 export function fiberRoots(hook: DevToolsHook | undefined): Fiber[] {
-  return hook ? hookRoots(hook).map((root) => root.current as Fiber) : []
+  return liveRoots(hook).map((root) => root.current as Fiber)
 }
 
 /** Where a host component is in the window, or null when it isn't displayed. */

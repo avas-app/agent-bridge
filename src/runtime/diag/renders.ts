@@ -1,7 +1,7 @@
 // diag.renders: counts what each React commit rendered, and why. No react-native imports.
 // It runs inside every commit of the app, so it allocates only for a new
 // component type or a commit that makes the slowest list.
-import { devToolsHook, hookRoots, installCommitHook } from '../commit-hook'
+import { installCommitHook, liveRoots } from '../commit-hook'
 import { CLASS, componentName, type DiagFiber, hasHooks, isComposite, STOP, walkFibers } from './fiber'
 import { DEFAULT_LIMIT, MAX_LIMIT } from './tree'
 
@@ -341,8 +341,7 @@ function mountedNames(max: number): { names: Set<string>; complete: boolean } {
   const names = new Set<string>()
   let left = max
   try {
-    const hook = devToolsHook()
-    const roots = hook ? hookRoots(hook).map((r) => r.current as DiagFiber) : []
+    const roots = liveRoots().map((r) => r.current as DiagFiber)
     walkFibers(roots, 0, (f) => {
       if (left-- <= 0) return STOP
       if (isComposite(f)) names.add(componentName(f))
