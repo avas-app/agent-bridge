@@ -171,3 +171,37 @@ test('style and script contents are not text', async () => {
   expect(snap).not.toContain('secret')
   expect(snap).toContain('Tools')
 })
+
+function Input(props: Record<string, unknown>) {
+  return h('input', { className: 'field', ...props })
+}
+
+function Wrapped() {
+  const [sent, setSent] = React.useState('')
+  const [typed, setTyped] = React.useState('')
+  return h(
+    'form',
+    { onSubmit: (e: any) => { e.preventDefault(); setSent(String(e.target.elements.namedItem('email')?.value)) } },
+    h('p', null, `sent ${sent}|typed ${typed}`),
+    h(Input, { name: 'email', placeholder: 'Email', onChange: (e: any) => setTyped(e.target.value) }),
+    h('input', { type: 'password', 'aria-label': 'Password', defaultValue: '' }),
+  )
+}
+
+test('fill reaches an uncontrolled input inside a component, and {submit:true} sends its form', async () => {
+  const { container } = await dom.render(h(Wrapped))
+  await call('screen.fill', { placeholder: 'Email' }, 'ada@example.com', { submit: true })
+  expect((container.querySelector('input[name=email]') as unknown as HTMLInputElement).value).toBe('ada@example.com')
+  expect(await text()).toContain('typed ada@example.com')
+  expect(await text()).toContain('sent ada@example.com')
+})
+
+test('a password value is hidden in the snapshot and the fill result', async () => {
+  const { container } = await dom.render(h(Wrapped))
+  const result = await call('screen.fill', { label: 'Password' }, 'hunter2hunter2')
+  expect((container.querySelector('input[type=password]') as unknown as HTMLInputElement).value).toBe('hunter2hunter2')
+  expect(JSON.stringify(result)).not.toContain('hunter2')
+  const snap = await text()
+  expect(snap).not.toContain('hunter2')
+  expect(snap).toContain('[hidden]')
+})

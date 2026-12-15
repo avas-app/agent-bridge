@@ -42,6 +42,10 @@ const isField = (node: unknown): node is HTMLInputElement | HTMLTextAreaElement 
   !!node && typeof node === 'object' && /^(INPUT|TEXTAREA)$/.test((node as Element).tagName ?? '') &&
   !NOT_TEXT.has((node as HTMLInputElement).type)
 
+// Like the webview adapter: a password never leaves the page, only whether it is set.
+const shown = (field: HTMLInputElement | HTMLTextAreaElement) =>
+  field.type === 'password' && field.value ? '[hidden]' : field.value
+
 function submit(node: HTMLInputElement | HTMLTextAreaElement) {
   const form = node.form
   if (form && typeof form.requestSubmit === 'function') return form.requestSubmit()
@@ -153,7 +157,7 @@ function toProps(fiber: Fiber, node: HTMLElement, p: Props): Props | undefined {
 
   if (isField(node) || tag === 'textarea') {
     const field = node as HTMLInputElement
-    set('value', field.value)
+    set('value', shown(field))
     set('onChangeText', stable(node, 'text', () => (text) => write(field, String(text))))
     set('onSubmitEditing', stable(node, 'submit', () => () => submit(field)))
     set('onFocus', stable(node, 'focus', () => () => field.focus()))
@@ -191,6 +195,6 @@ export const domScreen: ScreenAdapter = {
   },
   readText(fiber) {
     const node = fiber.stateNode
-    return isField(node) ? node.value : undefined
+    return isField(node) ? shown(node) : undefined
   },
 }
