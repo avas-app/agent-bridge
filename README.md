@@ -1,12 +1,12 @@
 # @avasapp/agent-bridge
 
-Let coding agents drive any running Expo or React Native app directly. Seed data, flip flags, fake realtime messages, navigate and check the screen in **milliseconds**, without tapping through the app. It works alongside device tools such as [agent-device](https://github.com/callstack/agent-device) and [Argent](https://github.com/software-mansion/argent): they open the app and handle native UI, and agent-bridge handles everything inside the app. Use it from a shell, from [flows](docs/cli.md) or as an [MCP server](docs/cli.md#mcp-server).
+Let coding agents drive any running Expo or React Native app, or a React web page, directly. Seed data, flip flags, fake realtime messages, navigate and check the screen in **milliseconds**, without tapping through the app. It works alongside device tools such as [agent-device](https://github.com/callstack/agent-device) and [Argent](https://github.com/software-mansion/argent): they open the app and handle native UI, and agent-bridge handles everything inside the app. Use it from a shell, from [flows](docs/cli.md) or as an [MCP server](docs/cli.md#mcp-server).
 
 ![The same checks with agent-device alone (22.4 s) and with agent-bridge (1.4 s): hide a tab, turn on dark mode, fill in a form, seed data, fake a live message and undo it all](example/media/demo.gif)
 
-The same 19 checks on [the example app](example), at real speed: 22.4 s with agent-device alone, 1.4 s with agent-bridge. With [Argent](https://github.com/software-mansion/argent) instead of agent-device it is [17.1 s against 1.4 s](example/media/demo-argent.gif) while screen recording (Argent alone takes 11.6 s without the recorder). Most calls take a few milliseconds ([benchmarks](docs/benchmarks.md)).
+The same 19 checks on [the example app](example), at real speed: 22.4 s with agent-device alone, 1.4 s with agent-bridge. With [Argent](https://github.com/software-mansion/argent) instead of agent-device it is [17.1 s against 1.4 s](example/media/demo-argent.gif) while screen recording (Argent alone takes 11.6 s without the recorder). On [a web page](examples/web-demo) the same checks take 0.6 s with agent-bridge and 8.0 s with [Playwright MCP](https://github.com/microsoft/playwright-mcp) alone. Most calls take a few milliseconds ([benchmarks](docs/benchmarks.md)).
 
-Works on Expo (dev-tools socket) and on bare React Native (CDP over Metro). Nothing ships to users: every entry point compiles to an empty stub in release builds, and `agent-bridge assert-absent` checks a JS bundle, APK, AAB, IPA or .app in CI ([security](docs/security.md)). Not React Native? Read [native iOS](docs/ios.md), [native Android](native/android/README.md) [NitroUI](docs/nitro-ui.md) or a [web page](docs/web.md).
+Works on Expo (dev-tools socket) and on bare React Native (CDP over Metro). Nothing ships to users: every entry point compiles to an empty stub in release builds, and `agent-bridge assert-absent` checks a JS bundle, APK, AAB, IPA or .app in CI ([security](docs/security.md)). Not React Native? Read [native iOS](docs/ios.md), [native Android](native/android/README.md), [NitroUI](docs/nitro-ui.md) or [web pages](docs/web.md).
 
 ## Install
 
@@ -91,6 +91,17 @@ Most flows need the app in a known state first, such as a user signed in locally
 
 Apps reach the agent over one of three transports: `expoTransport()` (Expo's dev server), `cdpTransport()` (Metro's debugger, the default) or `daemonTransport()`, which dials out to [`agent-bridge daemon`](docs/cli.md#daemon) and needs neither.
 
+## On a web page
+
+```tsx
+import { useAgentBridge } from '@avasapp/agent-bridge/web'
+import { queryTools } from '@avasapp/agent-bridge/tanstack-query'
+
+useAgentBridge({ name: 'my-site', tools: { ...queryTools(queryClient) } })
+```
+
+Run `agent-bridge daemon` and open the page. The adapters and the `screen.*` tools work on any react-dom page, Next.js and Vite included, and production builds resolve the entry to an empty stub. See [web pages](docs/web.md) for pages on another host or `https://`.
+
 ## From the agent
 
 ```sh
@@ -122,7 +133,7 @@ The screen tools measure with Fabric, so they need React Native's New Architectu
 - [Adapters](docs/adapters.md): TanStack Query, Zustand, Redux, Jotai, MMKV, AsyncStorage, SecureStore, Expo Router, React Navigation, network
 - [WebViews](docs/webviews.md)
 - [NitroUI](docs/nitro-ui.md): drive a NitroUI dev build through the daemon
-- [Web pages](docs/web.md): expose tools from a Next.js or Vite page, including images
+- [Web pages](docs/web.md): Next.js, Vite or any React page: adapters, `screen.*`, images, `https://`
 - [Realtime](docs/realtime.md): Ably, socket.io, any other library
 - [Device events](docs/device-events.md): deep links, app state, offline, push notifications, the clock
 - [Security and release builds](docs/security.md)
