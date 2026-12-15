@@ -90,6 +90,7 @@ type Rec = Found & {
   overlay: boolean
   parent: Rec | null
   parts: { host: Fiber; text: string }[]
+  secret?: boolean
 }
 
 const propsOf = (fiber: Fiber): Props | null => {
@@ -395,6 +396,7 @@ function absorb(rec: Rec, fiber: Fiber, p: Props) {
     const v = p.value ?? p.defaultValue
     if (v != null && typeof v !== 'object' && !isFn(v)) e.value = String(v)
   }
+  if (p.type === 'password' || p.secureTextEntry === true) rec.secret = true
   if (rec.maxLength === undefined && typeof p.maxLength === 'number')
     rec.maxLength = p.maxLength
   if (p.editable === false || p.readOnly === true) e.editable = false
@@ -711,6 +713,8 @@ export function collectScreen(
           ? 'text'
           : 'view'
     if (e.kind === 'input' && e.editable === undefined) e.editable = true
+    // A wrapper's value prop would show a password its field hides.
+    if (rec.secret && e.value) e.value = '[hidden]'
     const rect = measureHost(rec.host)
     if (rect) measured = true
     e.rect = round(rect)

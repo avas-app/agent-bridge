@@ -205,3 +205,18 @@ test('a password value is hidden in the snapshot and the fill result', async () 
   expect(snap).not.toContain('hunter2')
   expect(snap).toContain('[hidden]')
 })
+
+function WrappedPassword() {
+  const [pw, setPw] = React.useState('')
+  return h(Input, { type: 'password', 'aria-label': 'Password', value: pw, onChange: (e: any) => setPw(e.target.value) })
+}
+
+test('a wrapped controlled password stays hidden', async () => {
+  const { container } = await dom.render(h(WrappedPassword))
+  const result = await call('screen.fill', { label: 'Password' }, 'hunter2hunter2')
+  expect((container.querySelector('input[type=password]') as unknown as HTMLInputElement).value).toBe('hunter2hunter2')
+  expect(JSON.stringify(result)).not.toContain('hunter2')
+  const snap = await text()
+  expect(snap).not.toContain('hunter2')
+  expect(snap).toContain('[hidden]')
+})
