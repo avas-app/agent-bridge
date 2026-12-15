@@ -38,7 +38,7 @@ same screen check via a11y tree:  450–970 ms
 
 ## Web pages
 
-![The same checks with Playwright MCP alone (8.1 s) and with agent-bridge (0.6 s)](../examples/web-demo/media/demo-web.gif)
+![The same checks with Playwright MCP alone (8.0 s) and with agent-bridge (0.6 s)](../examples/web-demo/media/demo-web.gif)
 
 The same checks on a web page ([examples/web-demo](../examples/web-demo)), in headless Chrome on one Linux box, with a fake backend that answers after 150 ms:
 
