@@ -26,6 +26,13 @@ function defaultUrl(context: TransportContext) {
   return `ws://${host}:${DAEMON_PORT}`
 }
 
+// Browsers block ws:// from an https:// page, except on localhost.
+function httpsHint(url: string): string {
+  const page = (globalThis as { location?: { protocol?: string } }).location
+  if (page?.protocol !== 'https:' || !url.startsWith('ws:')) return ''
+  return ". An https:// page needs the daemon behind a TLS proxy and daemonTransport({ url: 'wss://…' })"
+}
+
 /**
  * Dials out to `agent-bridge daemon`, for apps with no Metro or debugger.
  * Reconnects with backoff after a drop, and says hello again each time.
@@ -63,7 +70,7 @@ export function daemonTransport(options: DaemonTransportOptions = {}): Transport
           if (!WebSocket) throw new Error('there is no global WebSocket')
           ws = new WebSocket(url)
         } catch (error) {
-          warn(`can't reach the daemon at ${url}: ${String(error)}`)
+          warn(`can't reach the daemon at ${url}: ${String(error).replace(/\.$/, '')}${httpsHint(url)}`)
           retry()
           return
         }

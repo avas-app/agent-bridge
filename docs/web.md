@@ -18,7 +18,7 @@ startAgentBridge({
 
 In React, `useAgentBridge({ name, tools })` does the same while the component is mounted. Then run `agent-bridge daemon` and open the page. `agent-bridge devices` shows it with runtime `web`.
 
-The page dials `ws://<page hostname>:8099`. Pass `transports: [daemonTransport({ url })]` for another address. `wss://` pages need the daemon behind a TLS proxy: browsers block `ws://` from an `https://` page, except on `localhost`.
+The page dials `ws://<page hostname>:8099`. Pass `transports: [daemonTransport({ url })]` for another address. `https://` pages need the daemon behind a TLS proxy ([below](#a-page-on-another-host)): browsers block `ws://` from an `https://` page, except on `localhost`.
 
 ## A page on another host
 
@@ -38,6 +38,20 @@ startAgentBridge({
 ```
 
 Pick a fixed token rather than `--token auto`, so a daemon restart doesn't need a page rebuild. The token sits in the dev bundle, so keep the daemon on a network you trust, such as Tailscale ([security](security.md)). A page opened through an SSH forward at `http://localhost:<port>` needs no token: forward 8099 too.
+
+On an `https://` page, put the daemon behind TLS too. With Tailscale, `serve` gives both a real certificate on the machine's tailnet name:
+
+```sh
+agent-bridge daemon --token "$AGENT_BRIDGE_TOKEN"
+tailscale serve --bg --https=8443 http://127.0.0.1:3000   # the page
+tailscale serve --bg --https=8444 http://127.0.0.1:8099   # the daemon
+```
+
+```ts
+daemonTransport({ url: 'wss://devbox.<tailnet>.ts.net:8444', token })
+```
+
+`next dev` serves its dev files only to listed origins, so add `allowedDevOrigins: ['devbox.<tailnet>.ts.net']` to `next.config`.
 
 ## Images
 
