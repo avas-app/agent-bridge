@@ -60,6 +60,8 @@ async function fakeApp(metro: string, deviceId: string, extra: Tools = {}) {
         ? { image: 'data:image/png;base64,aGVsbG8gd29ybGQ=', name: 'shot' }
         : mode === 'other'
           ? { image: 'data:text/plain;base64,aGVsbG8gd29ybGQ=', name: 'shot' }
+          : mode === 'huge'
+            ? { image: `data:image/png;base64,${PNG}${'A'.repeat(7_100_000)}`, name: 'shot' }
           : { image: `data:image/png;base64,${PNG}`, name: 'shot' },
     'demo.slow': () => new Promise((r) => setTimeout(() => r('slow'), 400)),
     'bridge.restore': () => {
@@ -561,6 +563,17 @@ describe('images', () => {
     const res = (await s.call('demo_image')).result
     expect(res.content[0]).toEqual({ type: 'image', data: PNG, mimeType: 'image/png' })
     expect(JSON.parse(res.content[1].text)).toEqual({ name: 'shot' })
+  })
+
+  test('an image over 5 MB comes back as text that says how to save it', async () => {
+    const s = await setup()
+    await s.request('tools/list')
+    const res = (await s.call('demo_image', ['huge'])).result
+    expect(res.content.map((c: { type: string }) => c.type)).toEqual(['text'])
+    const value = JSON.parse(res.content[0].text)
+    expect(value.name).toBe('shot')
+    expect(value.image.mimeType).toBe('image/png')
+    expect(value.image.note).toContain('--out')
   })
 
   test('a bad base64 or a non-image data URL stays JSON', async () => {

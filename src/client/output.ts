@@ -19,8 +19,8 @@ const IMAGE_EXT: Record<string, string> = {
 }
 
 /**
- * Writes a value's data-URL image to `out` when that names an image, else to a new
- * file in the OS temp dir, and returns the value with `image` replaced by
+ * Writes a value's data-URL image to `out` when that names an image, beside `out`
+ * (`shot.json` -> `shot.png`) for a single call, else to a new file in the OS temp dir, and returns the value with `image` replaced by
  * `{ path, mimeType, bytes }`. Null when the value carries no image.
  */
 /** `out` with its extension changed when it names another image type, so a JPEG never lands in `shot.png`. */
@@ -38,7 +38,7 @@ async function saveImage(value: unknown, out?: string, tool?: string, outKind?: 
   const path =
     out && IMAGE_OUT.test(out)
       ? withImageExt(out, mimeType)
-      : out && outKind === 'dir'
+      : out && outKind !== 'file'
         ? out.replace(/\.json$/, '') + `.${ext}`
         : join(
             tmpdir(),

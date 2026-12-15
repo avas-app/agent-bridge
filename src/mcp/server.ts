@@ -91,9 +91,17 @@ const text = (t: string): Content => ({ type: 'text', text: t })
 const logBlock = (logs: LogEntry[]): Content[] =>
   logs.length ? [text(`App errors:\n${logs.map(logLine).join('\n')}`)] : []
 
+// Model APIs refuse images over about 5 MB, so a bigger one goes back as text.
+const MAX_IMAGE_BASE64 = Math.ceil((5 * 1024 * 1024 * 4) / 3)
+
 /** A value with an `image` data URL (any tool), or screen.capture's base64, as an image block; anything that isn't an image stays text. */
 function withImage(tool: string, value: unknown): Content[] | null {
   const carried = imageValue(value)
+  if (carried && carried.image.base64.length > MAX_IMAGE_BASE64) {
+    const bytes = Math.floor((carried.image.base64.length * 3) / 4)
+    const note = `${(bytes / 1024 / 1024).toFixed(1)} MB is too large to send as an image; run \`agent-bridge call ${tool} --out shot.png\` to save it`
+    return [text(JSON.stringify({ ...carried.rest, image: { mimeType: carried.image.mimeType, bytes, note } }, null, 2))]
+  }
   if (carried) {
     const image: Content = {
       type: 'image',

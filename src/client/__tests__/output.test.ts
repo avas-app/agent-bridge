@@ -2,7 +2,7 @@ import { afterEach, describe, expect, test } from 'bun:test'
 import { spawn } from 'node:child_process'
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join, resolve } from 'node:path'
+import { dirname, join, resolve } from 'node:path'
 
 import { cdpTransport } from '../../runtime/cdp-transport'
 import { createRegistry } from '../../runtime/registry'
@@ -130,7 +130,7 @@ describe('agent-bridge call with an image result', () => {
     expect(readFileSync(value.image.path)).toEqual(bytes)
   })
 
-  test('--out shot.png puts the bytes there; --out shot.json keeps today\'s behaviour with the replaced value', async () => {
+  test('--out shot.png puts the bytes there; --out shot.json writes the replaced value and the image beside it', async () => {
     const base = await setup()
     const png = join(tmp(), 'shot.png')
     const out = await run(['call', 'demo.image', '--out', png, ...base])
@@ -141,7 +141,7 @@ describe('agent-bridge call with an image result', () => {
     const summary = await run(['call', 'demo.image', '--out', jsonFile, ...base])
     expect(JSON.parse(summary.stdout).file).toBe(jsonFile)
     const written = JSON.parse(readFileSync(jsonFile, 'utf8'))
-    expect(written.image.path).toMatch(/agent-bridge[\\/]+demo\.image-\d+-[0-9a-f]{6}\.png$/)
+    expect(written.image.path).toBe(join(dirname(jsonFile), 'shot.png'))
     expect(readFileSync(written.image.path)).toEqual(bytes)
   })
 
