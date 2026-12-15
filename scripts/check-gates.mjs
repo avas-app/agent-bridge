@@ -6,6 +6,8 @@
 import { existsSync, readdirSync, readFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 
+import { build } from 'esbuild'
+
 const MARKER = '@avasapp/agent-bridge/runtime'
 const DIALS_MARKER = '@avasapp/agent-bridge/dials'
 const require = createRequire(import.meta.url)
@@ -45,11 +47,46 @@ for (const gate of readdirSync('entries')) {
   }
 }
 
+// The web entry also ships as ESM, picked by the "production" and "import" export conditions.
+{
+  const esmExports = (text) => {
+    const block = text.match(/export \{([\s\S]*?)\};?\s*$/)
+    return block ? block[1].split(',').map((n) => n.trim()).filter(Boolean) : []
+  }
+  const [noopEsm, realEsm] = ['dist/noop/web.js', 'dist/web/index.js']
+  if (!existsSync(noopEsm) || !existsSync(realEsm)) {
+    problems.push(`web: ${existsSync(noopEsm) ? realEsm : noopEsm} is missing`)
+  } else {
+    const noopText = readFileSync(noopEsm, 'utf8')
+    if (/^\s*import[\s{"']/m.test(noopText)) problems.push(`web: ${noopEsm} imports another module`)
+    for (const marker of [MARKER, DIALS_MARKER])
+      if (noopText.includes(marker)) problems.push(`web: ${noopEsm} contains the marker ${marker}`)
+    const stubNames = esmExports(noopText)
+    for (const name of esmExports(readFileSync(realEsm, 'utf8')))
+      if (name !== 'RUNTIME_MARKER' && !stubNames.includes(name))
+        problems.push(`web: ${noopEsm} is missing export "${name}"`)
+  }
+}
+
 if (!readFileSync('dist/runtime/index.cjs', 'utf8').includes(MARKER)) {
   problems.push(
     'dist/runtime/index.cjs lost the runtime marker; assert-absent would pass on anything',
   )
 }
+
+// A page's bundler tree-shakes the ESM entry; the marker must survive that, or assert-absent passes on a dev bundle.
+const pageBundle = await build({
+  stdin: { contents: "import { startAgentBridge } from './dist/web/index.js'; startAgentBridge()", resolveDir: process.cwd() },
+  bundle: true,
+  minify: true,
+  write: false,
+  format: 'esm',
+  platform: 'browser',
+  external: ['react'],
+  logLevel: 'silent',
+})
+if (!pageBundle.outputFiles[0].text.includes(MARKER))
+  problems.push('a minified page bundle of dist/web/index.js lost the runtime marker; assert-absent would pass on it')
 
 if (!readFileSync('dist/dials/index.cjs', 'utf8').includes(DIALS_MARKER)) {
   problems.push(

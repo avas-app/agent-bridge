@@ -1,0 +1,35 @@
+import { startAgentBridge, daemonTransport } from '@avasapp/agent-bridge/web'
+
+const status = document.getElementById('status')!
+
+function drawPng(text: string): string {
+  const canvas = document.createElement('canvas')
+  canvas.width = 240
+  canvas.height = 120
+  const ctx = canvas.getContext('2d')!
+  ctx.fillStyle = '#2d6a4f'
+  ctx.fillRect(0, 0, canvas.width, canvas.height)
+  ctx.fillStyle = '#fff'
+  ctx.font = '20px sans-serif'
+  ctx.fillText(text, 16, 66)
+  return canvas.toDataURL('image/png')
+}
+
+startAgentBridge({
+  name: 'web example',
+  // Only needed when the daemon runs with --token, e.g. for a page on another host.
+  transports: [daemonTransport({ token: import.meta.env.VITE_AGENT_BRIDGE_TOKEN || undefined })],
+  tools: {
+    'demo.hello': {
+      description: 'Says hello and shows the name on the page. Args: [name?]',
+      run: (name = 'agent') => {
+        status.textContent = `Hello, ${name}`
+        return `Hello, ${name}`
+      },
+    },
+    'demo.png': {
+      description: 'A PNG of the given text, drawn in the page. Args: [text?]',
+      run: (text = 'agent-bridge') => ({ image: drawPng(String(text)), width: 240, height: 120 }),
+    },
+  },
+})

@@ -1,8 +1,20 @@
-import { defineConfig } from 'tsup'
+import { defineConfig, type Options } from 'tsup'
+
+// An import of use-bridge becomes a link to its own file, so a page that never calls
+// useAgentBridge can drop it, and React with it.
+const keepUseBridgeSeparate: NonNullable<Options['esbuildPlugins']>[number] = {
+  name: 'keep-use-bridge-separate',
+  setup(build) {
+    build.onResolve({ filter: /runtime\/use-bridge$/ }, (args) =>
+      args.kind === 'import-statement' ? { path: './use-bridge.js', external: true } : undefined,
+    )
+  },
+}
 
 const appEntries = {
   'runtime/index': 'src/runtime/index.ts',
   'nitro-ui/index': 'src/nitro-ui/index.ts',
+  'web/index': 'src/web/index.ts',
   'expo/index': 'src/expo/index.ts',
   'adapters/tanstack-query': 'src/adapters/tanstack-query.ts',
   'adapters/zustand': 'src/adapters/zustand.ts',
@@ -25,6 +37,7 @@ const appEntries = {
 const noopEntries = {
   'noop/index': 'src/noop/index.ts',
   'noop/nitro-ui': 'src/noop/nitro-ui.ts',
+  'noop/web': 'src/noop/web.ts',
   'noop/expo': 'src/noop/expo.ts',
   'noop/tanstack-query': 'src/noop/tanstack-query.ts',
   'noop/zustand': 'src/noop/zustand.ts',
@@ -64,6 +77,16 @@ export default defineConfig([
       '@tanstack/query-core',
     ],
     outExtension: () => ({ js: '.cjs' }),
+  },
+  // In a web page: ESM, for bundlers that tree-shake and read export conditions.
+  {
+    // use-bridge is its own entry so react stays out of a page that only calls startAgentBridge.
+    entry: { 'web/index': 'src/web/index.ts', 'noop/web': 'src/noop/web.ts', 'web/use-bridge': 'src/runtime/use-bridge.ts' },
+    format: ['esm'],
+    target: 'es2020',
+    platform: 'browser',
+    external: ['react'],
+    esbuildPlugins: [keepUseBridgeSeparate],
   },
   // On the agent's machine: the client library and the CLI.
   {

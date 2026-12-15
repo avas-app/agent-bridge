@@ -1,7 +1,6 @@
 // The bridge without a platform: must never import react-native.
-import { useEffect, useRef } from 'react'
 
-import { type DeviceInfo, PROTOCOL_VERSION } from '../shared/protocol'
+import { type DeviceInfo, PROTOCOL_VERSION, RUNTIME_MARKER } from '../shared/protocol'
 import { builtinTools } from './builtin-tools'
 import { cdpTransport } from './cdp-transport'
 import { installRootTracking } from './commit-hook'
@@ -26,6 +25,8 @@ export function startBridge(
   options: AgentBridgeOptions & { host: Host },
 ): () => void {
   const { host } = options
+  // A use, so tree-shaking ESM bundlers keep the marker assert-absent looks for.
+  ;(globalThis as Record<symbol, unknown>)[Symbol.for(RUNTIME_MARKER)] = true
   setHost(host)
   installRootTracking()
   const deviceId = randomId()
@@ -68,31 +69,4 @@ export function startBridge(
     logs.stop()
     stopHooks()
   }
-}
-
-/** `useAgentBridge` for the entry whose host is `defaultHost`. */
-export function useBridge(options: AgentBridgeOptions, defaultHost: Host): void {
-  const latest = useRef(options)
-  useEffect(() => {
-    latest.current = options
-  })
-  useEffect(() => {
-    const { transports, name, host } = latest.current
-    return startBridge({
-      name,
-      transports,
-      host: host ?? defaultHost,
-      tools: () => {
-        const { tools } = latest.current
-        return typeof tools === 'function' ? tools() : (tools ?? {})
-      },
-      // Decided at mount: scenario.* tools are there or not for the bridge's life.
-      scenarios: latest.current.scenarios
-        ? () => {
-            const { scenarios } = latest.current
-            return typeof scenarios === 'function' ? scenarios() : (scenarios ?? {})
-          }
-        : undefined,
-    })
-  }, [])
 }

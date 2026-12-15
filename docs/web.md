@@ -1,0 +1,72 @@
+# Web pages
+
+`@avasapp/agent-bridge/web` exposes tools from a page in a browser: a Next.js or Vite app, or a dev tool such as a preview that frames another app. The page dials out to [`agent-bridge daemon`](cli.md#daemon), and agents call its tools through the CLI, flows or the MCP server as usual. It imports no React Native, and React only for `useAgentBridge`.
+
+## Setup
+
+```ts
+import { startAgentBridge } from '@avasapp/agent-bridge/web'
+
+startAgentBridge({
+  name: 'preview',
+  tools: {
+    'preview.route': (path: string) => router.push(path),
+    'preview.screenshot': async () => ({ image: await toPng(frame) }),
+  },
+})
+```
+
+In React, `useAgentBridge({ name, tools })` does the same while the component is mounted. Then run `agent-bridge daemon` and open the page. `agent-bridge devices` shows it with runtime `web`.
+
+The page dials `ws://<page hostname>:8099`. Pass `transports: [daemonTransport({ url })]` for another address. `https://` pages need the daemon behind a TLS proxy ([below](#a-page-on-another-host)): browsers block `ws://` from an `https://` page, except on `localhost`.
+
+## A page on another host
+
+Without a token the daemon listens on `127.0.0.1` and refuses pages whose origin isn't `localhost`. For a page served from another name, such as `http://devbox:3000` opened on a laptop, run the daemon on a reachable address with a token, and give the page the same token:
+
+```sh
+agent-bridge daemon --host 0.0.0.0 --token "$AGENT_BRIDGE_TOKEN"   # at least 16 characters
+```
+
+```ts
+import { daemonTransport, startAgentBridge } from '@avasapp/agent-bridge/web'
+
+startAgentBridge({
+  transports: [daemonTransport({ token: process.env.NEXT_PUBLIC_AGENT_BRIDGE_TOKEN })],
+  tools,
+})
+```
+
+Pick a fixed token rather than `--token auto`, so a daemon restart doesn't need a page rebuild. The token sits in the dev bundle, so keep the daemon on a network you trust, such as Tailscale ([security](security.md)). A page opened through an SSH forward at `http://localhost:<port>` needs no token: forward 8099 too.
+
+On an `https://` page, put the daemon behind TLS too. With Tailscale, `serve` gives both a real certificate on the machine's tailnet name:
+
+```sh
+agent-bridge daemon --token "$AGENT_BRIDGE_TOKEN"
+tailscale serve --bg --https=8443 http://127.0.0.1:3000   # the page
+tailscale serve --bg --https=8444 http://127.0.0.1:8099   # the daemon
+```
+
+```ts
+daemonTransport({ url: 'wss://devbox.<tailnet>.ts.net:8444', token })
+```
+
+`next dev` serves its dev files only to listed origins, so add `allowedDevOrigins: ['devbox.<tailnet>.ts.net']` to `next.config`.
+
+## Images
+
+A tool returns an image as a data URL in `image`. Other fields stay as data:
+
+```ts
+'preview.screenshot': async () => ({ image: canvas.toDataURL('image/png'), width: 390, height: 844 })
+```
+
+The MCP server hands it to the agent as an image. `agent-bridge call` writes it to a file and prints `{ path, mimeType, bytes }` in its place; `--out shot.png` picks the file. PNG, JPEG, WebP and GIF work, up to about 12 MB of base64 (the daemon's 16 MB frame).
+
+## Built-in tools
+
+`bridge.*`, `app.reload` (reloads the page), `app.restore`, `bridge.logs` and `scenario.*` work as in an app. `screen.*`, `screen.capture` and `diag.*` read React Native's view tree and are left out: expose the page's own tools for what an agent should read or press.
+
+## Release builds
+
+The entry has a `production` export condition, so Vite and webpack (Next.js included, on Turbopack too) resolve it to an empty stub in a production build. Other bundlers don't set that condition by themselves and would ship the whole bridge: pass it for release builds (esbuild `--conditions=production`, Bun.build `conditions: ['production']`, Rollup's node-resolve `exportConditions: ['production']`). Check the output with `agent-bridge assert-absent dist/assets/*.js` (Vite) or `$(find .next/static -name "*.js")` (Next.js). [examples/web](../examples/web) is a working page, and [examples/web-demo](../examples/web-demo) runs [the benchmark](benchmarks.md#web-pages) on one.

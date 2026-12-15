@@ -107,6 +107,7 @@ Options
   --out <file>           call: write the result to a file and print its size and shape
                          (--batch: a directory, one <n>-<tool>.json per call)
                          run: the report file (with --reporter json|junit)
+                         a result with an \`image\` data URL is saved to a file and printed as { path, mimeType, bytes }
   --stop-on-error        call --batch: stop after the first failed call
   --full                 call: print results over 32 KB instead of a summary
   --json                 call screen.snapshot: print JSON with rects, not one line per element (call --batch and repl stay JSON)
@@ -312,8 +313,8 @@ async function main() {
           })
         console.log(
           isSnapshotText(tool, value)
-            ? await renderText(value, { out: values.out, full: values.full })
-            : await renderResult(value, { out: values.out, full: values.full }),
+            ? await renderText(value, { out: values.out, full: values.full, tool })
+            : await renderResult(value, { out: values.out, full: values.full, tool }),
         )
         for (const e of logs) console.error(logLine(e))
         if (notice) console.error(`Warning: ${notice}`)

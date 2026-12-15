@@ -11,6 +11,7 @@ import { isSnapshotText, withCompactSnapshot } from '../client/snapshot-format'
 import { SessionLinkError } from '../client/session/client'
 import { encodeLine } from '../client/session/protocol'
 import { TOOL_DESCRIPTIONS, UNLISTED_WITHOUT_APP } from '../runtime/tools/descriptions'
+import { IMAGE_MAGIC, imageValue } from '../shared/image'
 
 const SUPPORTED = ['2025-06-18', '2024-11-05']
 const STATUS_TOOL = 'agent_bridge_status'
@@ -90,15 +91,27 @@ const text = (t: string): Content => ({ type: 'text', text: t })
 const logBlock = (logs: LogEntry[]): Content[] =>
   logs.length ? [text(`App errors:\n${logs.map(logLine).join('\n')}`)] : []
 
-const IMAGE_MAGIC: Array<[string, string]> = [
-  ['iVBORw0KGgo', 'image/png'],
-  ['/9j/', 'image/jpeg'],
-  ['UklGR', 'image/webp'],
-  ['R0lGOD', 'image/gif'],
-]
+// Model APIs refuse images over about 5 MB, so a bigger one goes back as text.
+const MAX_IMAGE_BASE64 = Math.ceil((5 * 1024 * 1024 * 4) / 3)
 
-/** screen.capture's base64 as an image block, the rest of the value as text. Anything that isn't an image stays text. */
+/** A value with an `image` data URL (any tool), or screen.capture's base64, as an image block; anything that isn't an image stays text. */
 function withImage(tool: string, value: unknown): Content[] | null {
+  const carried = imageValue(value)
+  if (carried && carried.image.base64.length > MAX_IMAGE_BASE64) {
+    const bytes = Math.floor((carried.image.base64.length * 3) / 4)
+    const note = `${(bytes / 1024 / 1024).toFixed(1)} MB is too large to send as an image; run \`agent-bridge call ${tool} --out shot.png\` to save it`
+    return [text(JSON.stringify({ ...carried.rest, image: { mimeType: carried.image.mimeType, bytes, note } }, null, 2))]
+  }
+  if (carried) {
+    const image: Content = {
+      type: 'image',
+      data: carried.image.base64,
+      mimeType: carried.image.mimeType,
+    }
+    return Object.keys(carried.rest).length
+      ? [image, text(JSON.stringify(carried.rest, null, 2))]
+      : [image]
+  }
   if (tool !== 'screen.capture' || !value || typeof value !== 'object') return null
   const { base64, ...rest } = value as { base64?: unknown }
   if (typeof base64 !== 'string' || !base64) return null

@@ -326,6 +326,7 @@ export async function runBatch(
           record.value = await shapedResult(raw.value, {
             full: options.full,
             outKind: 'dir',
+            tool: String(raw.tool),
             out: options.outDir
               ? join(
                   options.outDir,

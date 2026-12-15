@@ -164,3 +164,26 @@ describe('daemonTransport', () => {
     expect(urls).toEqual(['ws://localhost:8099', 'ws://10.0.2.2:8099', 'ws://buildbox:8099', 'ws://[fd7a::1]:8099', 'ws://[fd7a::1]:8099'])
   })
 })
+
+test('an https page that dials ws:// is told it needs wss://', async () => {
+  const g = globalThis as { location?: unknown }
+  const before = g.location
+  g.location = { protocol: 'https:' }
+  const warnings: string[] = []
+  const warn = console.warn
+  console.warn = (text: string) => warnings.push(text)
+  class Blocked {
+    constructor() {
+      throw new Error('SecurityError: An insecure WebSocket connection may not be initiated from a page loaded over HTTPS.')
+    }
+  }
+  try {
+    start(context({ devServerHost: () => 'devbox:3000', webSocket: Blocked as never }), {})
+    await until(() => warnings.length > 0)
+  } finally {
+    console.warn = warn
+    g.location = before
+  }
+  expect(warnings[0]).toContain('ws://devbox:8099')
+  expect(warnings[0]).toContain('wss://')
+})

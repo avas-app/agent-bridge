@@ -1,0 +1,51 @@
+:root {
+  --bg: #f4f3ee; --card: #fff; --fg: #15181b; --muted: #6b7178; --line: #e6e4dc;
+  --green: #1f9d55; --accent: #22c55e; --bad-bg: #fde4e4; --bad: #c62828; --warn-bg: #fff1d6; --warn: #9a6400;
+  --ok-bg: #e3f5ea; --ok: #1f7a45;
+}
+[data-theme='dark'] {
+  --bg: #0f1113; --card: #1a1d20; --fg: #f1f2f3; --muted: #9aa0a6; --line: #2a2e33;
+  --bad-bg: #3b1d1d; --bad: #ff8a80; --warn-bg: #3a2e14; --warn: #ffcc66; --ok-bg: #173323; --ok: #7ce0a8;
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; background: var(--bg); color: var(--fg); font: 15px/1.4 Inter, 'Segoe UI', system-ui, sans-serif; transition: background .2s, color .2s; }
+header { display: flex; align-items: center; gap: 28px; padding: 16px 32px; border-bottom: 1px solid var(--line); background: var(--card); }
+.brand { font-weight: 800; font-size: 19px; }
+nav { display: flex; gap: 6px; }
+nav a { position: relative; padding: 8px 14px; border-radius: 10px; color: var(--muted); text-decoration: none; font-weight: 600; }
+nav a.active { background: var(--bg); color: var(--fg); }
+.badge { position: absolute; top: 0; right: -2px; background: #e5484d; color: #fff; font-size: 11px; border-radius: 9px; padding: 0 6px; }
+main { padding: 28px 32px; }
+.eyebrow { color: var(--green); font-size: 12px; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; }
+h1 { margin: 4px 0 2px; font-size: 32px; letter-spacing: -.02em; }
+.sub, .muted { color: var(--muted); }
+.small { font-size: 12px; }
+.head { display: flex; justify-content: space-between; align-items: flex-end; margin-bottom: 20px; }
+.grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 12px; margin-top: 16px; }
+.list { display: grid; gap: 10px; margin-top: 16px; }
+.card { background: var(--card); border: 1px solid var(--line); border-radius: 16px; padding: 14px 16px; display: flex; align-items: center; gap: 14px; }
+.emoji, .icon { font-size: 26px; width: 44px; height: 44px; display: grid; place-items: center; background: var(--bg); border-radius: 12px; }
+.grow { flex: 1; min-width: 0; }
+.name { font-weight: 700; }
+.pill { font-size: 12px; font-weight: 700; padding: 4px 10px; border-radius: 99px; white-space: nowrap; }
+.pill.bad { background: var(--bad-bg); color: var(--bad); }
+.pill.warn { background: var(--warn-bg); color: var(--warn); }
+.pill.ok { background: var(--ok-bg); color: var(--ok); }
+.dot { width: 8px; height: 8px; border-radius: 4px; background: var(--green); }
+button { font: inherit; cursor: pointer; border-radius: 12px; border: 0; padding: 10px 18px; font-weight: 700; }
+.primary { background: var(--accent); color: #0b2614; }
+.ghost { background: none; color: var(--muted); }
+.form { max-width: 520px; }
+.form label { display: block; margin-top: 16px; font-size: 12px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); }
+.form input { display: block; width: 100%; margin-top: 6px; padding: 12px 14px; font: inherit; color: var(--fg); background: var(--card); border: 1px solid var(--line); border-radius: 12px; text-transform: none; letter-spacing: 0; }
+.error { margin-top: 16px; padding: 10px 14px; border-radius: 10px; background: var(--bad-bg); color: var(--bad); font-weight: 600; }
+.row { display: flex; gap: 10px; margin-top: 20px; }
+.seg { display: flex; background: var(--bg); padding: 4px; border-radius: 12px; }
+.seg button { background: none; color: var(--muted); padding: 6px 14px; }
+.seg button.on { background: var(--card); color: var(--fg); }
+.hud { position: fixed; right: 16px; bottom: 16px; width: 380px; padding: 12px 14px; border-radius: 16px; background: rgba(24, 28, 32, .92); border: 1px solid rgba(255, 255, 255, .14); box-shadow: 0 8px 32px rgba(0, 0, 0, .3); font: 12.5px/18px ui-monospace, 'DejaVu Sans Mono', monospace; pointer-events: none; }
+.hud-title { color: #7ce0a8; font-weight: 700; font-size: 13px; margin-bottom: 6px; }
+.hud-row { display: flex; gap: 10px; }
+.hud-row .n { color: rgba(255, 255, 255, .4); }
+.hud-row .label { flex: 1; color: #f1f2f3; }
+.hud-row .ms { color: #7ce0a8; min-width: 70px; text-align: right; }

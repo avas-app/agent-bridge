@@ -72,6 +72,15 @@ Optional: `logs` (errors logged since the previous reply: `level` `error`|`warn`
 `pending` (areas with something to undo), `journal` (number) and `journalData`
 (see `src/shared/protocol.ts`).
 
+**Image values.** A tool's `value` may be an object with an `image` field holding a data
+URL: `{ "image": "data:image/png;base64,…", …rest }`. Only `image/png`, `image/jpeg`,
+`image/webp` and `image/gif` count, and only when the string starts
+`data:image/<type>;base64,` and the decoded bytes look like that type; anything else stays
+plain JSON. The CLI saves the bytes to a file and prints the value with `image` replaced by
+`{ path, mimeType, bytes }`; the MCP server returns an image block followed by `rest` as
+text. Values are free JSON, so this needs no version change, and a frame is still at most
+16 MiB.
+
 ### `toolsChanged`
 
 `tools`: the full list. Send it in answer to every `listTools`, and whenever the list changes.
