@@ -36,6 +36,22 @@ same flow from another machine:   ~57 ms per call (network)
 same screen check via a11y tree:  450–970 ms
 ```
 
+## Web pages
+
+![The same checks with Playwright MCP alone (8.1 s) and with agent-bridge (0.6 s)](../examples/web-demo/media/demo-web.gif)
+
+The same checks on a web page ([examples/web-demo](../examples/web-demo)), in headless Chrome on one Linux box, with a fake backend that answers after 150 ms:
+
+- **Playwright MCP 0.0.86 alone** ([`demo-playwright-mcp.mjs`](../examples/web-demo/demo-playwright-mcp.mjs)) looks up refs in a snapshot, clicks and types, changes the fake backend and reloads for the flag and the data, and has the backend push the message. It has 18 steps: without the bridge there is no muting the live feed.
+- **agent-bridge** ([`demo.flow.mjs`](../examples/web-demo/flows/demo.flow.mjs)) makes each change with one call and undoes them with `bridge.restore`.
+
+| Take | Wall time |
+| --- | --- |
+| Playwright MCP alone | 8.3–9.1 s, 8.6 s mean (5 runs) |
+| agent-bridge | 617–645 ms (5 runs), 0.46 s of it waiting on the fake backend |
+
+Playwright MCP waits about 0.5 s for the page to settle after each click, which is most of its time. Single calls through one `agent-bridge run` connection, 200 each: `bridge.ping`, `query.get`, `store.get` 0.3–0.9 ms median, under 1.6 ms at p95; a tool returning a PNG data URL 1.3 ms median.
+
 ## CLI overhead
 
 Every CLI call is a new process. Measured on one Linux box (machine-dependent), that is roughly 90–100 ms with the bin and 280–320 ms through `npx` (about 55 and 250 ms with a session running), all of it startup rather than the bridge. For a timing check, or more than a handful of calls, write a flow file and use `agent-bridge run` (see [the CLI](cli.md#flows)).
