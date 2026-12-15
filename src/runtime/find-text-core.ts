@@ -35,10 +35,14 @@ export function measureHost(host: Fiber): Rect | null {
  * Native gives text its own fiber; react-dom puts a lone string child in the
  * host component's props instead.
  */
+// DOM elements whose contents are code or markup, never text on screen.
+const NOT_TEXT = new Set(['style', 'script', 'noscript', 'template'])
+
 export function textOf(fiber: Fiber): { text: string; host: Fiber | null } | null {
   if (fiber.tag === HOST_TEXT && typeof fiber.memoizedProps === 'string') {
     let host = fiber.return
     while (host && host.tag !== HOST_COMPONENT) host = host.return
+    if (typeof host?.type === 'string' && NOT_TEXT.has(host.type)) return null
     return { text: fiber.memoizedProps, host }
   }
   if (fiber.tag === HOST_COMPONENT) {
@@ -50,6 +54,7 @@ export function textOf(fiber: Fiber): { text: string; host: Fiber | null } | nul
   if (
     fiber.tag === HOST_COMPONENT &&
     !fiber.child &&
+    !(typeof fiber.type === 'string' && NOT_TEXT.has(fiber.type)) &&
     (typeof children === 'string' || typeof children === 'number')
   ) {
     return { text: String(children), host: fiber }

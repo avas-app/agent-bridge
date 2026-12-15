@@ -157,3 +157,17 @@ test('hidden="" hides an element', async () => {
   await dom.render(h(Review))
   expect(await text()).not.toContain('Tucked away')
 })
+
+test('style and script contents are not text', async () => {
+  await dom.render(
+    h('div', null,
+      h('button', { 'aria-label': 'Open tools', onClick: () => {} }, h('style', null, '.badge{color:red}'), 'Tools'),
+      h('style', null, '.a{x:1}', '.b{y:2}'),
+      h('script', { type: 'application/json' }, '{"secret":1}')),
+  )
+  const snap = await text()
+  expect(snap).not.toContain('color:red')
+  expect(snap).not.toContain('x:1')
+  expect(snap).not.toContain('secret')
+  expect(snap).toContain('Tools')
+})
