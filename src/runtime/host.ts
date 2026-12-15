@@ -1,5 +1,6 @@
 // Everything the bridge needs from the platform it runs on. Imports no
 // react-native, so another renderer can plug in its own host.
+import type { FiberRoot } from './commit-hook'
 import type { Fiber, Rect } from './find-text-core'
 import type { ViewShot } from './tools/screen-capture'
 import type { SocketConstructor, Tools } from './types'
@@ -53,6 +54,8 @@ export type Host = {
   /** react-native-view-shot or the like, for `screen.capture`. */
   viewShot?: () => ViewShot | undefined
   screen?: ScreenAdapter
+  /** The React roots on screen, for a host whose pages may have no DevTools hook to list them. */
+  roots?: () => FiberRoot[]
 }
 
 // On globalThis: each package entry bundles its own copy of this file.

@@ -53,13 +53,13 @@ test('the web host reads the page', () => {
   expect(reloads).toBe(1)
 })
 
-test('the web host leaves out screen.* and diag.* but keeps the rest', () => {
+test('the web host leaves out screen.capture and diag.* but keeps the rest', () => {
   const host = createWebHost(fakeWindow())
-  for (const name of ['screen.snapshot', 'screen.capture', 'diag.anything']) expect(host.omitTools?.(name)).toBe(true)
-  for (const name of ['bridge.tools', 'app.reload', 'logs.recent', 'demo.hello']) expect(host.omitTools?.(name)).toBe(false)
+  for (const name of ['screen.capture', 'diag.anything']) expect(host.omitTools?.(name)).toBe(true)
+  for (const name of ['screen.snapshot', 'screen.press', 'bridge.tools', 'app.reload', 'logs.recent', 'demo.hello']) expect(host.omitTools?.(name)).toBe(false)
 })
 
-test('bridge.tools lists no screen.* or diag.* tools on the web', async () => {
+test('bridge.tools lists screen tools but not screen.capture or diag.* on the web', async () => {
   const host = createWebHost(fakeWindow())
   let ctx: TransportContext | undefined
   const stop = startBridge({
@@ -71,7 +71,8 @@ test('bridge.tools lists no screen.* or diag.* tools on the web', async () => {
   const names = JSON.stringify(tools)
   expect(names).toContain('demo.hello')
   expect(names).toContain('bridge.tools')
-  expect(names).not.toContain('screen.')
+  expect(names).toContain('screen.snapshot')
+  expect(names).not.toContain('screen.capture')
   expect(names).not.toContain('diag.')
   stop()
 })
