@@ -1,8 +1,7 @@
 // Knows when React has committed what a tool caused. It counts commits through
 // the DevTools hook and reads each root's pending lanes to see whether an update
 // is still queued.
-import { installCommitHook, liveRoots } from '../commit-hook'
-import { activeHost } from '../host'
+import { devToolsHook, hookRoots, installCommitHook } from '../commit-hook'
 
 export type SettleResult = { commits: number; ms: number }
 
@@ -21,7 +20,9 @@ export function onCommit(listener: () => void): () => void {
 
 /** True while any root has an update queued that React hasn't committed. */
 function busy(): boolean {
-  return liveRoots().some(
+  const hook = devToolsHook()
+  if (!hook) return false
+  return hookRoots(hook).some(
     ({ pendingLanes, suspendedLanes }) =>
       typeof pendingLanes === 'number' &&
       (pendingLanes & ~(suspendedLanes ?? 0) & UPDATE_LANES) !== 0,
@@ -32,9 +33,7 @@ const frame = () =>
   new Promise<void>((resolve) => {
     const raf = (globalThis as { requestAnimationFrame?: (cb: () => void) => unknown })
       .requestAnimationFrame
-    // A hidden browser tab runs no frames.
-    const hidden = (globalThis as { document?: { hidden?: boolean } }).document?.hidden === true
-    if (raf && !hidden) raf(() => resolve())
+    if (raf) raf(() => resolve())
     else setTimeout(resolve, 16)
   })
 
@@ -56,11 +55,7 @@ export async function settle(
     ms: Math.round((now() - t0) * 100) / 100,
   })
   await new Promise<void>((resolve) => setTimeout(resolve, 0))
-  if (!state) {
-    // No DevTools hook, so no commit counter: a host that lists its own roots can still see queued updates.
-    if (activeHost()?.roots) while (busy() && now() - t0 < maxMs) await frame()
-    return result()
-  }
+  if (!state) return result()
   let seen = state.commits
   if (seen === start && !busy()) return result()
   while (now() - t0 < maxMs) {

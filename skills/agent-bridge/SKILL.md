@@ -175,7 +175,7 @@ from the real state.
 | Run many calls at once, write a flow file, or measure timing | [references/flows.md](references/flows.md) |
 | Understand what restore undoes, or fix a value restore got wrong | [references/restore.md](references/restore.md) |
 | Add a scenario to the app | [references/writing-scenarios.md](references/writing-scenarios.md) |
-| Drive a web page (`runtime: web` in `devices`): `screen.*` works on react-dom pages (no `screen.capture` or `diag.*`); image results | [references/web.md](references/web.md) |
+| Drive a web page (`runtime: web` in `devices`): its own tools only, no `screen.*`; image results | [references/web.md](references/web.md) |
 | Tune colours, sizes, tokens or a component with the user in a web panel, then write the result into source (`dial.*`, `agent-bridge dials`) | [references/dials.md](references/dials.md) |
 
 The app may expose its own tools for hooks the bridge has no tool for

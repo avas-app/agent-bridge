@@ -3,11 +3,9 @@
 A page that uses `@avasapp/agent-bridge/web` shows up in `agent-bridge devices`
 with runtime `web`. It works like an app over the daemon, with these differences:
 
-- `screen.snapshot`, `findText`, `waitFor`, `press`, `fill`, `setValue` and
-  `scroll` work on react-dom pages. Target by `data-testid`, `aria-label`, a
-  `<label>`, `placeholder` or text. No DevTools hook is needed. `screen.capture`
-  and `diag.*` are not there: take a browser screenshot instead. `contenteditable`
-  and iframes are not handled; the page can expose its own tools for those.
+- No `screen.*`, `screen.capture` or `diag.*`. The page exposes its own tools for
+  what you can read or do (`tools` lists them). If none fits, say so; take a
+  browser screenshot with your browser tool instead.
 - `app.reload` reloads the page.
 - A tool may return an image (`{ image: 'data:image/png;base64,…', … }`). Over
   MCP you get the image itself. `agent-bridge call` saves it and prints its

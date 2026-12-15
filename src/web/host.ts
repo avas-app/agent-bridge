@@ -1,10 +1,8 @@
 import type { Host } from '../runtime/host'
 import { measureDomOrFabric } from '../runtime/measure'
-import { domScreen } from './dom-screen'
-import { webRoots } from './roots'
 
-// There is no view-shot on a page, and diag.* is left out until it is checked here.
-const OMITTED = /^(screen\.capture|diag\.)/
+// screen.* and diag.* read React Native shaped props, which a DOM page doesn't have.
+const RN_ONLY = /^(screen|diag)\./
 
 /** `win` is passed in so the host runs without a browser. */
 export function createWebHost(win: Pick<Window, 'innerWidth' | 'innerHeight' | 'location'>): Host {
@@ -16,8 +14,6 @@ export function createWebHost(win: Pick<Window, 'innerWidth' | 'innerHeight' | '
     canMeasure: () => true,
     reload: () => win.location.reload(),
     devServerHost: () => win.location.host || null,
-    screen: domScreen,
-    roots: webRoots,
-    omitTools: (name) => OMITTED.test(name),
+    omitTools: (name) => RN_ONLY.test(name),
   }
 }
