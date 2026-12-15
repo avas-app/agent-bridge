@@ -59,6 +59,13 @@ function textOfIds(node: Element, ids: string): string | undefined {
   return text || undefined
 }
 
+// A wrapping label holds its control: leave out the options or text inside it.
+function ownText(label: Element): string | undefined {
+  const copy = label.cloneNode(true) as Element
+  for (const control of Array.from(copy.querySelectorAll('input, select, textarea, button'))) control.remove()
+  return copy.textContent?.trim()
+}
+
 function labelText(node: HTMLElement): string | undefined {
   let labels: Element[] = Array.from((node as HTMLInputElement).labels ?? [])
   if (!labels.length) {
@@ -69,7 +76,7 @@ function labelText(node: HTMLElement): string | undefined {
         (l) => (l as HTMLLabelElement).htmlFor === node.id,
       )
   }
-  return labels.map((l) => l.textContent?.trim()).filter(Boolean).join(' ') || undefined
+  return labels.map(ownText).filter(Boolean).join(' ') || undefined
 }
 
 const flag = (v: unknown) => v === true || v === 'true'
@@ -114,7 +121,7 @@ function toProps(fiber: Fiber, node: HTMLElement, p: Props): Props | undefined {
   if (label && out.accessibilityLabel === undefined) set('accessibilityLabel', label)
 
   if (flag(p['aria-hidden'])) set('aria-hidden', true)
-  if (p.hidden === true) set('style', [p.style, { display: 'none' }])
+  if (p.hidden != null && p.hidden !== false) set('style', [p.style, { display: 'none' }])
 
   const disabled = p.disabled === true || flag(p['aria-disabled'])
   const checkable = tag === 'input' && (type === 'checkbox' || type === 'radio')

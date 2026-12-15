@@ -132,3 +132,28 @@ test('aria-hidden content is not pressable', async () => {
   await dom.render(h(Page))
   expect(await text()).not.toContain('Ghost')
 })
+
+function Review() {
+  const [country, setCountry] = React.useState('us')
+  return h(
+    'div',
+    null,
+    h('p', null, `country ${country}`),
+    h('label', null, 'Country ',
+      h('select', { value: country, onChange: (e: any) => setCountry(e.target.value) },
+        h('option', { value: 'us' }, 'United States'), h('option', { value: 'ca' }, 'Canada'))),
+    h('div', { hidden: '' }, h('button', { onClick: () => {} }, 'Tucked away')),
+  )
+}
+
+test('a wrapping label names its control without the text inside the control', async () => {
+  await dom.render(h(Review))
+  expect(await text()).not.toContain('Country United States')
+  await call('screen.setValue', { label: 'Country' }, 'ca')
+  expect(await text()).toContain('country ca')
+})
+
+test('hidden="" hides an element', async () => {
+  await dom.render(h(Review))
+  expect(await text()).not.toContain('Tucked away')
+})

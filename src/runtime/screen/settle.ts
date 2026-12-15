@@ -32,9 +32,10 @@ const frame = () =>
   new Promise<void>((resolve) => {
     const raf = (globalThis as { requestAnimationFrame?: (cb: () => void) => unknown })
       .requestAnimationFrame
-    // A hidden tab pauses frames, so don't wait on one for long.
-    setTimeout(resolve, raf ? 50 : 16)
-    if (raf) raf(() => resolve())
+    // A hidden browser tab runs no frames.
+    const hidden = (globalThis as { document?: { hidden?: boolean } }).document?.hidden === true
+    if (raf && !hidden) raf(() => resolve())
+    else setTimeout(resolve, 16)
   })
 
 /**
@@ -57,11 +58,7 @@ export async function settle(
   await new Promise<void>((resolve) => setTimeout(resolve, 0))
   if (!state) {
     // No DevTools hook, so no commit counter: a host that lists its own roots can still see queued updates.
-    if (activeHost()?.roots)
-      while (now() - t0 < maxMs) {
-        await frame()
-        if (!busy()) break
-      }
+    if (activeHost()?.roots) while (busy() && now() - t0 < maxMs) await frame()
     return result()
   }
   let seen = state.commits
