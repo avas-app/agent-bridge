@@ -83,6 +83,7 @@ createServer(async (req, res) => {
     }
     json(res, { error: 'not found' }, 404)
   } catch (error) {
-    json(res, { error: String(error) }, 500)
+    console.error('Unhandled server error:', error)
+    json(res, { error: 'internal server error' }, 500)
   }
 }).listen(PORT, '127.0.0.1', () => console.log(`demo on http://localhost:${PORT} bridge=${BRIDGE}`))
