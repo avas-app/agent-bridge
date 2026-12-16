@@ -376,6 +376,8 @@ export type FlowRun = {
 export type RunFlowsOptions = RunFlowOptions & {
   /** Stop at the first failure; the rest are reported as skipped. */
   bail?: boolean
+  /** Once aborted, flows not yet started are reported as skipped, with its reason. */
+  signal?: AbortSignal
   /** Count an error the app logged as a failure. */
   strict?: boolean
   /** One flow, text output: no name header, and the failure goes to `printError`. */
@@ -396,7 +398,9 @@ export async function runFlows(
   let unreachable = false
   for (const entry of entries) {
     const base = { file: entry.file, name: entry.name, restoreErrors: [], notices: [] }
-    const skip = unreachable
+    const skip = options.signal?.aborted
+      ? `skipped: ${(options.signal.reason as Error).message}`
+      : unreachable
       ? 'skipped: the app stopped answering in an earlier flow'
       : options.bail && runs.some((r) => r.status === 'failed')
         ? 'skipped: an earlier flow failed (--bail)'

@@ -54,6 +54,21 @@ test('the web host reads the page', () => {
   expect(reloads).toBe(1)
 })
 
+test('the web host keeps the id --open put in the URL across a reload', () => {
+  const stored = new Map<string, string>()
+  const sessionStorage = {
+    getItem: (k: string) => stored.get(k) ?? null,
+    setItem: (k: string, v: string) => void stored.set(k, v),
+  }
+  const at = (search: string) => createWebHost({ ...fakeWindow(), location: { search }, sessionStorage } as never)
+  expect(at('').openId?.()).toBeUndefined()
+  expect(at('').installId?.()).toBeUndefined()
+  expect(at('?a=1&agentBridgeOpen=f00').openId?.()).toBe('f00')
+  // A router dropped the query, then the page reloaded.
+  expect(at('').openId?.()).toBe('f00')
+  expect(at('').installId?.()).toBe('open-f00')
+})
+
 test('the web host leaves out screen.capture and diag.* but keeps the rest', () => {
   const host = createWebHost(fakeWindow())
   for (const name of ['screen.capture', 'diag.anything']) expect(host.omitTools?.(name)).toBe(true)

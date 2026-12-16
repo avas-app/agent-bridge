@@ -49,7 +49,8 @@ DeviceInfo:
 | `platform` | string | `ios`, `android`, `web`, … |
 | `protocol` | number | same as `protocolVersion` |
 | `runtime` | optional | `rn`, `nitroui`, `ios`, `android` or `web` |
-| `origin` | string, optional | a web page's `location.origin`, which `--open <url>` matches |
+| `origin` | string, optional | a web page's `location.origin`, which `--open <url>` falls back to |
+| `openId` | string, optional | a web page's `agentBridgeOpen` query parameter, which `--open <url>` matches |
 | `loadId` | string, optional | id of this code load; a JS reload or app restart changes it |
 | `tools` | `{ name, description? }[]` | |
 

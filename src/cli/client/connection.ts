@@ -33,6 +33,8 @@ export type Connection = {
     extra?: Pick<CallMessage, 'journalAck' | 'journalKey'>,
   ) => Promise<ResultMessage>
   close: () => void
+  /** The app has gone, so no later call can reach it. Daemon transport only. */
+  lost?: () => boolean
   /** Events the app sent. Only the daemon transport carries them. */
   onEvent?: (listener: (name: string, data: unknown) => void) => void
 }

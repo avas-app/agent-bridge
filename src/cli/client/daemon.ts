@@ -146,7 +146,10 @@ export async function connectDaemon(
     if (pin && !candidates.length)
       throw new NoDaemonApp(`${describePin(pin)} is not connected to the daemon; connected: ${connected}`)
     const wanted = device?.toLowerCase()
-    if (!candidates.some((d) => !wanted || label(d).toLowerCase().includes(wanted)))
+    // An install id survives a reload, which the label's deviceId doesn't.
+    const installed = wanted ? candidates.filter((d) => d.installId?.toLowerCase() === wanted) : []
+    if (installed.length) candidates = installed
+    if (!installed.length && !candidates.some((d) => !wanted || label(d).toLowerCase().includes(wanted)))
       throw new NoDaemonApp(
         device
           ? `No app on the daemon matches "${device}". Connected: ${connected}`
@@ -154,7 +157,7 @@ export async function connectDaemon(
       )
     let chosen: DeviceInfo
     try {
-      chosen = pickOne(candidates, device, label)
+      chosen = pickOne(candidates, installed.length ? undefined : device, label)
     } catch (error) {
       throw new DaemonError((error as Error).message)
     }
@@ -200,9 +203,87 @@ export async function connectDaemon(
         })
       },
       close: link.close,
+      lost: () => !!lost,
     }
   } catch (error) {
     link.close()
     throw error
+  }
+}
+
+/** How long an app may take to come back from a reload. */
+const REATTACH_MS = 10_000
+
+const pause = (ms: number, signal?: AbortSignal) =>
+  new Promise<void>((resolve) => {
+    const done = () => {
+      clearTimeout(timer)
+      signal?.removeEventListener('abort', done)
+      resolve()
+    }
+    const timer = setTimeout(done, ms)
+    signal?.addEventListener('abort', done, { once: true })
+  })
+
+/** Attaches to the app with this installId or deviceId, waiting for one that is mid-reload. */
+export async function awaitDaemonApp(id: string, signal?: AbortSignal, stop?: AbortSignal): Promise<Connection> {
+  const deadline = Date.now() + REATTACH_MS
+  for (;;) {
+    try {
+      return await connectDaemon(id, signal)
+    } catch (error) {
+      if (error instanceof NoDaemon || signal?.aborted || stop?.aborted || Date.now() >= deadline) throw error
+      await pause(100, stop)
+    }
+  }
+}
+
+/**
+ * A connection to one app that attaches again after a reload. Once `stop`
+ * aborts, every call fails with its reason.
+ */
+export async function followDaemonApp(id: string, stop: AbortSignal): Promise<Connection> {
+  let conn = await awaitDaemonApp(id, undefined, stop)
+  let again: Promise<void> | undefined
+  const listeners: Array<(name: string, data: unknown) => void> = []
+  const message = (error: unknown) => (error instanceof Error ? error.message : String(error))
+  const failed = (error: string): ResultMessage => ({ id: '', from: '', ok: false, error, ms: 0 })
+  const reattach = () =>
+    (again ??= awaitDaemonApp(id, undefined, stop)
+      .then((next) => {
+        conn.close()
+        conn = next
+        for (const listener of listeners) next.onEvent?.(listener)
+      })
+      .finally(() => {
+        again = undefined
+      }))
+  return {
+    transport: 'daemon',
+    get device() {
+      return conn.device
+    },
+    get pin() {
+      return conn.pin
+    },
+    onEvent: (listener) => {
+      listeners.push(listener)
+      conn.onEvent?.(listener)
+    },
+    async call(tool, args, timeoutMs, extra) {
+      if (stop.aborted) return failed(message(stop.reason))
+      if (conn.lost?.()) {
+        try {
+          await reattach()
+        } catch (error) {
+          return failed(message(stop.aborted ? stop.reason : error))
+        }
+      }
+      const result = await conn.call(tool, args, timeoutMs, extra)
+      // A crashed browser drops the socket just before its exit is seen.
+      if (!result.ok && conn.lost?.()) await pause(200, stop)
+      return !result.ok && stop.aborted ? failed(message(stop.reason)) : result
+    },
+    close: () => conn.close(),
   }
 }

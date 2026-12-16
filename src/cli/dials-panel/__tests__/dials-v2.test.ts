@@ -566,6 +566,24 @@ describe('serve and sessions', () => {
     expect(closed).toBe(1)
   })
 
+  test('--open stops with why when the browser goes away', async () => {
+    const { got, state } = await stopRecorder('dials')
+    let die = (_why: string) => {}
+    const exited = new Promise<string>((resolve) => (die = resolve))
+    const run = dialsCommand(
+      'serve',
+      [],
+      { port: '0', open: 'http://localhost:5301' },
+      async () => {},
+      project,
+      async () => state,
+      async () => ({ app: { deviceId: 'page-1' } as never, close: async () => {}, exited }),
+    )
+    setTimeout(() => die('chrome exited (code 1)'), 100)
+    await expect(run).rejects.toThrow('The browser closed: chrome exited (code 1)')
+    expect(got.map((r) => r.op)).toEqual(['stop'])
+  })
+
   test('keeps serving when the session cannot start', async () => {
     await serve({}, async () => {
       throw new Error('no app on Metro')

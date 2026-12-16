@@ -559,3 +559,52 @@ describe('agent-bridge daemon', () => {
     expect(Date.now() - started).toBeLessThan(500)
   })
 })
+
+describe('--open over a reload', () => {
+  const page = (d: AppDaemon) =>
+    fakeApp(d, { platform: 'web', runtime: 'web', installId: 'open-abc', openId: 'abc' })
+
+  test('connects by install id when a reload changed the deviceId, and again after another', async () => {
+    const d = await daemon()
+    const first = page(d)
+    await first.welcomed
+    await first.close()
+    // Gone between check-in and the first connect.
+    let next: ReturnType<typeof page> | undefined
+    setTimeout(() => (next = page(d)), 150)
+    const stop = new AbortController()
+    const b = await bridge({ device: 'open-abc', transport: 'daemon', follow: stop.signal } as never)
+    expect(await b.call<unknown>('who')).toMatchObject({ id: next!.info.deviceId })
+    await next!.close()
+    setTimeout(() => (next = page(d)), 150)
+    await new Promise((r) => setTimeout(r, 30))
+    expect(await b.call<unknown>('who')).toMatchObject({ id: next!.info.deviceId })
+  })
+
+  test('once stopped, calls fail with why instead of waiting', async () => {
+    const d = await daemon()
+    const app = page(d)
+    await app.welcomed
+    const stop = new AbortController()
+    const b = await bridge({ device: 'open-abc', transport: 'daemon', follow: stop.signal } as never)
+    const hung = b.call('hang')
+    const failed = hung.then(String, (error: Error) => error.message)
+    await new Promise((r) => setTimeout(r, 30))
+    await app.close()
+    stop.abort(new Error('The browser closed: it crashed'))
+    expect(await failed).toContain('The browser closed: it crashed')
+    await expect(b.call('who')).rejects.toThrow('The browser closed: it crashed')
+  })
+
+  test('a session for the page starts when the reload changed the deviceId', async () => {
+    const d = await daemon()
+    const first = page(d)
+    await first.welcomed
+    await first.close()
+    let next: ReturnType<typeof page> | undefined
+    setTimeout(() => (next = page(d)), 150)
+    const session = await runSessionDaemon({ name: 'opened', appId: 'open-abc', transport: 'daemon', metro: METRO, idleMs: 0, healthMs: 0 })
+    cleanups.push(() => session.stop())
+    expect(session.state.device.deviceId).toBe(next!.info.deviceId)
+  })
+})

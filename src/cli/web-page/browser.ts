@@ -5,13 +5,18 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 
+import { abortable } from '../client/open'
+
 export type Browser = {
   close: () => Promise<void>
   /** Resolves with why, if the browser goes away on its own. */
   exited?: Promise<string>
 }
 
-export type LaunchBrowser = (url: string, options: { headed?: boolean }) => Promise<Browser>
+export type LaunchBrowser = (
+  url: string,
+  options: { headed?: boolean; signal?: AbortSignal },
+) => Promise<Browser>
 
 const HINT =
   'No Chrome or Chromium found for --open. Set CHROME_PATH to one, install Google Chrome, or run `npm i -D playwright-core && npx playwright-core install chromium`.'
@@ -61,17 +66,18 @@ export const chromeArgs = (
   '--disable-background-timer-throttling',
   '--disable-backgrounding-occluded-windows',
   '--disable-renderer-backgrounding',
-  // Root and CHROME_NO_SANDBOX=1 only: Chrome can't sandbox as root.
   ...(noSandbox ? ['--no-sandbox'] : []),
   `--user-data-dir=${profile}`,
   url,
 ]
 
+// Root and CHROME_NO_SANDBOX=1 only: Chrome can't sandbox as root.
+const noSandbox = () => process.getuid?.() === 0 || process.env.CHROME_NO_SANDBOX === '1'
+
 async function spawnChrome(path: string, url: string, headed?: boolean): Promise<Browser> {
   const profile = mkdtempSync(join(tmpdir(), 'agent-bridge-chrome-'))
   const group = process.platform !== 'win32'
-  const noSandbox = process.getuid?.() === 0 || process.env.CHROME_NO_SANDBOX === '1'
-  const child = spawn(path, chromeArgs(url, profile, { headed, noSandbox }), {
+  const child = spawn(path, chromeArgs(url, profile, { headed, noSandbox: noSandbox() }), {
     stdio: ['ignore', 'ignore', 'pipe'],
     detached: group,
   })
@@ -87,8 +93,19 @@ async function spawnChrome(path: string, url: string, headed?: boolean): Promise
       else child.kill(signal)
     } catch {}
   }
+  const removeProfile = () => {
+    try {
+      rmSync(profile, { recursive: true, force: true, maxRetries: 5 })
+    } catch {}
+  }
+  const onExit = () => {
+    kill('SIGKILL')
+    removeProfile()
+  }
   const exited = new Promise<string>((resolve) => {
     child.once('exit', (code, signal) => {
+      onExit()
+      process.off('exit', onExit)
       // The last of stderr can arrive just after the exit.
       setTimeout(() => {
         const sandbox = said.includes('No usable sandbox')
@@ -98,8 +115,6 @@ async function spawnChrome(path: string, url: string, headed?: boolean): Promise
       }, 50)
     })
   })
-  const removeProfile = () => rmSync(profile, { recursive: true, force: true, maxRetries: 5 })
-  const onExit = () => kill('SIGKILL')
   try {
     await new Promise<void>((resolve, reject) => {
       child.once('spawn', resolve)
@@ -127,13 +142,14 @@ async function spawnChrome(path: string, url: string, headed?: boolean): Promise
   }
 }
 
-type Playwright = {
-  chromium: {
-    launch: (options: object) => Promise<{
-      newPage: () => Promise<{ goto: (url: string) => Promise<unknown> }>
-      close: () => Promise<void>
-    }>
-  }
+type PlaywrightBrowser = {
+  newPage: () => Promise<{ goto: (url: string, options?: object) => Promise<unknown> }>
+  close: () => Promise<void>
+  on?: (event: 'disconnected', listener: () => void) => void
+}
+
+export type Playwright = {
+  chromium: { launch: (options: object) => Promise<PlaywrightBrowser> }
 }
 
 /** playwright-core from this package's install, else the project's; null when neither has it. */
@@ -154,34 +170,51 @@ async function loadPlaywright(): Promise<Playwright | null> {
   }
 }
 
-async function launchPlaywright(
+export async function launchPlaywright(
   playwright: Playwright,
   url: string,
-  headed?: boolean,
+  { headed, signal }: { headed?: boolean; signal?: AbortSignal } = {},
 ): Promise<Browser> {
-  const browser = await playwright.chromium.launch({
+  signal?.throwIfAborted()
+  const unlessAborted = <T>(work: Promise<T>) => (signal ? abortable(work, signal) : work)
+  const launching = playwright.chromium.launch({
     headless: !headed,
     args: ['--mute-audio'],
+    // Playwright leaves the sandbox off unless asked.
+    chromiumSandbox: !noSandbox(),
     // The CLI closes it on signals itself.
     handleSIGINT: false,
     handleSIGTERM: false,
     handleSIGHUP: false,
   })
   try {
-    const page = await browser.newPage()
-    await page.goto(url)
+    const browser = await unlessAborted(launching)
+    const exited = new Promise<string>((resolve) =>
+      browser.on?.('disconnected', () => resolve("Playwright's Chromium disconnected")),
+    )
+    const page = await unlessAborted(browser.newPage())
+    // The bridge's check-in is what is waited for, not the page's load.
+    await unlessAborted(page.goto(url, { waitUntil: 'commit' }))
+    return { exited, close: () => browser.close() }
   } catch (error) {
-    await browser.close()
+    const closed = launching.then((browser) => browser.close()).catch(() => {})
+    // After an abort the launch may still be going; its close must not hold this up.
+    if (!signal?.aborted) await closed
+    // Playwright's own advice is an option of its API, which a CLI user can't set.
+    if (/No usable sandbox|sandboxing failed/i.test(String(error)))
+      throw new Error(
+        "Playwright's Chromium can't start its sandbox here: use an installed Google Chrome, or set CHROME_NO_SANDBOX=1 to run without one",
+        { cause: error },
+      )
     throw error
   }
-  return { close: () => browser.close() }
 }
 
 /** Opens `url` in a Chrome found on the machine, else in playwright-core's Chromium. Always muted. */
-export const launchBrowser: LaunchBrowser = async (url, { headed }) => {
+export const launchBrowser: LaunchBrowser = async (url, options) => {
   const path = findChrome()
-  if (path) return spawnChrome(path, url, headed)
+  if (path) return spawnChrome(path, url, options.headed)
   const playwright = await loadPlaywright()
   if (!playwright) throw new Error(HINT)
-  return launchPlaywright(playwright, url, headed)
+  return launchPlaywright(playwright, url, options)
 }

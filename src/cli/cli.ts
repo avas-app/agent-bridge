@@ -41,6 +41,7 @@ import { dialsCommand } from './dials-panel/cli'
 import { appDaemonCommand } from './daemon/cli'
 import { nodeIo, runInit } from './init/index'
 import { mcpMain } from './mcp/run'
+import type { OpenOptions } from './client/open'
 import { withPage } from './web-page/page'
 import { scanBundles } from '../shared/assert-absent'
 import { runMain } from '../shared/run-main'
@@ -214,7 +215,10 @@ async function main() {
     timeoutMs: values.timeout ? Number(values.timeout) : undefined,
   }
   /** `app`: connect to this daemon app directly, whatever session is running. */
-  const withBridge = async (fn: (bridge: AgentBridge) => Promise<void>, app?: string) => {
+  const withBridge = async (
+    fn: (bridge: AgentBridge) => Promise<void>,
+    app?: { id: string; stop: AbortSignal },
+  ) => {
     const session = app ? null : sessionFor(values)
     if (session)
       console.error(
@@ -224,12 +228,15 @@ async function main() {
       session && sessionHookWarning(session, values['on-activity'])
     if (warning) console.error(`warning: ${warning}`)
     const project = projectRoot()
+    const direct: ConnectOptions & Pick<OpenOptions, 'follow'> = app
+      ? { ...options, device: app.id, transport: 'daemon', follow: app.stop }
+      : options
     const opened = session
       ? await connectSession({
           name: session.name,
           timeoutMs: options.timeoutMs,
         })
-      : await connect(app ? { ...options, device: app, transport: 'daemon' } : options)
+      : await connect(direct)
     const bridge = withActivityHook(
       opened,
       createActivityHook({
@@ -396,12 +403,16 @@ async function main() {
         }
         if (failed.length) process.exitCode = 1
       }
+      // Set with --open: aborts on Ctrl-C or when the browser goes away.
+      let stop: AbortSignal | undefined
+      let stoppedBy: number | undefined
       const execute = (bridge: AgentBridge) =>
         runFlows(bridge, entries, {
           scenarios: extra,
           strict: values.strict,
           bail: values.bail,
           keep: values.keep,
+          signal: stop,
           single: entries.length === 1 && !machine,
           print: machine ? (line) => console.error(line) : undefined,
         })
@@ -416,18 +427,26 @@ async function main() {
           }
           if (open === undefined) await withBridge(connected)
           else
-            await withPage(open, { headed: values.headed }, (app) =>
-              withBridge(connected, app.deviceId),
+            await withPage(
+              open,
+              { headed: values.headed, onStop: (code) => (stoppedBy = code) },
+              (app, signal) => {
+                stop = signal
+                return withBridge(connected, { id: app.installId ?? app.deviceId, stop: signal })
+              },
             )
           runs = result
         } catch (error) {
           // Connecting failed: nothing ran, but CI still gets a report saying why.
-          if (!machine) throw error
+          if (!machine && !stoppedBy) throw error
           const why = error instanceof Error ? error.message : String(error)
+          if (!machine) console.error(why)
           runs = entries.map((e) => failedRun(e.file, e.name, why))
         }
       }
-      return finish([...failures, ...runs])
+      await finish([...failures, ...runs])
+      if (stoppedBy) process.exitCode = stoppedBy
+      return
     }
     case 'scenarios':
       return withBridge(async (bridge) => {

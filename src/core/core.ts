@@ -46,11 +46,12 @@ export function startBridge(
   const registry = createRegistry(allTools, logs.capture, loadId)
   const info = (): DeviceInfo => ({
     deviceId,
-    installId: installId(),
+    installId: host.installId?.() ?? installId(),
     name: options.name ?? host.platform,
     platform: host.platform,
     runtime: host.runtime,
     ...(host.origin?.() && { origin: host.origin() }),
+    ...(host.openId?.() && { openId: host.openId() }),
     protocol: PROTOCOL_VERSION,
     loadId,
     tools: registry.list(),

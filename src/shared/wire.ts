@@ -61,6 +61,7 @@ function checkDevice(device: unknown) {
   need(optionalString(device.loadId), 'device.loadId must be a string')
   need(optionalString(device.installId), 'device.installId must be a string')
   need(optionalString(device.origin), 'device.origin must be a string')
+  need(optionalString(device.openId), 'device.openId must be a string')
   need(
     device.runtime === undefined ||
       (RUNTIMES as readonly unknown[]).includes(device.runtime),

@@ -218,20 +218,29 @@ export async function dialsCommand(
       for (const sig of STOP_SIGNALS) process.on(sig, onSignal)
       let page: OpenPage | undefined
       let opened: SessionState | undefined
+      let releasing = false
+      let gone: string | undefined
       const release = async () => {
+        releasing = true
         for (const sig of STOP_SIGNALS) process.off(sig, onSignal)
         await page?.close()
       }
       if (flags.open !== undefined) {
         try {
           page = await open(flags.open, { headed: flags.headed, signal: stopping.signal })
+          void page.exited?.then((why) => {
+            if (releasing) return
+            gone = `The browser closed: ${why}`
+            onSignal()
+          })
           opened = await start(
-            { transport: 'daemon', 'app-id': page.app.deviceId, idle: flags.idle ?? '8h' },
+            { transport: 'daemon', 'app-id': page.app.installId ?? page.app.deviceId, idle: flags.idle ?? '8h' },
             { cwd: project, base: 'dials' },
           )
           console.error(`Opened ${flags.open}; session "${opened.name}" (${opened.device.name}) stops when the panel does.`)
         } catch (error) {
           await release()
+          if (gone) throw new Error(gone)
           if (stopping.signal.aborted) return
           throw error
         }
@@ -283,6 +292,7 @@ export async function dialsCommand(
         await release()
       }
       await panel.close()
+      if (gone) throw new Error(gone)
       return
     }
     case 'wait': {

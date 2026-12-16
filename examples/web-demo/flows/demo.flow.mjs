@@ -18,6 +18,8 @@ export default async ({ step, call }) => {
   let last = null
   const shown = async (label, tool, ...args) => {
     const hud = call('hud.push', label, last)
+    // Awaited after the step: if both fail, this one must not count as unhandled.
+    hud.catch(() => {})
     const t0 = performance.now()
     const value = await step(label, tool, ...args)
     last = performance.now() - t0

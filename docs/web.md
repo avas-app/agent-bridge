@@ -87,7 +87,7 @@ npm run dev &                                               # http://localhost:3
 agent-bridge run flows/ --open http://localhost:3000        # --headed shows the window
 ```
 
-The browser is `CHROME_PATH`, else an installed Chrome or Chromium, else [`playwright-core`](https://www.npmjs.com/package/playwright-core)'s (`npm i -D playwright-core && npx playwright-core install chromium`). It always starts muted, with a fresh profile, so log in with a [scenario](scenarios.md). A tab you already have open on the same URL is left alone. If Chrome reports no usable sandbox (a downloaded Chromium on Ubuntu 23.10+), use an installed Chrome or set `CHROME_NO_SANDBOX=1`.
+The browser is `CHROME_PATH`, else an installed Chrome or Chromium, else [`playwright-core`](https://www.npmjs.com/package/playwright-core)'s (`npm i -D playwright-core && npx playwright-core install chromium`). It always starts muted, with a fresh profile, so log in with a [scenario](scenarios.md). A tab you already have open on the same URL is left alone: `--open` adds `agentBridgeOpen=<random>` to the URL's query, the page's bridge reports it (and keeps it in `sessionStorage` across reloads), and only that page is driven. Keep the parameter if your app rewrites the URL before the bridge starts; without it, `--open` takes the one new page from that origin and fails if there are more. If Chrome reports no usable sandbox (a downloaded Chromium on Ubuntu 23.10+), use an installed Chrome or set `CHROME_NO_SANDBOX=1`.
 
 `agent-bridge dials serve --open <url>` does the same for the [dials](dials.md) panel and keeps the page open until the panel stops.
 

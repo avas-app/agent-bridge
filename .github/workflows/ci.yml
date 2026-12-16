@@ -38,7 +38,7 @@ jobs:
           has() { echo "$files" | grep -Eq "$1|$shared" && echo true || echo false; }
           echo "android=$(has '^(native/android/|examples/android/|android/|scripts/android-sms-harness/|jitpack\.yml$)')" >> "$GITHUB_OUTPUT"
           echo "apple=$(has '^(native/apple/|examples/ios/|Package\.swift$)')" >> "$GITHUB_OUTPUT"
-          echo "web=$(has '^(src/hosts/web/|src/dom/|src/adapters/|src/cli/flows/|src/cli/web-page/|examples/web-demo/)')" >> "$GITHUB_OUTPUT"
+          echo "web=$(has '^(src/hosts/web/|src/dom/|src/adapters/|src/core/|src/shared/|src/cli/(client|daemon|session)/|src/cli/flows/|src/cli/web-page/|examples/web-demo/)')" >> "$GITHUB_OUTPUT"
 
   check:
     runs-on: ubuntu-latest
@@ -64,10 +64,11 @@ jobs:
       - name: Run the demo flow on the page
         working-directory: examples/web-demo
         run: |
+          trap 'kill $(jobs -p) 2>/dev/null || true' EXIT
           node ../../dist/cli.js daemon > daemon.log &
           node server.mjs &
           timeout 30 sh -c 'until grep -q "CLI and MCP socket" daemon.log && curl -sf http://localhost:5301 > /dev/null; do sleep 0.5; done'
-          node ../../dist/cli.js run flows/demo.flow.mjs --open http://localhost:5301
+          timeout 120 node ../../dist/cli.js run flows/demo.flow.mjs --open http://localhost:5301
 
   android:
     needs: changes

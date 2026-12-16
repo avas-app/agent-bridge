@@ -1,3 +1,5 @@
+import { randomBytes } from 'node:crypto'
+
 import type { DeviceInfo } from '../../shared/protocol'
 import { daemonStatus } from '../client/daemon'
 import { type Browser, type LaunchBrowser, launchBrowser } from './browser'
@@ -7,6 +9,8 @@ export type OpenPageOptions = {
   /** How long the page has to check in. Default 30 s. */
   timeoutMs?: number
   pollMs?: number
+  /** How long a lone match without an open id must stand before it is taken. Default 1 s. */
+  settleMs?: number
   /** Stops the wait and closes the browser. */
   signal?: AbortSignal
   launch?: LaunchBrowser
@@ -14,7 +18,12 @@ export type OpenPageOptions = {
   apps?: () => Promise<DeviceInfo[] | null>
 }
 
-export type OpenPage = { app: DeviceInfo; close: () => Promise<void> }
+export type OpenPage = {
+  app: DeviceInfo
+  close: () => Promise<void>
+  /** Resolves with why, if the browser goes away on its own. */
+  exited?: Promise<string>
+}
 
 const daemonApps = async () => (await daemonStatus())?.apps ?? null
 
@@ -41,30 +50,49 @@ export async function openPage(url: string, options: OpenPageOptions = {}): Prom
   const before = await apps()
   if (!before)
     throw new Error('--open needs the daemon the page dials: run `agent-bridge daemon` first')
+  const openId = randomBytes(8).toString('hex')
+  const target = new URL(url)
+  // In the query, not the hash, which hash routers own; appended so the rest stays as typed.
+  const param = `agentBridgeOpen=${openId}`
+  target.search = target.search ? `${target.search}&${param}` : param
   // Apps already there are never this page, even on the same URL (a tab you have open).
   const known = new Set(before.flatMap((d) => [d.deviceId, d.installId]))
-  const fits = (d: DeviceInfo) =>
-    d.runtime === 'web' &&
+  // A page bundled before the bridge reported the open id: the origin is all there is.
+  const older = (d: DeviceInfo) =>
+    d.openId === undefined &&
     !known.has(d.deviceId) &&
     !(d.installId && known.has(d.installId)) &&
-    // A page bundled before the bridge sent its origin has none.
     (d.origin === undefined || d.origin === origin)
 
-  const browser: Browser = await (options.launch ?? launchBrowser)(url, {
+  const browser: Browser = await (options.launch ?? launchBrowser)(target.href, {
     headed: options.headed,
+    signal: options.signal,
   })
+  const found = (app: DeviceInfo): OpenPage => ({ app, close: browser.close, exited: browser.exited })
   try {
     let gone: string | undefined
     void browser.exited?.then((why) => (gone = why))
     const deadline = Date.now() + timeoutMs
+    let alone: { id: string; since: number } | undefined
     for (;;) {
       if (options.signal?.aborted) throw new Error('Stopped while waiting for the page')
-      const now = (await apps()) ?? []
-      const app = now.find(fits)
-      if (app) return { app, close: browser.close }
+      const now = ((await apps()) ?? []).filter((d) => d.runtime === 'web')
+      const exact = now.find((d) => d.openId === openId)
+      if (exact) return found(exact)
+      const matches = now.filter(older)
+      if (matches.length > 1)
+        throw new Error(
+          `${matches.length} web pages from ${origin} checked in and none says it is the one --open opened; update @avasapp/agent-bridge in the page, or close the others: ${matches.map((d) => `${d.origin ?? 'no origin'} ${d.deviceId}`).join(', ')}`,
+        )
+      const [only] = matches
+      if (only) {
+        if (alone?.id !== only.deviceId) alone = { id: only.deviceId, since: Date.now() }
+        // The opened page may still be on its way in.
+        if (Date.now() - alone.since >= (options.settleMs ?? 1000)) return found(only)
+      }
       if (gone) throw new Error(`The browser closed before ${url} checked in: ${gone}`)
       if (Date.now() >= deadline) {
-        const others = now.filter((d) => d.runtime === 'web' && d.origin && d.origin !== origin)
+        const others = now.filter((d) => d.origin && d.origin !== origin)
         throw new Error(
           `No bridge checked in from ${url} within ${timeoutMs / 1000} s. Check that the page loads, calls startAgentBridge or useAgentBridge, and can reach the daemon.${others.length ? ` Web pages that did: ${others.map((d) => d.origin).join(', ')}.` : ''}`,
         )
@@ -77,34 +105,47 @@ export async function openPage(url: string, options: OpenPageOptions = {}): Prom
   }
 }
 
-/** Runs `fn` with `url` open, and closes the browser however it ends, Ctrl-C included. */
+/**
+ * Runs `fn` with `url` open and closes the browser however it ends. Ctrl-C, or
+ * the browser going away, closes it and aborts `stop`; `fn` then finishes on
+ * its own. A second Ctrl-C exits.
+ */
 export async function withPage<T>(
   url: string,
-  options: OpenPageOptions,
-  fn: (app: DeviceInfo) => Promise<T>,
+  options: OpenPageOptions & { onStop?: (exitCode: number) => void },
+  fn: (app: DeviceInfo, stop: AbortSignal) => Promise<T>,
 ): Promise<T> {
-  const aborted = new AbortController()
+  const stop = new AbortController()
   let opening: Promise<OpenPage> | undefined
+  let closing: Promise<void> | undefined
+  // A launch still in flight closes its own browser once it sees the abort.
+  const close = () => (closing ??= opening?.then((page) => page.close()).catch(() => {}))
+  let exitCode: number | undefined
+  let closed = false
+  let done = false
   const onSignal = (signal: (typeof SIGNALS)[number]) => {
-    aborted.abort()
-    void (async () => {
-      // A launch still in flight closes its own browser once it sees the abort.
-      const page = await opening?.catch(() => undefined)
-      await page?.close()
-      process.exit(128 + SIGNO[signal])
-    })()
+    if (exitCode !== undefined) {
+      // Never before the browser is gone.
+      if (closed) process.exit(exitCode)
+      return
+    }
+    exitCode = 128 + SIGNO[signal]
+    options.onStop?.(exitCode)
+    stop.abort(new Error(`Stopped by ${signal}`))
+    void close()?.then(() => (closed = true))
   }
   for (const signal of SIGNALS) process.on(signal, onSignal)
   try {
-    opening = openPage(url, { ...options, signal: aborted.signal })
+    opening = openPage(url, { ...options, signal: stop.signal })
     const page = await opening
-    try {
-      return await fn(page.app)
-    } finally {
-      await page.close()
-    }
+    void page.exited?.then((why) => {
+      if (!done) stop.abort(new Error(`The browser closed: ${why}`))
+    })
+    return await fn(page.app, stop.signal)
   } finally {
-    // Left on after an abort, so a second Ctrl-C can't cut the close short.
-    if (!aborted.signal.aborted) for (const signal of SIGNALS) process.off(signal, onSignal)
+    done = true
+    await close()
+    // Left on after a signal, so a second Ctrl-C can still end a run that hangs.
+    if (exitCode === undefined) for (const signal of SIGNALS) process.off(signal, onSignal)
   }
 }
