@@ -1,12 +1,24 @@
 # @avasapp/agent-bridge
 
-Let coding agents drive any running Expo or React Native app, or a React web page, directly. Seed data, flip flags, fake realtime messages, navigate and check the screen in **milliseconds**, without tapping through the app. It works alongside device tools such as [agent-device](https://github.com/callstack/agent-device) and [Argent](https://github.com/software-mansion/argent): they open the app and handle native UI, and agent-bridge handles everything inside the app. Use it from a shell, from [flows](docs/cli.md) or as an [MCP server](docs/cli.md#mcp-server).
+Let coding agents drive a running app directly: Expo or React Native, a React web page, NitroUI, or a native iOS or Android app. Seed data, flip flags, fake realtime messages, navigate and check the screen in **milliseconds**, without tapping through the app. It works alongside device tools such as [agent-device](https://github.com/callstack/agent-device) and [Argent](https://github.com/software-mansion/argent): they open the app and handle native UI, and agent-bridge handles everything inside the app. Use it from a shell, from [flows](docs/cli.md) or as an [MCP server](docs/cli.md#mcp-server).
 
 ![The same checks with agent-device alone (22.4 s) and with agent-bridge (1.4 s): hide a tab, turn on dark mode, fill in a form, seed data, fake a live message and undo it all](example/media/demo.gif)
 
 The same 19 checks on [the example app](example), at real speed: 22.4 s with agent-device alone, 1.4 s with agent-bridge. With [Argent](https://github.com/software-mansion/argent) instead of agent-device it is [17.1 s against 1.4 s](example/media/demo-argent.gif) while screen recording (Argent alone takes 11.6 s without the recorder). On [a web page](examples/web-demo) the same checks take 0.6 s with agent-bridge and 8.0 s with [Playwright MCP](https://github.com/microsoft/playwright-mcp) alone. Most calls take a few milliseconds ([benchmarks](docs/benchmarks.md)).
 
 Works on Expo (dev-tools socket) and on bare React Native (CDP over Metro). Nothing ships to users: every entry point compiles to an empty stub in release builds, and `agent-bridge assert-absent` checks a JS bundle, APK, AAB, IPA or .app in CI ([security](docs/security.md)). Not React Native? Read [native iOS](docs/ios.md), [native Android](native/android/README.md), [NitroUI](docs/nitro-ui.md) or [web pages](docs/web.md).
+
+## What's in it
+
+| Package | For |
+|---|---|
+| [`@avasapp/agent-bridge`](https://www.npmjs.com/package/@avasapp/agent-bridge) (npm) | The in-app runtime for React Native, Expo, web pages and NitroUI; [adapters](docs/adapters.md); the CLI, flows, daemon and [MCP server](docs/cli.md#mcp-server) |
+| [`@avasapp/agent-bridge-nitro`](packages/nitro) (npm) | Native scroll, swipe and pan for NitroUI apps |
+| [`AgentBridge`](docs/ios.md) (Swift package) | Native UIKit and SwiftUI apps |
+| [`agent-bridge`](native/android/README.md) (Kotlin, JitPack) | Native Android apps, Views and Compose |
+| [Agent skill](skills/agent-bridge/SKILL.md) | Tells Claude Code, Cursor, Codex and other agents when and how to drive the app |
+
+Apps that have no Metro or debugger (web pages, NitroUI, native apps) dial out to `agent-bridge daemon` over [a small WebSocket protocol](docs/protocol.md), so a client in another language can join too.
 
 ## Install
 
@@ -85,7 +97,7 @@ export function AgentBridge() {
 }
 ```
 
-Every app also gets `screen.snapshot` (one short line per element), `screen.press` (taps, long presses, Switch toggles), `screen.fill`, `screen.setValue` (Switch, Slider, Picker, SegmentedControl), `screen.scroll`, `screen.waitFor`, `screen.findText`, `app.reload`, and `bridge.restore` to undo everything the agent changed, even across a reload in a session. See [built-in tools and restore](docs/built-in-tools.md), including how to give agents your own hooks and register their undo.
+Every app also gets `screen.snapshot` (one short line per element), `screen.press` (taps, long presses, Switch toggles), `screen.fill`, `screen.setValue` (Switch, Slider, Picker, SegmentedControl), `screen.scroll`, `screen.waitFor`, `screen.findText`, `app.reload`, and `bridge.restore` to undo everything the agent changed, even across a reload in a session. On React Native and NitroUI, `diag.tree`, `diag.inspect` and `diag.renders.*` show the React tree, a component's props and hooks, and why it re-rendered. See [built-in tools and restore](docs/built-in-tools.md), including how to give agents your own hooks and register their undo.
 
 Most flows need the app in a known state first, such as a user signed in locally with every request mocked. Define that once as a [scenario](docs/scenarios.md).
 
@@ -126,7 +138,7 @@ The screen tools measure with Fabric, so they need React Native's New Architectu
 
 - [Built-in tools and restore](docs/built-in-tools.md)
 - [Native iOS apps](docs/ios.md): the `AgentBridge` Swift package
-- [Native Android apps](native/android/README.md): the `agent-bridge` Kotlin library
+- [Native Android apps](native/android/README.md): the `agent-bridge` Kotlin library, and [what its screen tools reach](docs/android.md)
 - [The CLI, flows and the client](docs/cli.md)
 - [Dials](docs/dials.md) (beta): tune values live in a web panel, then write them into source
 - [Scenarios](docs/scenarios.md): signed-in state, strict network, fixtures, gates
@@ -135,7 +147,8 @@ The screen tools measure with Fabric, so they need React Native's New Architectu
 - [NitroUI](docs/nitro-ui.md): drive a NitroUI dev build through the daemon
 - [Web pages](docs/web.md): Next.js, Vite or any React page: adapters, `screen.*`, images, `https://`
 - [Realtime](docs/realtime.md): Ably, socket.io, any other library
-- [Device events](docs/device-events.md): deep links, app state, offline, push notifications, the clock
+- [Device events](docs/device-events.md): deep links, app state, offline, push notifications, OTP SMS, the clock
+- [The app ↔ daemon protocol](docs/protocol.md): for a client in another language
 - [Security and release builds](docs/security.md)
 - [Benchmarks](docs/benchmarks.md)
 

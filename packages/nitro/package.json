@@ -2,6 +2,13 @@
   "name": "@avasapp/agent-bridge-nitro",
   "version": "0.1.0",
   "description": "Native scroll and swipe support for @avasapp/agent-bridge on NitroUI. Does nothing in release builds.",
+  "keywords": [
+    "nitro-ui",
+    "react-native",
+    "agents",
+    "testing",
+    "devtools"
+  ],
   "license": "MIT",
   "homepage": "https://github.com/avas-app/agent-bridge#readme",
   "repository": {
