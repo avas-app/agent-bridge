@@ -122,10 +122,11 @@
   "files": [
     "dist",
     "skills",
-    "android/build.gradle",
-    "android/src/main",
-    "android/src/debug",
-    "android/src/release"
+    "react-native.config.js",
+    "native/react-native-android/build.gradle",
+    "native/react-native-android/src/main",
+    "native/react-native-android/src/debug",
+    "native/react-native-android/src/release"
   ],
   "keywords": [
     "react-native",

@@ -1,6 +1,6 @@
 # Example: the README demo on a web page
 
-A small plant app (React, TanStack Query core, zustand and a server-sent events feed) with the same checks as [the app demo](../../example/flows/demo.flow.mjs): hide a tab behind a flag, dark mode, a form, seeded data, a fake live message, and undo it all. `screen.*` works on the page as it does in the app, with no hand-written DOM tools; `src/bridge.tsx` adds only `page.navigate` and `page.png` next to the adapters.
+A small plant app (React, TanStack Query core, zustand and a server-sent events feed) with the same checks as [the app demo](../expo/flows/demo.flow.mjs): hide a tab behind a flag, dark mode, a form, seeded data, a fake live message, and undo it all. `screen.*` works on the page as it does in the app, with no hand-written DOM tools; `src/bridge.tsx` adds only `page.navigate` and `page.png` next to the adapters.
 
 ![The same checks with Playwright MCP alone (8.0 s) and with agent-bridge (0.6 s)](media/demo-web.gif)
 

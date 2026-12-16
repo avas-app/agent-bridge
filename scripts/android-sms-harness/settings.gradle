@@ -1,4 +1,4 @@
-// Stands in for the React Native app that android/ expects around it, so CI can build the module alone.
+// Stands in for the React Native app that native/react-native-android/ expects around it, so CI can build the module alone.
 pluginManagement {
   repositories {
     google()
@@ -17,4 +17,4 @@ dependencyResolutionManagement {
 rootProject.name = "android-sms-harness"
 
 include ":sms"
-project(":sms").projectDir = file("../../android")
+project(":sms").projectDir = file("../../native/react-native-android")

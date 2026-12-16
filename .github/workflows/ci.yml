@@ -36,8 +36,8 @@ jobs:
           files=$(gh api "repos/$GITHUB_REPOSITORY/pulls/$PR/files" --paginate --jq '.[].filename')
           shared='^(\.github/workflows/|protocol/|src/shared/assert-absent\.ts$|src/cli/cli\.ts$|package\.json$|bun\.lock$)'
           has() { echo "$files" | grep -Eq "$1|$shared" && echo true || echo false; }
-          echo "android=$(has '^(native/android/|examples/android/|android/|scripts/android-sms-harness/|jitpack\.yml$)')" >> "$GITHUB_OUTPUT"
-          echo "metro=$(has '^(src/|tsup\.config\.|package\.json$|scripts/|example/)')" >> "$GITHUB_OUTPUT"
+          echo "android=$(has '^(native/android/|examples/android/|native/react-native-android/|react-native\.config\.js$|scripts/android-sms-harness/|jitpack\.yml$)')" >> "$GITHUB_OUTPUT"
+          echo "metro=$(has '^(src/|tsup\.config\.|package\.json$|scripts/|examples/expo/)')" >> "$GITHUB_OUTPUT"
           echo "apple=$(has '^(native/apple/|examples/ios/|Package\.swift$)')" >> "$GITHUB_OUTPUT"
 
   check:
@@ -61,11 +61,11 @@ jobs:
       - id: modules
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
-          path: example/node_modules
-          key: example-${{ runner.os }}-${{ hashFiles('example/package-lock.json') }}
+          path: examples/expo/node_modules
+          key: example-${{ runner.os }}-${{ hashFiles('examples/expo/package-lock.json') }}
       - if: steps.modules.outputs.cache-hit != 'true'
         run: npm ci --no-audit --no-fund
-        working-directory: example
+        working-directory: examples/expo
       - run: bun run check:metro-release
 
   android:
@@ -113,7 +113,7 @@ jobs:
           cache-dependency-path: |
             scripts/android-sms-harness/*.gradle
             scripts/android-sms-harness/gradle.properties
-            android/build.gradle
+            native/react-native-android/build.gradle
             native/android/gradle/wrapper/gradle-wrapper.properties
       - run: native/android/gradlew -p scripts/android-sms-harness verify
 
