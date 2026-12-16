@@ -7,6 +7,7 @@
 
 import { createDom, type DomOp, type DomTarget, runOp } from '../../dom/engine'
 import { watchPage } from '../../dom/watch'
+import { watchSecretFields } from '../../shared/secret-field'
 
 /** Runs before the page's own scripts: page errors and navigation go to the app. */
 export function bootMain(
@@ -16,6 +17,11 @@ export function bootMain(
 ): void {
   if (win.__agentBridgeBoot) return
   win.__agentBridgeBoot = true
+  try {
+    watchSecretFields(win.document)
+  } catch {
+    // Never break the page.
+  }
   // Kept in this closure, and JSON.stringify taken now, before the page can replace it.
   const stringify = win.JSON.stringify.bind(win.JSON)
   const queue: string[] = []

@@ -6,8 +6,10 @@ import { RUNTIME_MARKER } from '../../shared/protocol'
 import {
   allowedOrigins,
   checkedIn,
+  dropPending,
   loaded,
   navigated,
+  notAllowed,
   type PageOptions,
   pageReported,
   randomNonce,
@@ -28,7 +30,8 @@ export type FrameOptions = PageOptions & {
  * iframe's `src` is allowed too. Returns a function that unregisters it.
  */
 export function registerFrame(iframe: HTMLIFrameElement, options: FrameOptions): () => void {
-  frameOrigins(options.allowedOrigins, 'registerFrame')
+  let listedFrom = options.allowedOrigins
+  let listed = frameOrigins(listedFrom, 'registerFrame')
   // A use, so a bundler keeps the marker assert-absent looks for.
   ;(globalThis as Record<symbol, unknown>)[Symbol.for(RUNTIME_MARKER)] = true
   const view = iframe.ownerDocument.defaultView as unknown as Window & typeof globalThis
@@ -71,7 +74,11 @@ export function registerFrame(iframe: HTMLIFrameElement, options: FrameOptions):
         if (!allowed) {
           // Only enough to refuse calls: it must not settle or replace the allowed page's state.
           entry.origin = event.origin
+          entry.url = event.origin
           entry.handshake = false
+          dropPending(entry, notAllowed(entry).message)
+          // Calls still waiting for a check-in are refused now too.
+          for (const listener of [...entry.onHandshake]) listener()
           return
         }
         if (data.doc !== current) {
@@ -111,6 +118,15 @@ export function registerFrame(iframe: HTMLIFrameElement, options: FrameOptions):
     }
 
     return {
+      // Validated once: changing the array the app passed changes nothing.
+      listedOrigins: () => {
+        const next = (entry.options as FrameOptions).allowedOrigins
+        if (next !== listedFrom) {
+          listed = frameOrigins(next, 'registerFrame')
+          listedFrom = next
+        }
+        return listed
+      },
       mounted: () => !!iframe.contentWindow,
       attach: () => {
         trustSrc()

@@ -187,6 +187,45 @@ describe('iframe channel', () => {
     expect(JSON.stringify(filled)).not.toContain('123456')
   })
 
+  test('a password shown before the first read stays hidden', async () => {
+    const f = connect({ html: '<input data-testid="old" type="password">' })
+    const input = (testID: string) => f.child.document.querySelector(`[data-testid=${testID}]`) as any
+    f.child.document.body.insertAdjacentHTML('beforeend', '<div><input data-testid="late" type="password"></div>')
+    for (const testID of ['old', 'late']) {
+      input(testID).value = 'hunter2'
+      input(testID).type = 'text'
+    }
+    await tick()
+    const snapshot = await run('webview.snapshot')
+    expect(JSON.stringify(snapshot)).not.toContain('hunter2')
+    const filled = await run('webview.fill', 'late', 'hunter3')
+    expect(filled.filled).toBe('[redacted]')
+    expect(JSON.stringify(filled)).not.toContain('hunter')
+  })
+
+  test('a disallowed page rejects the calls in flight', async () => {
+    const f = connect()
+    await run('webview.snapshot')
+    const outcome = run('webview.waitFor', 'late', { timeoutMs: 5000 }).catch((error: Error) => error.message)
+    await Promise.resolve()
+    await Promise.resolve()
+    f.childSays({ __agentBridge: 1, kind: 'hello', doc: 'other' }, 'https://evil.example.net')
+    const first = await Promise.race([outcome, tick().then(() => 'still waiting')])
+    expect(String(first)).toContain('evil.example.net, which is not allowed')
+    expect((await run('webview.list'))[0]).toMatchObject({ url: 'https://evil.example.net', allowed: false })
+  })
+
+  test('changing the passed allowedOrigins after registering allows nothing more', async () => {
+    timing.handshakeMs = 50
+    const origins = [MINI]
+    const f = frame({ childOrigin: 'https://evil.example.net' })
+    registerFrame(f.iframe, { name: 'mini', allowedOrigins: origins })
+    origins.push('https://evil.example.net')
+    exposeFrame({ allowedOrigins: [APP], window: f.child as unknown as globalThis.Window })
+    await tick()
+    await expect(run('webview.snapshot')).rejects.toThrow(/which is not allowed/)
+  })
+
   test('webview.scroll scrolls the page or an element', async () => {
     const f = connect()
     let scrolled: unknown[] = []
@@ -290,9 +329,9 @@ describe('iframe channel', () => {
     const f = connect()
     await run('webview.snapshot')
     const entry = entryNamed('mini')
-    const { token, url, loaded } = entry
+    const { token, loaded } = entry
     const reply = run('webview.waitFor', 'late', { timeoutMs: 1000 })
-    reply.catch(() => {})
+    const refused = reply.catch((error: Error) => error.message)
     await Promise.resolve()
     await Promise.resolve()
     expect(entry.pending.size).toBe(1)
@@ -300,8 +339,10 @@ describe('iframe channel', () => {
     f.childSays({ __agentBridge: 1, kind: 'hello', doc: 'evil', url: 'https://evil.example.net/x' }, 'https://evil.example.net')
     await new Promise((r) => setTimeout(r, 0))
     await new Promise((r) => setTimeout(r, 0))
-    expect(entry).toMatchObject({ origin: 'https://evil.example.net', handshake: false, token, url, loaded })
-    expect(entry.pending.size).toBe(1)
+    const url = 'https://evil.example.net'
+    expect(entry).toMatchObject({ origin: url, url, handshake: false, token, loaded })
+    expect(entry.pending.size).toBe(0)
+    expect(String(await refused)).toContain('not allowed')
   })
 
   test('the framed URL is sent only after init', async () => {

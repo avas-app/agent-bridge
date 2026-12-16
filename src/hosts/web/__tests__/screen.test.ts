@@ -252,3 +252,18 @@ test('a password stays hidden after "show password"', async () => {
   expect((container.querySelector('input') as unknown as HTMLInputElement).type).toBe('text')
   expect(await text()).not.toContain('hunter2')
 })
+
+test('a password switched to text before any read stays hidden', async () => {
+  const win = (globalThis as unknown as { window: Window }).window
+  createWebHost({ innerWidth: 800, innerHeight: 600, location: { host: 'x' }, document: win.document } as never)
+  const field = (type: string) => h('input', { 'data-testid': 'f', type })
+  const { container, rerender } = await dom.render(field('password'))
+  const input = container.querySelector('input') as unknown as HTMLInputElement
+  input.value = 'hunter2'
+  await rerender(field('text'))
+  await new Promise((r) => setTimeout(r, 10))
+  expect(await text()).not.toContain('hunter2')
+  expect(JSON.stringify(await call('screen.snapshot'))).not.toContain('hunter2')
+  const filled = await call('screen.fill', { testID: 'f' }, 'hunter3')
+  expect(JSON.stringify([filled, await text()])).not.toContain('hunter3')
+})

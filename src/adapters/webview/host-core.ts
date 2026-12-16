@@ -54,6 +54,8 @@ export type CallRequest = {
 
 /** How the app reaches one page: react-native-webview, or an iframe's postMessage. */
 export type Channel = {
+  /** The validated allowedOrigins, where the channel checks them itself. */
+  listedOrigins?: () => string[]
   mounted: () => boolean
   /** Hooks into the instance for the message log; safe to repeat. */
   attach: () => void
@@ -125,9 +127,9 @@ export function entryNamed(name?: string): Entry {
 // The opaque origin `null` is every data: page and every html string, so it is
 // allowed only when the app lists it in allowedOrigins.
 export const allowedOrigins = (entry: Entry): string[] => {
-  const explicit = (entry.options.allowedOrigins ?? []).map((o) =>
-    o.trim().toLowerCase() === 'null' ? 'null' : originOf(o),
-  )
+  const explicit =
+    entry.channel.listedOrigins?.() ??
+    (entry.options.allowedOrigins ?? []).map((o) => (o.trim().toLowerCase() === 'null' ? 'null' : originOf(o)))
   const initial = entry.initialOrigin && entry.initialOrigin !== 'null' ? [entry.initialOrigin] : []
   return [...new Set([...initial, ...explicit])]
 }

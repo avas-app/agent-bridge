@@ -339,6 +339,21 @@ describe('fill secrets', () => {
   })
 })
 
+describe('secrets typed before the first call', () => {
+  test('a password switched to text stays hidden', async () => {
+    const win = make('')
+    bootMain(win, () => {}, 'tok')
+    win.document.body.innerHTML = '<input type="password" data-testid="f">'
+    const input = win.document.querySelector('input') as unknown as HTMLInputElement
+    input.value = 'hunter2'
+    input.type = 'text'
+    await new Promise((r) => setTimeout(r, 10))
+    const snapshot = await call(win, { op: 'snapshot' })
+    expect(snapshot.ok).toBe(true)
+    expect(JSON.stringify(snapshot)).not.toContain('hunter2')
+  })
+})
+
 describe('settle in iframes', () => {
   test('waits for changes inside a same-origin iframe', async () => {
     const win = make('<button data-testid="go">Go</button><iframe id="f"></iframe>')

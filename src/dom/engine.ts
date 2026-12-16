@@ -3,7 +3,7 @@
 // what may run inside a page.
 import { computeAccessibleName, getRole } from 'dom-accessibility-api'
 
-import { isSecretField } from '../shared/secret-field'
+import { isSecretField, watchSecretFields } from '../shared/secret-field'
 
 export type DomElement = {
   ref?: string
@@ -79,6 +79,7 @@ export function createDom(
   win: any, // oxlint-disable-line no-explicit-any -- the page's window
 ): Dom {
   const doc = win.document
+  watchSecretFields(doc)
   const TEST_ID = ['data-testid', 'data-test-id', 'data-cy']
   const SKIP = ['SCRIPT', 'STYLE', 'NOSCRIPT', 'TEMPLATE', 'HEAD', 'META', 'LINK', 'DATALIST']
   const INLINE = ['SPAN', 'B', 'I', 'EM', 'STRONG', 'SMALL', 'CODE', 'MARK', 'SUB', 'SUP', 'U', 'S', 'ABBR', 'CITE', 'Q', 'TIME']
