@@ -69,6 +69,17 @@ test('a page that never checks in times out naming the URL, and the browser is c
   expect(state.closed).toBe(1)
 })
 
+test('two pages with the run open id before the first match is an error naming both', async () => {
+  const { state, options } = fake([])
+  const apps = async () => {
+    if (!state.launched.length) return []
+    const openId = openIdIn(state.launched[0]!)
+    return [app('one', { openId }), app('two', { openId })]
+  }
+  await expect(openPage(URL, { ...options, apps })).rejects.toThrow(/one.*two/)
+  expect(state.closed).toBe(1)
+})
+
 test('apps that were there before the browser opened are not the page', async () => {
   const tab = app('tab')
   const native = app('phone', { runtime: 'rn', origin: undefined })

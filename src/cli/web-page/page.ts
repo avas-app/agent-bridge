@@ -77,8 +77,12 @@ export async function openPage(url: string, options: OpenPageOptions = {}): Prom
     for (;;) {
       if (options.signal?.aborted) throw new Error('Stopped while waiting for the page')
       const now = ((await apps()) ?? []).filter((d) => d.runtime === 'web')
-      const exact = now.find((d) => d.openId === openId)
-      if (exact) return found(exact)
+      const exact = now.filter((d) => d.openId === openId)
+      if (exact.length > 1)
+        throw new Error(
+          `Two pages say they are the one --open opened; close one: ${exact.map((d) => `${d.origin ?? 'no origin'} ${d.deviceId}`).join(', ')}`,
+        )
+      if (exact[0]) return found(exact[0])
       const matches = now.filter(older)
       if (matches.length > 1)
         throw new Error(

@@ -16,6 +16,8 @@ export type AppPin = {
   target?: string
   /** Preferred, not required: an app that keeps it only in memory gets a new one on reload. */
   installId?: string
+  /** `--open` pages: the run's open id, which outlives the tab's install id. */
+  openId?: string
 }
 
 export const describePin = (pin: AppPin) =>
