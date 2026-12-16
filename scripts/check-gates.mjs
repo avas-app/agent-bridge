@@ -47,7 +47,7 @@ for (const gate of readdirSync('dist/entries')) {
   }
 }
 
-// The web entry also ships as ESM, picked by the "production" and "import" export conditions.
+// The web entry also ships as ESM, picked by the "production" and "development" export conditions.
 {
   const esmExports = (text) => {
     const block = text.match(/export \{([\s\S]*?)\};?\s*$/)

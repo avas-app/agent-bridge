@@ -36,8 +36,9 @@
     },
     "./web": {
       "types": "./dist/hosts/web/index.d.cts",
+      "react-native": "./dist/entries/web.cjs",
       "production": "./dist/hosts/web/noop.js",
-      "import": "./dist/hosts/web/index.js",
+      "development": "./dist/hosts/web/index.js",
       "default": "./dist/entries/web.cjs"
     },
     "./expo": {
@@ -165,6 +166,7 @@
     "check": "bun run check:entries && bun run typecheck && bun run test && bun run build && bun run check:gates && bun run check:consumer-types",
     "check:entries": "node scripts/generate-entries.mjs --check",
     "check:gates": "node scripts/check-gates.mjs",
+    "check:metro-release": "node scripts/check-metro-release.mjs",
     "check:consumer-types": "node scripts/check-consumer-types.mjs",
     "changeset": "changeset",
     "release": "bun run check && changeset publish",

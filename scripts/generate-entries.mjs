@@ -18,12 +18,19 @@ export async function loadEntries() {
 export function render(pkg, { appEntries, nodeEntries, noopModule, gateName }) {
   const exports = {}
   const key = (subpath) => (subpath ? `./${subpath}` : '.')
-  for (const entry of appEntries)
+  for (const entry of appEntries) {
+    const gate = `./dist/entries/${gateName(entry)}.cjs`
     exports[key(entry.subpath)] = {
       types: `./dist/${entry.module}.d.cts`,
-      ...(entry.esm && { production: `./dist/${noopModule(entry.module)}.js`, import: `./dist/${entry.module}.js` }),
-      default: `./dist/entries/${gateName(entry)}.cjs`,
+      // Metro asserts "import" but never "production", so only "development" may pick the real ESM build.
+      ...(entry.esm && {
+        'react-native': gate,
+        production: `./dist/${noopModule(entry.module)}.js`,
+        development: `./dist/${entry.module}.js`,
+      }),
+      default: gate,
     }
+  }
   for (const { subpath, module } of nodeEntries)
     exports[key(subpath)] = { types: `./dist/${module}.d.ts`, import: `./dist/${module}.js`, require: `./dist/${module}.cjs` }
   exports['./package.json'] = './package.json'
