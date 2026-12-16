@@ -20,6 +20,16 @@ In React, `useAgentBridge({ name, tools })` does the same while the component is
 
 The page dials `ws://<page hostname>:8099`. Pass `transports: [daemonTransport({ url })]` for another address. `https://` pages need the daemon behind a TLS proxy ([below](#a-page-on-another-host)): browsers block `ws://` from an `https://` page, except on `localhost`.
 
+## Navigation
+
+`nav.navigate`, `nav.back` and `nav.current` come from a [web router adapter](adapters.md#web-routers): the History API, Next's app router or React Router. Use the History API one only without a router library, or with one that listens to `popstate`; Next and React Router have their own.
+
+```ts
+import { historyRouterTools } from '@avasapp/agent-bridge/history-router'
+
+startAgentBridge({ tools: { ...historyRouterTools(), ...tools } })
+```
+
 ## A page on another host
 
 Without a token the daemon listens on `127.0.0.1` and refuses pages whose origin isn't `localhost`. For a page served from another name, such as `http://devbox:3000` opened on a laptop, run the daemon on a reachable address with a token, and give the page the same token:

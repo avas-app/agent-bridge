@@ -1,7 +1,13 @@
 import { registerFrame, webviewTools } from '@avasapp/agent-bridge/dom'
+import { historyRouterTools } from '@avasapp/agent-bridge/history-router'
 import { startAgentBridge, daemonTransport } from '@avasapp/agent-bridge/web'
 
 const status = document.getElementById('status')!
+
+const path = document.getElementById('path')!
+const showPath = () => (path.textContent = location.pathname)
+window.addEventListener('popstate', showPath)
+showPath()
 
 function drawPng(text: string): string {
   const canvas = document.createElement('canvas')
@@ -28,6 +34,7 @@ startAgentBridge({
   transports: [daemonTransport({ token: import.meta.env.VITE_AGENT_BRIDGE_TOKEN || undefined })],
   tools: {
     ...webviewTools(),
+    ...historyRouterTools(),
     'demo.hello': {
       description: 'Says hello and shows the name on the page. Args: [name?]',
       run: (name = 'agent') => {
