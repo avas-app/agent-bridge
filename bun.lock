@@ -68,6 +68,9 @@
       },
     },
   },
+  "patchedDependencies": {
+    "tsup@8.5.1": "patches/tsup@8.5.1.patch",
+  },
   "packages": {
     "@ably/msgpack-js": ["@ably/msgpack-js@0.4.1", "", { "dependencies": { "bops": "^1.0.1" } }, "sha512-Sjxj6SOr17hExAVrsycN7u6oV4PhZcK7Z2S8dM71CH/butgO47cSo/TL6FJPCXUyDAzKkOWjMUpJGyZkEpyu4Q=="],
 
