@@ -136,10 +136,12 @@ export function createRealtimeTap<M = unknown>(
     injected: boolean,
     dropped?: RealtimeLogEntry['dropped'],
   ) {
+    const summary = describe(message)
     log.push({
       at: new Date().toISOString(),
       channel,
-      ...describe(message),
+      ...summary,
+      ...('data' in summary && { data: snapshot(summary.data) }),
       injected,
       ...(dropped && { dropped }),
     })
@@ -237,7 +239,7 @@ export function createRealtimeTap<M = unknown>(
         })),
     },
     [`${ns}.log`]: {
-      description: `Recent messages, real, injected, and ones the app sent (sent: true) (socket.emit, Ably publish), newest first (last ${LOG_SIZE}). Filter: { channel?, event?, limit?, full? }; clear: true empties the log after reading. Sent messages are copied and cut, and keys like token, password or authorization show [redacted] unless full: true.`,
+      description: `Recent messages, real, injected, and ones the app sent (sent: true) (socket.emit, Ably publish), newest first (last ${LOG_SIZE}). Filter: { channel?, event?, limit?, full? }; clear: true empties the log after reading. Payloads are copied and cut, and keys like token, password or authorization show [redacted] in both directions unless full: true.`,
       run: (
         filter: {
           channel?: string
@@ -255,7 +257,7 @@ export function createRealtimeTap<M = unknown>(
           )
           .reverse()
           .slice(0, filter.limit ?? 20)
-          .map((e) => (e.sent && !filter.full && 'data' in e ? { ...e, data: redact(e.data) } : e))
+          .map((e) => (!filter.full && 'data' in e ? { ...e, data: redact(e.data) } : e))
         if (filter.clear) log.length = 0
         return entries
       },

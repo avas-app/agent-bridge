@@ -21,8 +21,8 @@ const exportNames = (cjsText) => {
 for (const gate of readdirSync('dist/entries')) {
   const text = readFileSync(`dist/entries/${gate}`, 'utf8')
   const [noop, real] = [
-    ...text.matchAll(/require\('\.\.\/([^']+)'\)/g),
-  ].map((m) => `dist/${m[1]}`)
+    ...new Set([...text.matchAll(/require\('\.\.\/([^']+)'\)/g)].map((m) => `dist/${m[1]}`)),
+  ]
   if (!noop || !real) {
     problems.push(
       `${gate}: expected a production branch and a development branch`,
@@ -47,7 +47,7 @@ for (const gate of readdirSync('dist/entries')) {
   }
 }
 
-// Entries that also ship as ESM, picked by the "production" and "import" export conditions.
+// Entries that also ship as ESM, picked by the "production" and "development" export conditions.
 {
   const esmExports = (text) =>
     [...text.matchAll(/^export \{([\s\S]*?)\}/gm)].flatMap((block) =>
@@ -57,7 +57,7 @@ for (const gate of readdirSync('dist/entries')) {
   for (const [subpath, conditions] of Object.entries(exports)) {
     if (!conditions.production) continue
     const name = subpath.replace(/^\.\//, '')
-    const [noopEsm, realEsm] = [conditions.production, conditions.import].map((file) => file.slice(2))
+    const [noopEsm, realEsm] = [conditions.production, conditions.development].map((file) => file.slice(2))
     if (!existsSync(noopEsm) || !existsSync(realEsm)) {
       problems.push(`${name}: ${existsSync(noopEsm) ? realEsm : noopEsm} is missing`)
       continue

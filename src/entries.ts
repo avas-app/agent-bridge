@@ -8,7 +8,7 @@ export interface AppEntry {
   module: string
   /** The comment at the top of the gate, where the default one would be wrong. */
   gateComment?: string[]
-  /** Also shipped as ESM, picked by the "production" and "import" export conditions. */
+  /** Also shipped as ESM, picked by the "production" and "development" export conditions. */
   esm?: {
     /** Modules that need a file of their own, so a page that never imports them can drop them. */
     separate: Record<string, string>
