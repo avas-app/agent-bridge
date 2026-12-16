@@ -42,6 +42,8 @@ export type RealtimeTapOptions<M> = {
   channelInfo?: (channel: string) => Record<string, unknown>
   /** Adds `realtime.connection`, to fake connection states. */
   connection?: RealtimeConnection
+  /** Undoes the adapter's own patches when `realtime.restore` runs. */
+  onRestore?: () => unknown
 }
 
 export type WrapOptions<M> = {
@@ -116,6 +118,7 @@ export function createRealtimeTap<M = unknown>(
   const describe = options.describe ?? (defaultDescribe as (m: M) => MessageSummary)
   const toMessage = options.toMessage ?? ((values: unknown[]) => values[0] as M)
   const connection = options.connection
+  const onRestore = options.onRestore
   const live = connection?.live ?? 'connected'
 
   const channels = new Map<string, Set<Entry<M>>>()
@@ -309,6 +312,7 @@ export function createRealtimeTap<M = unknown>(
         mutes.clear()
         const connectionFaked = faked !== null
         if (connection && connectionFaked) setConnection(connection, null)
+        onRestore?.()
         return { unmuted, connectionFaked }
       },
     },

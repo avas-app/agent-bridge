@@ -48,6 +48,8 @@ export const appEntries: AppEntry[] = [
   { subpath: 'realtime', module: 'adapters/realtime/index' },
   { subpath: 'ably', module: 'adapters/realtime/ably' },
   { subpath: 'socket.io', module: 'adapters/realtime/socket-io' },
+  { subpath: 'websocket', module: 'adapters/realtime/websocket' },
+  { subpath: 'eventsource', module: 'adapters/realtime/event-source' },
   { subpath: 'async-storage', module: 'adapters/storage/async-storage' },
   { subpath: 'secure-store', module: 'adapters/storage/secure-store' },
   { subpath: 'device', module: 'adapters/device/index' },
