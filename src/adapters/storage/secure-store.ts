@@ -1,6 +1,7 @@
 import { requires } from '../../core/requires'
 import type { Tools } from '../../core/types'
-import { type KeyUndo, change, describeRestore, restore, toStored } from './storage-undo'
+import { hide, storageCore } from './storage-core'
+import type { KeyUndo } from './storage-undo'
 
 /** The options expo-secure-store takes on every call. */
 export type SecureStoreOptions = {
@@ -26,9 +27,6 @@ export type SecureStoreOptionsFor =
 
 // Pending changes per store, so tools rebuilt on every render still find them.
 const originals = new WeakMap<SecureStoreLike, KeyUndo>()
-
-const hide = (value: string | null) =>
-  value === null ? null : `[redacted, ${value.length} chars]`
 
 /**
  * Read and write expo-secure-store. Its values are secrets, so reads are
@@ -57,24 +55,27 @@ export function secureStoreTools(
     const o = optionsFor(key)
     return JSON.stringify([o?.keychainService ?? '', o?.accessGroup ?? '', key])
   }
-  const apply = async (key: string, value: string | null) => {
-    const o = optionsFor(key)
-    const io = {
-      read: () => store.getItemAsync(key, o),
-      write: (v: string) => store.setItemAsync(key, v, o),
-      remove: () => store.deleteItemAsync(key, o),
-    }
-    try {
-      await change(pending, idOf(key), io, value)
-    } catch (error) {
-      // The first change reads the old value; with a prompt that can fail on its own.
-      if (guarded(key) && !pending.has(idOf(key)))
-        throw new Error(
-          `Could not read the protected key "${key}" to save its old value (${error instanceof Error ? error.message : String(error)}); nothing was changed.`,
-        )
-      throw error
-    }
-  }
+  const core = storageCore({
+    name: 'secureStore',
+    pending,
+    keys: () => keys,
+    read: (key) => store.getItemAsync(key, optionsFor(key)),
+    write: (key, value) => store.setItemAsync(key, value, optionsFor(key)),
+    remove: (key) => store.deleteItemAsync(key, optionsFor(key)),
+    id: idOf,
+    label: (id) => (JSON.parse(id) as string[])[2] as string,
+    // The first change reads the old value; with a prompt that can fail on its own.
+    changeError: (key, error) =>
+      guarded(key) && !pending.has(idOf(key))
+        ? new Error(
+            `Could not read the protected key "${key}" to save its old value (${error instanceof Error ? error.message : String(error)}); nothing was changed.`,
+          )
+        : error,
+  })
+  const described = (name: string, description: string) => ({
+    ...(core[name] as Exclude<Tools[string], Function>),
+    description,
+  })
 
   const tools: Tools = {
     'secureStore.list': {
@@ -99,34 +100,15 @@ export function secureStoreTools(
         return getOptions?.full ? value : hide(value)
       },
     },
-    'secureStore.set': {
-      description:
-        'Set a value (a string; other values are stored as JSON). The old value is kept in memory for secureStore.restore.',
-      run: async (key: string, value: unknown) => {
-        await apply(key, toStored('secureStore.set', key, value))
-        return true
-      },
-    },
-    'secureStore.delete': {
-      description: 'Delete a key.',
-      run: async (key: string) => {
-        if (typeof key !== 'string' || !key)
-          throw new Error('secureStore.delete needs the key name as a non-empty string')
-        await apply(key, null)
-        return true
-      },
-    },
-    'secureStore.restore': {
-      // Always a plain true: bridge.pending must not show key names or values.
-      pending: () => pending.size > 0,
-      description:
-        'Undo the agent: put back keys changed with secureStore.set or secureStore.delete (with the same options), deleting ones that did not exist. Returns how many; a key the app has written since is left alone and returned in {skipped}. Lost when the JS reloads: restore before app.reload.',
-      run: async () =>
-        describeRestore(
-          await restore(pending, (id) => (JSON.parse(id) as string[])[2] as string),
-          'Those keys',
-        ),
-    },
+    'secureStore.set': described(
+      'secureStore.set',
+      'Set a value (a string; other values are stored as JSON). The old value is kept in memory for secureStore.restore.',
+    ),
+    'secureStore.delete': described('secureStore.delete', 'Delete a key.'),
+    'secureStore.restore': described(
+      'secureStore.restore',
+      'Undo the agent: put back keys changed with secureStore.set or secureStore.delete (with the same options), deleting ones that did not exist. Returns how many; a key the app has written since is left alone and returned in {skipped}. Lost when the JS reloads: restore before app.reload.',
+    ),
   }
   // On Expo web the functions exist but have no native module behind them.
   let unavailable = false

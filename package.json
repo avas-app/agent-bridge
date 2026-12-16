@@ -108,6 +108,18 @@
       "types": "./dist/adapters/device/index.d.cts",
       "default": "./dist/entries/device.cjs"
     },
+    "./storage": {
+      "types": "./dist/adapters/storage/storage.d.cts",
+      "default": "./dist/entries/storage.cjs"
+    },
+    "./web-storage": {
+      "types": "./dist/adapters/storage/web-storage.d.cts",
+      "default": "./dist/entries/web-storage.cjs"
+    },
+    "./store": {
+      "types": "./dist/adapters/store/store.d.cts",
+      "default": "./dist/entries/store.cjs"
+    },
     "./client": {
       "types": "./dist/cli/client/index.d.ts",
       "import": "./dist/cli/client/index.js",

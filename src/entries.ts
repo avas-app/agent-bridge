@@ -51,6 +51,9 @@ export const appEntries: AppEntry[] = [
   { subpath: 'async-storage', module: 'adapters/storage/async-storage' },
   { subpath: 'secure-store', module: 'adapters/storage/secure-store' },
   { subpath: 'device', module: 'adapters/device/index' },
+  { subpath: 'storage', module: 'adapters/storage/storage' },
+  { subpath: 'web-storage', module: 'adapters/storage/web-storage' },
+  { subpath: 'store', module: 'adapters/store/store' },
 ]
 
 /** Entries that run in Node, on the agent's machine: ESM and CommonJS, with no gate. */
