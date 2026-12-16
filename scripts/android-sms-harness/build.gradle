@@ -31,7 +31,7 @@ subprojects {
 
 def checkReleaseStub = tasks.register("checkReleaseStub") {
   dependsOn ":sms:assembleRelease"
-  def aar = file("../../android/build/outputs/aar/sms-release.aar")
+  def aar = file("../../native/react-native-android/build/outputs/aar/sms-release.aar")
   def jar = zipTree(aar).matching { include "classes.jar" }
   doLast {
     def classes = []

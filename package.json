@@ -36,8 +36,9 @@
     },
     "./web": {
       "types": "./dist/hosts/web/index.d.cts",
+      "react-native": "./dist/entries/web.cjs",
       "production": "./dist/hosts/web/noop.js",
-      "import": "./dist/hosts/web/index.js",
+      "development": "./dist/hosts/web/index.js",
       "default": "./dist/entries/web.cjs"
     },
     "./expo": {
@@ -71,6 +72,34 @@
     "./react-navigation": {
       "types": "./dist/adapters/navigation/react-navigation.d.cts",
       "default": "./dist/entries/react-navigation.cjs"
+    },
+    "./navigation": {
+      "types": "./dist/adapters/navigation/core.d.cts",
+      "react-native": "./dist/entries/navigation.cjs",
+      "production": "./dist/adapters/navigation/core.noop.js",
+      "development": "./dist/adapters/navigation/core.js",
+      "default": "./dist/entries/navigation.cjs"
+    },
+    "./history-router": {
+      "types": "./dist/adapters/navigation/history-router.d.cts",
+      "react-native": "./dist/entries/history-router.cjs",
+      "production": "./dist/adapters/navigation/history-router.noop.js",
+      "development": "./dist/adapters/navigation/history-router.js",
+      "default": "./dist/entries/history-router.cjs"
+    },
+    "./next-router": {
+      "types": "./dist/adapters/navigation/next-router.d.cts",
+      "react-native": "./dist/entries/next-router.cjs",
+      "production": "./dist/adapters/navigation/next-router.noop.js",
+      "development": "./dist/adapters/navigation/next-router.js",
+      "default": "./dist/entries/next-router.cjs"
+    },
+    "./react-router": {
+      "types": "./dist/adapters/navigation/react-router.d.cts",
+      "react-native": "./dist/entries/react-router.cjs",
+      "production": "./dist/adapters/navigation/react-router.noop.js",
+      "development": "./dist/adapters/navigation/react-router.js",
+      "default": "./dist/entries/react-router.cjs"
     },
     "./react-native-webview": {
       "types": "./dist/adapters/webview/react-native-webview.d.cts",
@@ -133,10 +162,11 @@
   "files": [
     "dist",
     "skills",
-    "android/build.gradle",
-    "android/src/main",
-    "android/src/debug",
-    "android/src/release"
+    "react-native.config.js",
+    "native/react-native-android/build.gradle",
+    "native/react-native-android/src/main",
+    "native/react-native-android/src/debug",
+    "native/react-native-android/src/release"
   ],
   "keywords": [
     "react-native",
@@ -174,9 +204,11 @@
     "build": "bun run generate && rm -rf dist && tsup && node scripts/generate-entries.mjs --gates",
     "test": "bun run generate && bun test --parallel src/",
     "typecheck": "bun run generate && tsc -p tsconfig.json --noEmit",
-    "check": "bun run check:entries && bun run typecheck && bun run test && bun run build && bun run check:gates && bun run check:consumer-types",
+    "check": "bun run check:entries && bun run typecheck && bun run test && bun run build && bun run check:gates && bun run check:rollup-release && bun run check:consumer-types",
     "check:entries": "node scripts/generate-entries.mjs --check",
     "check:gates": "node scripts/check-gates.mjs",
+    "check:rollup-release": "node scripts/check-rollup-release.mjs",
+    "check:metro-release": "node scripts/check-metro-release.mjs",
     "check:consumer-types": "node scripts/check-consumer-types.mjs",
     "changeset": "changeset",
     "release": "bun run check && changeset publish",
@@ -228,6 +260,9 @@
     "@changesets/cli": "^3.0.3",
     "@expo/devtools": "^57.0.1",
     "@reduxjs/toolkit": "^2.14.0",
+    "@rollup/plugin-commonjs": "^29.1.2",
+    "@rollup/plugin-node-resolve": "^16.1.0",
+    "@rollup/plugin-replace": "^6.1.0",
     "@tanstack/query-core": "^5.90.0",
     "@types/bun": "^1.4.2",
     "@types/react": "^19.3.0",
@@ -239,7 +274,9 @@
     "happy-dom": "^20.14.5",
     "jotai": "^3.0.2",
     "react-dom": "19.3.0",
+    "react-router": "^7",
     "redux-persist": "^6.0.0",
+    "rollup": "^4.63.4",
     "socket.io-client": "^4.8.4",
     "tsup": "^8.5.1",
     "typescript": "~6.0.3",

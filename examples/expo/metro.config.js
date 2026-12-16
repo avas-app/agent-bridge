@@ -5,7 +5,7 @@
 const path = require('node:path')
 const { getDefaultConfig } = require('expo/metro-config')
 
-const libraryRoot = path.resolve(__dirname, '..')
+const libraryRoot = path.resolve(__dirname, '../..')
 const escape = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
 
 const config = getDefaultConfig(__dirname)

@@ -1,5 +1,5 @@
-import { settle as settleScreen } from '../../core/screen/settle'
 import type { Tools } from '../../core/types'
+import { navigated } from './wait'
 
 /** The container ref from `createNavigationContainerRef()` or `useNavigationContainerRef()`. Passed in, so this adds no dependency. */
 export type NavigationRefLike = {
@@ -130,24 +130,7 @@ function nestedNavigate(state: StateLike): [string, object | undefined] {
 export function navTools(nav: NavigationRefLike, options: NavToolsOptions = {}): Tools {
   const parse = options.linking?.getStateFromPath ?? options.getStateFromPath
 
-  const wait = (go: () => void): Promise<void> =>
-    new Promise((resolve, reject) => {
-      let off: (() => void) | undefined
-      const done = () => {
-        off?.()
-        clearTimeout(timer)
-        resolve()
-      }
-      const timer = setTimeout(done, nav.addListener ? SETTLE_MS : 0)
-      off = nav.addListener?.('state', done)
-      try {
-        go()
-      } catch (error) {
-        off?.()
-        clearTimeout(timer)
-        reject(error)
-      }
-    })
+  const subscribe = nav.addListener && ((done: () => void) => nav.addListener!('state', done))
 
   const ready = () => {
     if (!nav.isReady()) throw new Error('The navigation container has not mounted yet.')
@@ -157,8 +140,7 @@ export function navTools(nav: NavigationRefLike, options: NavToolsOptions = {}):
   const goTo = async (go: () => void, want?: { chain: string[]; label: string; mustChange?: boolean }) => {
     ready()
     const before = nav.getRootState()
-    await wait(go)
-    await settleScreen()
+    await navigated(go, subscribe, SETTLE_MS)
     const route = read(nav)
     const missed = want && !endsWithChain(route.path, want.chain)
     if (want && (missed || (want.mustChange && nav.getRootState() === before)))
