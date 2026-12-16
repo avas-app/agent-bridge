@@ -47,27 +47,30 @@ for (const gate of readdirSync('dist/entries')) {
   }
 }
 
-// Entries shipped as ESM too, picked by the "production" and "development" export conditions.
-const { loadEntries } = await import('./generate-entries.mjs')
-const { appEntries, noopModule } = await loadEntries()
-for (const { module } of appEntries.filter((e) => e.esm)) {
-  const esmExports = (text) => {
-    const block = text.match(/export \{([\s\S]*?)\};?\s*$/)
-    return block ? block[1].split(',').map((n) => n.trim().split(/\s+as\s+/).pop()).filter(Boolean) : []
+// Entries that also ship as ESM, picked by the "production" and "development" export conditions.
+{
+  const esmExports = (text) =>
+    [...text.matchAll(/^export \{([\s\S]*?)\}/gm)].flatMap((block) =>
+      block[1].split(',').map((n) => n.trim().split(' as ').at(-1)).filter(Boolean),
+    )
+  const { exports } = JSON.parse(readFileSync('package.json', 'utf8'))
+  for (const [subpath, conditions] of Object.entries(exports)) {
+    if (!conditions.production) continue
+    const name = subpath.replace(/^\.\//, '')
+    const [noopEsm, realEsm] = [conditions.production, conditions.development].map((file) => file.slice(2))
+    if (!existsSync(noopEsm) || !existsSync(realEsm)) {
+      problems.push(`${name}: ${existsSync(noopEsm) ? realEsm : noopEsm} is missing`)
+      continue
+    }
+    const noopText = readFileSync(noopEsm, 'utf8')
+    if (/^\s*import[\s{"']/m.test(noopText)) problems.push(`${name}: ${noopEsm} imports another module`)
+    for (const marker of [MARKER, DIALS_MARKER])
+      if (noopText.includes(marker)) problems.push(`${name}: ${noopEsm} contains the marker ${marker}`)
+    const stubNames = esmExports(noopText)
+    for (const exported of esmExports(readFileSync(realEsm, 'utf8')))
+      if (exported !== 'RUNTIME_MARKER' && exported !== 'DIALS_MARKER' && !stubNames.includes(exported))
+        problems.push(`${name}: ${noopEsm} is missing export "${exported}"`)
   }
-  const [noopEsm, realEsm] = [`dist/${noopModule(module)}.js`, `dist/${module}.js`]
-  if (!existsSync(noopEsm) || !existsSync(realEsm)) {
-    problems.push(`${module}: ${existsSync(noopEsm) ? realEsm : noopEsm} is missing`)
-    continue
-  }
-  const noopText = readFileSync(noopEsm, 'utf8')
-  if (/^\s*import[\s{"']/m.test(noopText)) problems.push(`${module}: ${noopEsm} imports another module`)
-  for (const marker of [MARKER, DIALS_MARKER])
-    if (noopText.includes(marker)) problems.push(`${module}: ${noopEsm} contains the marker ${marker}`)
-  const stubNames = esmExports(noopText)
-  for (const name of esmExports(readFileSync(realEsm, 'utf8')))
-    if (name !== 'RUNTIME_MARKER' && name !== 'DIALS_MARKER' && !stubNames.includes(name))
-      problems.push(`${module}: ${noopEsm} is missing export "${name}"`)
 }
 
 // A page's bundler tree-shakes the ESM entries; the markers must survive that, or assert-absent passes on a dev bundle.
@@ -94,20 +97,6 @@ if (!readFileSync('dist/core/index.cjs', 'utf8').includes(MARKER)) {
     'dist/core/index.cjs lost the runtime marker; assert-absent would pass on anything',
   )
 }
-
-// A page's bundler tree-shakes the ESM entry; the marker must survive that, or assert-absent passes on a dev bundle.
-const pageBundle = await build({
-  stdin: { contents: "import { startAgentBridge } from './dist/hosts/web/index.js'; startAgentBridge()", resolveDir: process.cwd() },
-  bundle: true,
-  minify: true,
-  write: false,
-  format: 'esm',
-  platform: 'browser',
-  external: ['react'],
-  logLevel: 'silent',
-})
-if (!pageBundle.outputFiles[0].text.includes(MARKER))
-  problems.push('a minified page bundle of dist/hosts/web/index.js lost the runtime marker; assert-absent would pass on it')
 
 if (!readFileSync('dist/dials/index.cjs', 'utf8').includes(DIALS_MARKER)) {
   problems.push(

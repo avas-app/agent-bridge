@@ -1,9 +1,15 @@
 import { dialTools } from '@avasapp/agent-bridge/dials'
+import { historyRouterTools } from '@avasapp/agent-bridge/history-router'
 import { startAgentBridge, daemonTransport } from '@avasapp/agent-bridge/web'
 
 import { mountCard, theme } from './card'
 
 const status = document.getElementById('status')!
+
+const path = document.getElementById('path')!
+const showPath = () => (path.textContent = location.pathname)
+window.addEventListener('popstate', showPath)
+showPath()
 
 function drawPng(text: string): string {
   const canvas = document.createElement('canvas')
@@ -23,6 +29,7 @@ startAgentBridge({
   // Only needed when the daemon runs with --token, e.g. for a page on another host.
   transports: [daemonTransport({ token: import.meta.env.VITE_AGENT_BRIDGE_TOKEN || undefined })],
   tools: {
+    ...historyRouterTools(),
     // dial.* tools, to tune the card from `agent-bridge dials serve`. An empty object in a release build.
     ...dialTools({ theme }),
     'demo.hello': {

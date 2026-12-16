@@ -40,7 +40,7 @@ jobs:
           echo "android=$(has '^(native/android/|examples/android/|native/react-native-android/|react-native\.config\.js$|scripts/android-sms-harness/|jitpack\.yml$)')" >> "$GITHUB_OUTPUT"
           echo "metro=$(has '^(src/|tsup\.config\.|package\.json$|scripts/|examples/expo/)')" >> "$GITHUB_OUTPUT"
           echo "apple=$(has '^(native/apple/|examples/ios/|Package\.swift$)')" >> "$GITHUB_OUTPUT"
-          echo "web=$(has '^(examples/web/|src/(core|dials|hosts/web|shared)/|src/entries\.ts$|scripts/|tsup\.config\.ts$)')" >> "$GITHUB_OUTPUT"
+          echo "web=$(has '^(examples/web/|src/(core|dials|hosts/web|shared|adapters/navigation)/|src/entries\.ts$|scripts/|tsup\.config\.ts$)')" >> "$GITHUB_OUTPUT"
 
   check:
     runs-on: ubuntu-latest

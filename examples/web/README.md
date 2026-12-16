@@ -1,6 +1,6 @@
 # Example: a plain web page
 
-A Vite page that exposes two tools: `demo.hello` returns text, `demo.png` returns a PNG it draws in a canvas. `src/card.tsx` is a React card with a few [dials](../../docs/dials.md).
+A Vite page that exposes two tools: `demo.hello` returns text, `demo.png` returns a PNG it draws in a canvas. `nav.*` come from the History adapter. `src/card.tsx` is a React card with a few [dials](../../docs/dials.md).
 
 ```sh
 (cd ../.. && bun install && bun run build)   # the page uses this repo's build
@@ -11,6 +11,8 @@ npx agent-bridge list
 npx agent-bridge call demo.hello '"you"'
 npx agent-bridge call demo.png '"hi"'          # saves the PNG and prints its path
 npx agent-bridge call dial.highlight card.radius   # outlines the card
+npx agent-bridge call nav.navigate '"/settings"'
+npx agent-bridge call nav.current
 npm run check:release                          # the release build holds none of the bridge
 ```
 

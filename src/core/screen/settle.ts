@@ -28,7 +28,7 @@ function busy(): boolean {
   )
 }
 
-const frame = () =>
+export const nextFrame = () =>
   new Promise<void>((resolve) => {
     const raf = (globalThis as { requestAnimationFrame?: (cb: () => void) => unknown })
       .requestAnimationFrame
@@ -58,13 +58,13 @@ export async function settle(
   await new Promise<void>((resolve) => setTimeout(resolve, 0))
   if (!state) {
     // No DevTools hook, so no commit counter: a host that lists its own roots can still see queued updates.
-    if (activeHost()?.roots) while (busy() && now() - t0 < maxMs) await frame()
+    if (activeHost()?.roots) while (busy() && now() - t0 < maxMs) await nextFrame()
     return result()
   }
   let seen = state.commits
   if (seen === start && !busy()) return result()
   while (now() - t0 < maxMs) {
-    await frame()
+    await nextFrame()
     if (state.commits === seen && !busy()) break
     seen = state.commits
   }

@@ -7,7 +7,7 @@ import { appEntries, gateName, nodeEntries, noopModule } from '../entries'
 test('an ESM entry gives its real build only to "development" bundlers outside React Native', () => {
   const exports = pkg.exports as unknown as Record<string, Record<string, string>>
   const esm = appEntries.filter((e) => e.esm)
-  expect(esm.map((e) => e.subpath)).toEqual(['web', 'dials'])
+  expect(esm.map((e) => e.subpath)).toEqual(['web', 'navigation', 'history-router', 'next-router', 'react-router', 'dials'])
   for (const entry of esm) {
     const map = exports[`./${entry.subpath}`]!
     expect(Object.keys(map)).toEqual(['types', 'react-native', 'production', 'development', 'default'])
@@ -30,4 +30,9 @@ test('any other app entry has only its types and a gate', () => {
 test('no subpath is both a Node entry and an app entry', () => {
   const app = new Set(appEntries.map((e) => e.subpath))
   expect(nodeEntries.filter((e) => app.has(e.subpath))).toEqual([])
+})
+
+test('the web router entries ship as ESM, so a Vite build can drop them', () => {
+  for (const subpath of ['navigation', 'history-router', 'next-router', 'react-router'])
+    expect(appEntries.find((e) => e.subpath === subpath)?.esm).toBeDefined()
 })
