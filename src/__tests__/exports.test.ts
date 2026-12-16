@@ -29,3 +29,8 @@ test('no subpath is both a Node entry and an app entry', () => {
   const app = new Set(appEntries.map((e) => e.subpath))
   expect(nodeEntries.filter((e) => app.has(e.subpath))).toEqual([])
 })
+
+test('the web router entries ship as ESM, so a Vite build can drop them', () => {
+  for (const subpath of ['navigation', 'history-router', 'next-router', 'react-router'])
+    expect(appEntries.find((e) => e.subpath === subpath)?.esm).toBeDefined()
+})
