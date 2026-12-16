@@ -45,6 +45,13 @@
       "types": "./dist/hosts/expo/index.d.cts",
       "default": "./dist/entries/expo.cjs"
     },
+    "./dom": {
+      "types": "./dist/dom/index.d.cts",
+      "react-native": "./dist/entries/dom.cjs",
+      "production": "./dist/dom/noop.js",
+      "development": "./dist/dom/index.js",
+      "default": "./dist/entries/dom.cjs"
+    },
     "./tanstack-query": {
       "types": "./dist/adapters/store/tanstack-query.d.cts",
       "default": "./dist/entries/tanstack-query.cjs"
@@ -241,6 +248,7 @@
   },
   "dependencies": {
     "@cfworker/json-schema": "^4.1.1",
+    "dom-accessibility-api": "^0.7.1",
     "ws": "^8.21.3"
   },
   "devDependencies": {

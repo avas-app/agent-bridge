@@ -8,6 +8,8 @@ import { createRequire } from 'node:module'
 
 import { build } from 'esbuild'
 
+import { loadsModule } from './esm-loads.mjs'
+
 const MARKER = '@avasapp/agent-bridge/runtime'
 const DIALS_MARKER = '@avasapp/agent-bridge/dials'
 const require = createRequire(import.meta.url)
@@ -63,7 +65,7 @@ for (const gate of readdirSync('dist/entries')) {
       continue
     }
     const noopText = readFileSync(noopEsm, 'utf8')
-    if (/^\s*import[\s{"']/m.test(noopText)) problems.push(`${name}: ${noopEsm} imports another module`)
+    if (loadsModule(noopText)) problems.push(`${name}: ${noopEsm} imports another module`)
     for (const marker of [MARKER, DIALS_MARKER])
       if (noopText.includes(marker)) problems.push(`${name}: ${noopEsm} contains the marker ${marker}`)
     const stubNames = esmExports(noopText)
@@ -80,18 +82,27 @@ if (!readFileSync('dist/core/index.cjs', 'utf8').includes(MARKER)) {
 }
 
 // A page's bundler tree-shakes the ESM entry; the marker must survive that, or assert-absent passes on a dev bundle.
-const pageBundle = await build({
-  stdin: { contents: "import { startAgentBridge } from './dist/hosts/web/index.js'; startAgentBridge()", resolveDir: process.cwd() },
-  bundle: true,
-  minify: true,
-  write: false,
-  format: 'esm',
-  platform: 'browser',
-  external: ['react'],
-  logLevel: 'silent',
-})
-if (!pageBundle.outputFiles[0].text.includes(MARKER))
-  problems.push('a minified page bundle of dist/hosts/web/index.js lost the runtime marker; assert-absent would pass on it')
+// One call at a time: any of them alone has to keep it.
+for (const [file, use] of [
+  ['dist/hosts/web/index.js', ['startAgentBridge()']],
+  ['dist/dom/index.js', ['exposeFrame({ allowedOrigins: [] })', "registerFrame(document.body, { name: 'a' })", 'createDom()']],
+]) {
+  for (const call of use) {
+    const imported = call.slice(0, call.indexOf('('))
+    const pageBundle = await build({
+      stdin: { contents: `import { ${imported} } from './${file}'; ${call}`, resolveDir: process.cwd() },
+      bundle: true,
+      minify: true,
+      write: false,
+      format: 'esm',
+      platform: 'browser',
+      external: ['react'],
+      logLevel: 'silent',
+    })
+    if (!pageBundle.outputFiles[0].text.includes(MARKER))
+      problems.push(`a minified page bundle of ${imported} from ${file} lost the runtime marker; assert-absent would pass on it`)
+  }
+}
 
 if (!readFileSync('dist/dials/index.cjs', 'utf8').includes(DIALS_MARKER)) {
   problems.push(
