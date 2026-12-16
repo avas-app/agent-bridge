@@ -1,3 +1,5 @@
+<!-- Generated from docs/agents/restore.md. Edit that file, not this one; run `bun run generate`. -->
+
 # What restore undoes
 
 ```sh
@@ -60,7 +62,7 @@ live in memory, so **restore before `app.reload`**: with redux-persist or
 
 `webview.press`, `fill` and `send` change the page and app, and restore does
 not undo them: `webview.restore` only clears the message log. See
-[webview.md](webview.md).
+[webviews](webview.md).
 
 ## App tools
 
