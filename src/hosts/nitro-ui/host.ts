@@ -1,6 +1,7 @@
 import { devToolsHook, hookRoots } from '../../core/commit-hook'
 import type { Fiber } from '../../core/find-text-core'
 import type { Host } from '../../core/host'
+import { requires } from '../../core/requires'
 import { gestureTools } from './gestures'
 import { type NativeGestures } from './native'
 import { createNitroScreen } from './screen'
@@ -65,6 +66,9 @@ export function createNitroHost(nitro: NitroModules, native: () => NativeGesture
     devServerHost: () => serverURL()?.replace(/^[a-z]+:\/\//i, '').split('/')[0] || null,
     webSocket: standardSocket(nitro.WebSocket),
     screen: createNitroScreen(native),
-    tools: () => gestureTools(native, () => nitro.Platform.OS),
+    tools: () =>
+      requires('nitro-ui', () => Boolean(nitro.Platform && nitro.DevBundles), 'NitroUI')(
+        gestureTools(native, () => nitro.Platform.OS),
+      ),
   }
 }

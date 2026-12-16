@@ -184,3 +184,8 @@ describe('mmkv journal', () => {
     expect(other.data.has('k')).toBe(false)
   })
 })
+
+test('is off without react-native-mmkv instances: the tools throw a clear error', () => {
+  const tools = mmkvTools({})
+  expect(() => run(tools, 'mmkv.list')).toThrow('mmkv.list is not available here: needs react-native-mmkv')
+})

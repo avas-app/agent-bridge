@@ -207,4 +207,11 @@ describe('secureStoreTools', () => {
     await expect(run(tools, 'secureStore.set', null, 'v')).rejects.toThrow('key name')
     expect(store.calls).toHaveLength(0)
   })
+
+  test('is off without expo-secure-store: the tools throw a clear error', () => {
+    const tools = secureStoreTools(undefined as never)
+    expect(() => run(tools, 'secureStore.get', 'token')).toThrow(
+      'secureStore.get is not available here: needs expo-secure-store',
+    )
+  })
 })

@@ -4,6 +4,11 @@ const inert = () => ({ name: 'noop', start: () => () => {} })
 
 export const startAgentBridge = (): (() => void) => () => {}
 export const useAgentBridge = (): void => {}
+// Nothing runs in a release build, so nothing is guarded: hand the tools back.
+export const requires =
+  (_adapter: string, _check: () => boolean, _needs: string) =>
+  <T>(tools: T): T =>
+    tools
 export const cdpTransport = inert
 export const daemonTransport = inert
 export const settle = (): Promise<{ commits: number; ms: number }> =>

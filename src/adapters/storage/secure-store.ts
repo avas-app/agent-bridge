@@ -1,3 +1,4 @@
+import { requires } from '../../core/requires'
 import type { Tools } from '../../core/types'
 import { type KeyUndo, change, describeRestore, restore, toStored } from './storage-undo'
 
@@ -40,9 +41,11 @@ export function secureStoreTools(
   keys: readonly string[] = [],
   options?: SecureStoreOptionsFor,
 ): Tools {
-  let undo = originals.get(store)
-  if (!undo) originals.set(store, (undo = new Map()))
-  const pending = undo
+  let pending = store ? originals.get(store) : undefined
+  if (!pending) {
+    pending = new Map()
+    if (store) originals.set(store, pending)
+  }
 
   const optionsFor = (key: string) =>
     typeof options === 'function' ? options(key) : options
@@ -72,7 +75,7 @@ export function secureStoreTools(
     }
   }
 
-  return {
+  const tools: Tools = {
     'secureStore.list': {
       description:
         'The keys the app passed to secureStoreTools, each with whether it is set and its length. Keys the app protects with requireAuthentication are not read (they would prompt): they show {authRequired:true}. SecureStore cannot list keys itself: for any other key, call secureStore.get with its name. Values are not shown.',
@@ -124,4 +127,6 @@ export function secureStoreTools(
         ),
     },
   }
+  // expo-secure-store is native-only: a web store lacks the API, so the tools are off.
+  return requires('secure-store', () => typeof store?.getItemAsync === 'function', 'expo-secure-store')(tools)
 }

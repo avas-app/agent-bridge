@@ -1,3 +1,4 @@
+import { requires } from '../../core/requires'
 import type { AdoptResult, Tools } from '../../core/types'
 
 /** The MMKV surface this adapter uses. v3 has `delete`, v4 has `remove`. */
@@ -40,7 +41,7 @@ function remove(mmkv: MMKVLike, name: string, key: string) {
 }
 
 /** Read and write named MMKV instances. */
-export function mmkvTools(instances: Record<string, MMKVLike>): Tools {
+export function mmkvTools(instances: Record<string, MMKVLike> = {}): Tools {
   const get = (name: string) => {
     const mmkv = instances[name]
     if (!mmkv)
@@ -65,7 +66,7 @@ export function mmkvTools(instances: Record<string, MMKVLike>): Tools {
     rev += 1
   }
 
-  return {
+  const tools: Tools = {
     'mmkv.list': {
       description: 'Instance names.',
       run: () => Object.keys(instances),
@@ -205,4 +206,14 @@ export function mmkvTools(instances: Record<string, MMKVLike>): Tools {
       },
     },
   }
+  // react-native-mmkv is native-only: no instances (or instances without its API) means off.
+  return requires(
+    'react-native-mmkv',
+    () =>
+      Object.values(instances).length > 0 &&
+      Object.values(instances).every(
+        (m) => typeof m?.getString === 'function' && typeof m?.getAllKeys === 'function' && typeof m?.set === 'function',
+      ),
+    'react-native-mmkv',
+  )(tools)
 }

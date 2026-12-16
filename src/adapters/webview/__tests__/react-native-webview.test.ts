@@ -92,6 +92,13 @@ afterEach(() => {
   logs.stop()
 })
 
+test('is off until a WebView registers: the tools throw a clear error', () => {
+  resetWebViews()
+  expect(() => run(tools, 'webview.list')).toThrow(
+    'webview.list is not available here: needs react-native-webview',
+  )
+})
+
 describe('routing and replies', () => {
   test('a call injects one fixed script with the arguments as a JSON string, and the reply resolves it', async () => {
     const web = fakeWebView()
