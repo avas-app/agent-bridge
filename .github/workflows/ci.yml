@@ -24,6 +24,7 @@ jobs:
       android: ${{ steps.filter.outputs.android }}
       apple: ${{ steps.filter.outputs.apple }}
       metro: ${{ steps.filter.outputs.metro }}
+      web: ${{ steps.filter.outputs.web }}
     steps:
       - id: filter
         env:
@@ -31,7 +32,7 @@ jobs:
           PR: ${{ github.event.pull_request.number }}
         run: |
           if [ -z "$PR" ]; then
-            echo "android=true" >> "$GITHUB_OUTPUT"; echo "apple=true" >> "$GITHUB_OUTPUT"; echo "metro=true" >> "$GITHUB_OUTPUT"; exit 0
+            echo "android=true" >> "$GITHUB_OUTPUT"; echo "apple=true" >> "$GITHUB_OUTPUT"; echo "metro=true" >> "$GITHUB_OUTPUT"; echo "web=true" >> "$GITHUB_OUTPUT"; exit 0
           fi
           files=$(gh api "repos/$GITHUB_REPOSITORY/pulls/$PR/files" --paginate --jq '.[].filename')
           shared='^(\.github/workflows/|protocol/|src/shared/assert-absent\.ts$|src/cli/cli\.ts$|package\.json$|bun\.lock$)'
@@ -39,6 +40,7 @@ jobs:
           echo "android=$(has '^(native/android/|examples/android/|native/react-native-android/|react-native\.config\.js$|scripts/android-sms-harness/|jitpack\.yml$)')" >> "$GITHUB_OUTPUT"
           echo "metro=$(has '^(src/|tsup\.config\.|package\.json$|scripts/|examples/expo/)')" >> "$GITHUB_OUTPUT"
           echo "apple=$(has '^(native/apple/|examples/ios/|Package\.swift$)')" >> "$GITHUB_OUTPUT"
+          echo "web=$(has '^(src/hosts/web/|src/dom/|src/adapters/|src/core/|src/shared/|src/cli/(client|daemon|session)/|src/cli/flows/|src/cli/web-page/|examples/web-demo/)')" >> "$GITHUB_OUTPUT"
 
   check:
     runs-on: ubuntu-latest
@@ -48,6 +50,27 @@ jobs:
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
       - run: bun install --frozen-lockfile
       - run: bun run check
+
+  web-flow:
+    needs: changes
+    if: needs.changes.outputs.web == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
+      - run: bun install --frozen-lockfile && bun run build
+      - run: npm ci && npm run build
+        working-directory: examples/web-demo
+      # The runner's preinstalled Chrome.
+      - name: Run the demo flow on the page
+        working-directory: examples/web-demo
+        run: |
+          trap 'kill $(jobs -p) 2>/dev/null || true' EXIT
+          node ../../dist/cli.js daemon > daemon.log &
+          node server.mjs &
+          timeout 30 sh -c 'until grep -q "CLI and MCP socket" daemon.log && curl -sf http://localhost:5301 > /dev/null; do sleep 0.5; done'
+          timeout 120 node ../../dist/cli.js run flows/demo.flow.mjs --open http://localhost:5301
 
   metro-release:
     needs: changes

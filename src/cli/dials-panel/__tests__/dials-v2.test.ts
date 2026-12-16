@@ -524,6 +524,66 @@ describe('serve and sessions', () => {
     expect(got).toEqual([])
   })
 
+  test('--open gives the opened page a session and closes the browser with the panel', async () => {
+    const { got, state } = await stopRecorder('dials')
+    const started: unknown[] = []
+    let closed = 0
+    const run = dialsCommand(
+      'serve',
+      [],
+      { port: '0', open: 'http://localhost:5301' },
+      async () => {},
+      project,
+      async (flags) => {
+        started.push(flags)
+        return state
+      },
+      async () => ({ app: { deviceId: 'page-1' } as never, close: async () => void closed++ }),
+    )
+    await new Promise((r) => setTimeout(r, 200))
+    expect(closed).toBe(0)
+    process.emit('SIGTERM')
+    await run
+    expect(started).toEqual([{ transport: 'daemon', 'app-id': 'page-1', idle: '8h' }])
+    expect(got.map((r) => r.op)).toEqual(['stop'])
+    expect(closed).toBe(1)
+  })
+
+  test('--open closes the browser and fails when its session cannot start', async () => {
+    let closed = 0
+    const run = dialsCommand(
+      'serve',
+      [],
+      { port: '0', open: 'http://localhost:5301' },
+      async () => {},
+      project,
+      async () => {
+        throw new Error('no app')
+      },
+      async () => ({ app: { deviceId: 'page-1' } as never, close: async () => void closed++ }),
+    )
+    await expect(run).rejects.toThrow('no app')
+    expect(closed).toBe(1)
+  })
+
+  test('--open stops with why when the browser goes away', async () => {
+    const { got, state } = await stopRecorder('dials')
+    let die = (_why: string) => {}
+    const exited = new Promise<string>((resolve) => (die = resolve))
+    const run = dialsCommand(
+      'serve',
+      [],
+      { port: '0', open: 'http://localhost:5301' },
+      async () => {},
+      project,
+      async () => state,
+      async () => ({ app: { deviceId: 'page-1' } as never, close: async () => {}, exited }),
+    )
+    setTimeout(() => die('chrome exited (code 1)'), 100)
+    await expect(run).rejects.toThrow('The browser closed: chrome exited (code 1)')
+    expect(got.map((r) => r.op)).toEqual(['stop'])
+  })
+
   test('keeps serving when the session cannot start', async () => {
     await serve({}, async () => {
       throw new Error('no app on Metro')

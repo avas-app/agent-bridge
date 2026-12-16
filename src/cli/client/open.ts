@@ -5,7 +5,7 @@ import {
   OpenGaveUp,
   type TransportName,
 } from './connection'
-import { connectDaemon, NoDaemon, NoDaemonApp } from './daemon'
+import { connectDaemon, followDaemonApp, NoDaemon, NoDaemonApp } from './daemon'
 import { metroHost } from './discover'
 import { connectExpo } from './expo'
 
@@ -25,12 +25,14 @@ export type OpenOptions = {
   discoveryMs?: number
   /** Abort the attempt, closing any socket it opened. */
   signal?: AbortSignal
+  /** `--open`: `device` is the app's id; attach again after reloads until this aborts. */
+  follow?: AbortSignal
 }
 
 const OPEN_MS = 15_000
 
 /** Rejects when `signal` aborts, whatever `work` is doing. */
-const abortable = <T>(work: Promise<T>, signal: AbortSignal) =>
+export const abortable = <T>(work: Promise<T>, signal: AbortSignal) =>
   new Promise<T>((resolve, reject) => {
     const onAbort = () => reject(new Error('aborted'))
     signal.addEventListener('abort', onAbort, { once: true })
@@ -78,6 +80,7 @@ const daemonOnly = (pin?: AppPin) =>
 export async function openConnection(
   options: OpenOptions = {},
 ): Promise<Connection> {
+  if (options.follow && options.device) return followDaemonApp(options.device, options.follow)
   const asked = options.transport ?? 'auto'
   const want = asked === 'auto' && daemonOnly(options.pin) ? 'daemon' : asked
   let daemonNote: string | undefined
