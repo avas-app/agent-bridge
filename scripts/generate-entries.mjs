@@ -4,6 +4,7 @@
 // With --check, writes nothing and fails if package.json is stale.
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
+import { pathToFileURL } from 'node:url'
 
 import { transform } from 'esbuild'
 
@@ -45,7 +46,7 @@ if (process.env.NODE_ENV === 'production') {
 }
 `
 
-if (import.meta.url === `file://${process.argv[1]}`) {
+if (import.meta.url === pathToFileURL(process.argv[1]).href) {
   const entries = await loadEntries()
   const file = join(root, 'package.json')
   const current = readFileSync(file, 'utf8')
