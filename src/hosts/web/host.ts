@@ -1,5 +1,6 @@
 import type { Host } from '../../core/host'
 import { measureDomOrFabric } from '../../core/measure'
+import { watchSecretFields } from '../../shared/secret-field'
 import { domScreen } from './dom-screen'
 import { webRoots } from './roots'
 
@@ -9,7 +10,7 @@ const OMITTED = /^(screen\.capture|diag\.)/
 const OPEN_PARAM = 'agentBridgeOpen'
 
 type WebWindow = Pick<Window, 'innerWidth' | 'innerHeight' | 'location'> &
-  Partial<Pick<Window, 'sessionStorage' | 'name'>>
+  Partial<Pick<Window, 'document' | 'sessionStorage' | 'name'>>
 
 /** Kept in sessionStorage, so a reload that lost the parameter still reports it. */
 function readOpenId(win: WebWindow): string | undefined {
@@ -35,6 +36,7 @@ function readTabId(win: WebWindow): string | undefined {
 
 /** `win` is passed in so the host runs without a browser. */
 export function createWebHost(win: WebWindow): Host {
+  if (win.document) watchSecretFields(win.document)
   const openId = readOpenId(win)
   const tabId = openId && readTabId(win)
   return {

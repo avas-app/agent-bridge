@@ -6,7 +6,9 @@ import { appEntries, gateName, nodeEntries, noopModule } from '../entries'
 // Metro release asserts "import" but not "production", so "import" must never pick real code.
 test('an ESM entry gives its real build only to "development" bundlers outside React Native', () => {
   const exports = pkg.exports as unknown as Record<string, Record<string, string>>
-  for (const entry of appEntries.filter((e) => e.esm)) {
+  const esm = appEntries.filter((e) => e.esm)
+  expect(esm.map((e) => e.subpath)).toEqual(expect.arrayContaining(['web', 'dom']))
+  for (const entry of esm) {
     const map = exports[`./${entry.subpath}`]!
     expect(Object.keys(map)).toEqual(['types', 'react-native', 'production', 'development', 'default'])
     expect(map.default).toBe(`./dist/entries/${gateName(entry)}.cjs`)
@@ -30,7 +32,7 @@ test('no subpath is both a Node entry and an app entry', () => {
   expect(nodeEntries.filter((e) => app.has(e.subpath))).toEqual([])
 })
 
-test('the web router entries ship as ESM, so a Vite build can drop them', () => {
-  for (const subpath of ['navigation', 'history-router', 'next-router', 'react-router'])
+test('the web router and storage entries ship as ESM, so a Vite build can drop them', () => {
+  for (const subpath of ['navigation', 'history-router', 'next-router', 'react-router', 'web-storage'])
     expect(appEntries.find((e) => e.subpath === subpath)?.esm).toBeDefined()
 })

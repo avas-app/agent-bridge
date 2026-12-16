@@ -52,6 +52,10 @@ describe('the injected code', () => {
     expect(typeof bootMain).toBe('function')
   })
 
+  test('parses in an old WebView: no ?. or ??', () => {
+    expect(PAGE_BUNDLE).not.toMatch(/\?\?|\?\.(?!\d)/)
+  })
+
   test('the committed generated file is up to date (run `bun run generate`)', async () => {
     expect(PAGE_BUNDLE).toBe(await bundle())
     expect(render(PAGE_BUNDLE)).toContain('Do not edit')
@@ -335,6 +339,21 @@ describe('fill secrets', () => {
   })
 })
 
+describe('secrets typed before the first call', () => {
+  test('a password switched to text stays hidden', async () => {
+    const win = make('')
+    bootMain(win, () => {}, 'tok')
+    win.document.body.innerHTML = '<input type="password" data-testid="f">'
+    const input = win.document.querySelector('input') as unknown as HTMLInputElement
+    input.value = 'hunter2'
+    input.type = 'text'
+    await new Promise((r) => setTimeout(r, 10))
+    const snapshot = await call(win, { op: 'snapshot' })
+    expect(snapshot.ok).toBe(true)
+    expect(JSON.stringify(snapshot)).not.toContain('hunter2')
+  })
+})
+
 describe('settle in iframes', () => {
   test('waits for changes inside a same-origin iframe', async () => {
     const win = make('<button data-testid="go">Go</button><iframe id="f"></iframe>')
@@ -402,5 +421,17 @@ describe('bootMain', () => {
     ])
     expect(sent).not.toContain('twice')
     expect(sent.at(-1)).toMatchObject({ kind: 'state', state: 'navigated', url: `${ORIGIN}/next` })
+  })
+})
+
+describe('refs across injected calls', () => {
+  test('a ref from one call resolves in the next, and goes stale after a new snapshot', async () => {
+    const win = make('<button>Pay</button><input type="text" name="otp" value="123456">')
+    const first = (await call(win, { op: 'snapshot' })).result.elements
+    expect(first[1]).toMatchObject({ value: '[hidden]' })
+    const ref = first[0].ref as string
+    expect((await call(win, { op: 'press', target: ref })).result.element).toMatchObject({ text: 'Pay', ref })
+    await call(win, { op: 'snapshot' })
+    expect((await call(win, { op: 'press', target: ref })).error).toContain(`Ref ${ref} is stale or unknown`)
   })
 })

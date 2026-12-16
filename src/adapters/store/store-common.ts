@@ -184,3 +184,88 @@ export function warnUnknownRedact(
     console.warn(`[agent-bridge] ${adapter} redact key "${key}" matches no ${adapter === 'redux' ? 'slice' : 'atom'}, so it hides nothing. Known: ${known.join(', ')}`)
   }
 }
+
+/** A value from before the agent's first write to it, and what the agent left there. */
+export type Entry = {
+  original: unknown
+  after: unknown
+  // Writes in flight and started, for stores whose writes can overlap a restore.
+  writing?: number
+  writes?: number
+}
+
+/** One restorable value: a Jotai atom, or a key of a store. */
+export type Cell = {
+  get: () => unknown
+  set: (value: unknown) => unknown
+}
+
+export const same = (a: unknown, b: unknown) => {
+  if (Object.is(a, b)) return true
+  // JSON would print a symbol and undefined alike.
+  if (typeof a === 'symbol' || typeof b === 'symbol') return false
+  try {
+    return JSON.stringify(a) === JSON.stringify(b)
+  } catch {
+    return false
+  }
+}
+
+/**
+ * Puts the changed values back, newest first. One the app changed since the
+ * agent did is left alone (`skipped`); one that can't be set back, or is still
+ * being written, stays pending.
+ */
+export async function restoreCells(
+  entries: Map<string, Entry>,
+  cell: (name: string) => Cell | string,
+): Promise<{ done: string[]; skipped: string[]; failed: string[] }> {
+  const done: string[] = []
+  const skipped: string[] = []
+  const failed: string[] = []
+  for (const [name, e] of [...entries].reverse()) {
+    const target = cell(name)
+    if (typeof target === 'string') {
+      failed.push(`${name} (${target})`)
+      continue
+    }
+    const writes = e.writes
+    const busy = () => {
+      const found = !!e.writing || e.writes !== writes
+      if (found) failed.push(`${name} (being written)`)
+      return found
+    }
+    if (busy()) continue
+    try {
+      const current = await target.get()
+      if (busy()) continue
+      if (!same(current, e.after)) {
+        entries.delete(name)
+        skipped.push(name)
+        continue
+      }
+      await target.set(e.original)
+      if (busy()) continue
+      if (!same(await target.get(), e.original)) {
+        failed.push(`${name} (the write did not change it back)`)
+        continue
+      }
+      entries.delete(name)
+      done.push(name)
+    } catch (err) {
+      failed.push(`${name} (${err instanceof Error ? err.message : String(err)})`)
+    }
+  }
+  return { done, skipped, failed }
+}
+
+export function describeCells(
+  { done, skipped, failed }: { done: string[]; skipped: string[]; failed: string[] },
+  what: string,
+): string[] | { restored: string[]; skipped: string[] } {
+  if (failed.length)
+    throw new Error(
+      `Could not restore ${failed.join(', ')}. Restored: ${done.join(', ') || 'none'}. The snapshots of the failed ${what} are kept.`,
+    )
+  return skipped.length ? { restored: done, skipped } : done
+}
