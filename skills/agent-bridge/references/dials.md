@@ -59,7 +59,7 @@ export function AgentBridge() {
 - Vite and Next.js (webpack or Turbopack) need no plugin, Babel step or config. The React Compiler is optional; with it, use the `dial.use*` names. Production builds get the empty stub.
 - In Next.js, render `<AgentBridge />` from a client component (`'use client'`).
 - A page has no built-in screenshot, so give the panel `--screenshot-cmd`.
-- The panel needs a bridge session with the page: run `agent-bridge daemon`, open the page, then `agent-bridge session start`.
+- The panel needs a bridge session with the page: run `agent-bridge daemon`, open the page, then `agent-bridge session start`. Or `agent-bridge dials serve --open <url>`, which opens the page in a headless browser (`--headed` shows it) and needs only the daemon.
 
 ## Put dials in the code
 
