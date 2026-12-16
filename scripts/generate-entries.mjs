@@ -46,7 +46,17 @@ ${(entry.gateComment ?? [
 ])
   .map((line) => `// ${line}`)
   .join('\n')}
-if (process.env.NODE_ENV === 'production') {
+// Reading NODE_ENV throws where nothing defines it or \`process\`. A define leaves a plain string here.
+let unknown = false
+try {
+  process.env.NODE_ENV
+} catch {
+  unknown = true
+}
+
+if (unknown) {
+  module.exports = require('../${noopModule(entry.module)}.cjs')
+} else if (process.env.NODE_ENV === 'production') {
   module.exports = require('../${noopModule(entry.module)}.cjs')
 } else {
   module.exports = require('../${entry.module}.cjs')

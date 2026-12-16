@@ -79,4 +79,15 @@ The MCP server hands it to the agent as an image. `agent-bridge call` writes it 
 
 ## Release builds
 
-The entry's `production` export condition gives an empty stub and its `development` condition the ESM build. Vite and webpack (Next.js included, on Turbopack too) set them by themselves. A bundler that sets neither gets the CommonJS file, which picks by `process.env.NODE_ENV`: pass the condition (esbuild `--conditions=development` or `production`, Bun.build `conditions`, Rollup's node-resolve `exportConditions`) or define `NODE_ENV`. Check the output with `agent-bridge assert-absent dist/assets/*.js` (Vite) or `$(find .next/static -name "*.js")` (Next.js). [examples/web](../examples/web) is a working page, and [examples/web-demo](../examples/web-demo) runs [the benchmark](benchmarks.md#web-pages) on one.
+The entry's `production` export condition gives an empty stub and its `development` condition the ESM build. Vite and webpack set one of them by themselves (Next.js too, on either bundler; webpack's `mode: 'none'` counts as `production`). Rollup's node-resolve sets one from the `NODE_ENV` environment variable, and picks `production` when it is unset, so run a dev build with `NODE_ENV=development`.
+
+A bundler that sets neither, such as esbuild or Bun.build, gets the CommonJS file and has to do one of these:
+
+- pass the condition: esbuild `--conditions=production` (or `development`), Bun.build `conditions: ['production']`;
+- replace `process.env.NODE_ENV`: esbuild `--define:process.env.NODE_ENV='"production"'`, Rollup `@rollup/plugin-replace`. `bun build` replaces it with `development` unless told otherwise.
+
+With neither, a page that has no `process` gets the stub, but the bridge's code is still in the bundle.
+
+In a React Native or Expo app, never add `development` or `production` to Metro's `unstable_conditionNames`: it makes `/web` skip the release gate.
+
+Check the output with `agent-bridge assert-absent dist/assets/*.js` (Vite) or `$(find .next/static -name "*.js")` (Next.js). [examples/web](../examples/web) is a working page, and [examples/web-demo](../examples/web-demo) runs [the benchmark](benchmarks.md#web-pages) on one.

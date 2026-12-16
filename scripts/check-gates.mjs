@@ -21,8 +21,8 @@ const exportNames = (cjsText) => {
 for (const gate of readdirSync('dist/entries')) {
   const text = readFileSync(`dist/entries/${gate}`, 'utf8')
   const [noop, real] = [
-    ...text.matchAll(/require\('\.\.\/([^']+)'\)/g),
-  ].map((m) => `dist/${m[1]}`)
+    ...new Set([...text.matchAll(/require\('\.\.\/([^']+)'\)/g)].map((m) => `dist/${m[1]}`)),
+  ]
   if (!noop || !real) {
     problems.push(
       `${gate}: expected a production branch and a development branch`,

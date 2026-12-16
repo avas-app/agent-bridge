@@ -1,6 +1,6 @@
 // Release-bundles the Expo example with every public app entry imported, then checks that Metro
 // picked only gates and stubs. Needs `bun run build` and `npm ci` in example/.
-import { execFileSync } from 'node:child_process'
+import { execFileSync, spawn } from 'node:child_process'
 import { readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 
@@ -27,6 +27,31 @@ const manifest = join(app, 'package.json')
 const original = readFileSync(manifest, 'utf8')
 const problems = []
 
+const restore = () => {
+  writeFileSync(manifest, original)
+  rmSync(probe, { force: true })
+}
+
+// The export runs async, in its own process group: a signal handler can't run during execFileSync.
+let exporting
+for (const signal of ['SIGINT', 'SIGTERM', 'SIGHUP'])
+  process.on(signal, () => {
+    if (exporting) process.kill(-exporting.pid, 'SIGKILL')
+    restore()
+    process.exit(1)
+  })
+
+const run = (command, args) =>
+  new Promise((done, fail) => {
+    exporting = spawn(command, args, { cwd: app, stdio: 'inherit', detached: true })
+    exporting.on('error', fail)
+    exporting.on('exit', (code) => {
+      exporting = undefined
+      if (code === 0) done()
+      else fail(new Error(`${command} ${args.join(' ')} exited with ${code}`))
+    })
+  })
+
 try {
   const specifiers = appEntries.map((e) => (e.subpath ? `${name}/${e.subpath}` : name))
   writeFileSync(
@@ -39,11 +64,7 @@ try {
   for (const platform of platforms) {
     const out = join(app, 'dist', `metro-release-${platform}`)
     rmSync(out, { recursive: true, force: true })
-    execFileSync(
-      'npx',
-      ['expo', 'export', '--platform', platform, '--output-dir', out, '--source-maps', '--no-bytecode', '--clear'],
-      { cwd: app, stdio: 'inherit' },
-    )
+    await run('npx', ['expo', 'export', '--platform', platform, '--output-dir', out, '--source-maps', '--no-bytecode', '--clear'])
     const files = filesUnder(out)
     const bundles = files.filter((f) => f.endsWith('.js'))
     const sources = files
@@ -62,8 +83,7 @@ try {
     }
   }
 } finally {
-  writeFileSync(manifest, original)
-  rmSync(probe, { force: true })
+  restore()
 }
 
 if (problems.length) {

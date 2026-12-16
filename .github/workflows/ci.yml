@@ -37,7 +37,7 @@ jobs:
           shared='^(\.github/workflows/|protocol/|src/shared/assert-absent\.ts$|src/cli/cli\.ts$|package\.json$|bun\.lock$)'
           has() { echo "$files" | grep -Eq "$1|$shared" && echo true || echo false; }
           echo "android=$(has '^(native/android/|examples/android/|android/|scripts/android-sms-harness/|jitpack\.yml$)')" >> "$GITHUB_OUTPUT"
-          echo "metro=$(has '^(example/|src/entries\.ts$|scripts/(generate-entries|check-gates|check-metro-release)\.mjs$)')" >> "$GITHUB_OUTPUT"
+          echo "metro=$(has '^(src/|tsup\.config\.|package\.json$|scripts/|example/)')" >> "$GITHUB_OUTPUT"
           echo "apple=$(has '^(native/apple/|examples/ios/|Package\.swift$)')" >> "$GITHUB_OUTPUT"
 
   check:
