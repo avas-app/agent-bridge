@@ -21,19 +21,17 @@ const READY: Record<string, number> = { connecting: 0, open: 1, closed: 2 }
  * handlers. Calling it again is free.
  */
 export const eventSourceTools = realtimeAdapter<EventSourceLike, EventSourceToolsOptions>(
-  (source, options = {}) => {
-    // React Native has no EventSource; the tools stay empty rather than break.
-    if (typeof EventSource === 'undefined') return { tools: {} }
-    return installEventTarget(source, options, {
+  (source, options = {}) =>
+    installEventTarget(source, options, {
       message: (type) => type !== 'open' && type !== 'error',
       state: (readyState) => (readyState === 0 ? 'connecting' : readyState === 1 ? 'open' : 'closed'),
       readyState: (state) => READY[state] ?? 2,
       states: STATES,
-      event: (state) => (state === 'open' ? 'open' : undefined),
+      event: (state) => (state === 'open' ? 'open' : state === 'closed' ? 'error' : undefined),
       fields: () => ({}),
+      messageFields: { lastEventId: '' },
       props: { onmessage: 'message', onopen: 'open', onerror: 'error' },
       usage:
         'EventSource: [event, message] where event is the event name ("message" or a named event); a string goes as is, anything else is JSON.',
-    })
-  },
+    }),
 )

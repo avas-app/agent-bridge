@@ -19,7 +19,9 @@ export type RealtimeConnection = {
    * Show `state` to the app instead of the real one, as if the client had
    * moved there from `previous`. `null` goes back to the real state.
    */
-  fake: (state: string | null, previous: string) => void
+  fake: (state: string | null, previous: string, details?: Record<string, unknown>) => void
+  /** Appended to `realtime.connection`'s description. */
+  usage?: string
   /** States the agent may pick, for error messages. */
   states?: readonly string[]
   /** The state in which real messages flow. Defaults to "connected". */
@@ -214,7 +216,11 @@ export function createRealtimeTap<M = unknown>(
     return { muted: [...mutes.keys()] }
   }
 
-  function setConnection(conn: RealtimeConnection, state: string | null) {
+  function setConnection(
+    conn: RealtimeConnection,
+    state: string | null,
+    details?: Record<string, unknown>,
+  ) {
     const shown = faked ?? conn.state()
     if (state !== null && typeof state !== 'string')
       throw new Error('Pass a state such as "disconnected", or null for the real one')
@@ -224,7 +230,8 @@ export function createRealtimeTap<M = unknown>(
       )
     if (state === faked) return
     faked = state
-    conn.fake(state, shown)
+    if (details) conn.fake(state, shown, details)
+    else conn.fake(state, shown)
   }
 
   const tools: Tools = {
@@ -320,9 +327,9 @@ export function createRealtimeTap<M = unknown>(
 
   if (connection)
     tools[`${ns}.connection`] = {
-      description: `The connection state, or fake one: [state] shows the app that state${connection.states ? ` (${connection.states.join(', ')})` : ''} and drops real messages unless it is "${live}"; [null] goes back to the real one.`,
-      run: (...args: [(string | null)?]) => {
-        if (args.length) setConnection(connection, args[0] ?? null)
+      description: `The connection state, or fake one: [state] shows the app that state${connection.states ? ` (${connection.states.join(', ')})` : ''} and drops real messages unless it is "${live}"; [null] goes back to the real one.${connection.usage ? ` ${connection.usage}` : ''}`,
+      run: (...args: [(string | null)?, Record<string, unknown>?]) => {
+        if (args.length) setConnection(connection, args[0] ?? null, args[1])
         return { state: faked ?? connection.state(), real: connection.state(), faked: faked !== null }
       },
     }

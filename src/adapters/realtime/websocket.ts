@@ -26,7 +26,10 @@ export const webSocketTools = realtimeAdapter<WebSocketLike, WebSocketToolsOptio
       readyState: (state) => STATES.indexOf(state as (typeof STATES)[number]),
       states: STATES,
       event: (state) => (state === 'open' ? 'open' : state === 'closed' ? 'close' : undefined),
-      fields: (event) => (event === 'close' ? { code: 1000, reason: '', wasClean: true } : {}),
+      fields: (event, { code = 1000, reason = '', wasClean = code !== 1006 }) =>
+        event === 'close' ? { code, reason, wasClean } : {},
+      connectionUsage:
+        'WebSocket: ["closed", { code?, reason?, wasClean? }] sets the close event (default 1000, clean).',
       props: { onmessage: 'message', onopen: 'open', onclose: 'close', onerror: 'error' },
       usage:
         'WebSocket: [event, message] with event "message"; a string goes as is, anything else is JSON.',

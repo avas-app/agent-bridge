@@ -1,3 +1,4 @@
+import type { Tools } from '../../core/types'
 import {
   createRealtimeTap,
   type MessageSummary,
@@ -7,10 +8,12 @@ import {
 
 // oxlint-disable-next-line no-explicit-any -- WebSocket and EventSource handlers take any event
 type Handler = (event: any) => void
+type Listener = Handler | { handleEvent: Handler }
 
 /** The part of a WebSocket or EventSource this adapter uses. */
 export type EventTargetLike = {
   readyState?: number
+  url?: string
   send?(data: unknown): void
   addEventListener(type: string, listener: Handler, options?: unknown): void
   removeEventListener(type: string, listener: Handler, options?: unknown): void
@@ -21,7 +24,14 @@ export type EventTargetLike = {
 }
 
 /** What `realtime.emit` delivers: a MessageEvent-shaped object. */
-export type MessageEventLike = { type: string; data: unknown }
+export type MessageEventLike = {
+  type: string
+  data: unknown
+  origin?: string
+  lastEventId?: string
+  target?: unknown
+  currentTarget?: unknown
+}
 
 export type EventTargetToolsOptions = {
   /** Tool name prefix. Defaults to "realtime". */
@@ -41,20 +51,27 @@ export type EventTargetConfig = {
   states: readonly string[]
   /** The event the app sees when it becomes `state`, if any. */
   event: (state: string) => string | undefined
-  /** Fields of the fake event for `event`, e.g. a close code. */
-  fields: (event: string) => Record<string, unknown>
+  /** Fields of the fake event for `event`, e.g. a close code, with what the agent passed. */
+  fields: (event: string, details: Record<string, unknown>) => Record<string, unknown>
   /** The on* properties the app may set, and the event type each one is for. */
   props: Record<string, string>
+  /** Extra fields of a fake message event. */
+  messageFields?: Record<string, unknown>
   /** Appended to `realtime.emit`'s description. */
   usage: string
+  /** Appended to `realtime.connection`'s description. */
+  connectionUsage?: string
 }
 
 // WebSocket.send takes a string; anything else is JSON, as realtime.emit says.
 const encode = (value: unknown): string =>
   typeof value === 'string' ? value : value === undefined ? '' : JSON.stringify(value)
 
-// A JSON object or array in a payload is shown parsed, so credential keys redact.
-const asJson = (data: unknown): unknown => {
+// Binary data is named, not kept. A JSON object or array is shown parsed, so credential keys redact.
+const readable = (data: unknown): unknown => {
+  if (typeof Blob !== 'undefined' && data instanceof Blob) return `<Blob ${data.size} bytes>`
+  if (data instanceof ArrayBuffer || ArrayBuffer.isView(data))
+    return `<${data.constructor.name} ${data.byteLength} bytes>`
   if (typeof data !== 'string') return data
   const text = data.trim()
   if (!text.startsWith('{') && !text.startsWith('[')) return data
@@ -65,168 +82,285 @@ const asJson = (data: unknown): unknown => {
   }
 }
 
-const defaultDescribe = (message: MessageEventLike): MessageSummary => ({ data: asJson(message.data) })
+const defaultDescribe = (message: MessageEventLike): MessageSummary => ({ data: readable(message.data) })
 
-type Tracked = {
-  /** What is registered on the real target: the tap's listener, or the app's own. */
-  registered: Handler
-  unsubscribe?: () => void
-  viaProperty?: boolean
+const findDescriptor = (target: object, key: string): PropertyDescriptor | undefined => {
+  for (let o: object | null = target; o; o = Object.getPrototypeOf(o)) {
+    const found = Object.getOwnPropertyDescriptor(o, key)
+    if (found) return found
+  }
+  return undefined
+}
+
+const captureOf = (options: unknown) =>
+  typeof options === 'boolean' ? options : Boolean((options as { capture?: boolean })?.capture)
+
+type Entry = {
+  type: string
+  /** The app's listener, or the prop name for an on* handler. */
+  key: unknown
+  capture: boolean
+  /** What is registered on the target in its place. */
+  wrapper: Handler
+  call: Handler
+  drop: () => void
+}
+
+// Present in every tool set, so the agent gets told why rather than finding nothing.
+function unusableTools(namespace: string): Tools {
+  const { tools } = createRealtimeTap({ namespace })
+  const fail = () => {
+    throw new Error(
+      `${namespace}: the socket or event source passed to the adapter has no addEventListener/removeEventListener, so it can't be tapped. Pass the instance itself.`,
+    )
+  }
+  for (const [name, tool] of Object.entries(tools))
+    tools[name] = { ...(tool as object), pending: undefined, run: name.endsWith('.restore') ? () => ({}) : fail }
+  return tools
 }
 
 /**
  * Patches a WebSocket or EventSource instance so an agent can see its messages,
- * fake incoming ones and fake the connection. `realtime.restore` puts the
- * instance back: the handlers, `send` and `readyState` it had before.
+ * fake incoming ones and fake the connection. Each listener is wrapped as it is
+ * added and stays where the app put it; after `realtime.restore` the wrappers
+ * only call through, until the next `realtime.*` call.
  */
 export function installEventTarget(
   target: EventTargetLike,
   options: EventTargetToolsOptions,
   config: EventTargetConfig,
-): RealtimeTap<MessageEventLike> {
-  const methods = target as Record<string, unknown>
+): Pick<RealtimeTap<MessageEventLike>, 'tools'> {
+  if (
+    typeof target?.addEventListener !== 'function' ||
+    typeof target.removeEventListener !== 'function'
+  )
+    return { tools: unusableTools(options.namespace ?? 'realtime') }
+
+  const methods = target as unknown as Record<string, unknown>
   const add = target.addEventListener
   const remove = target.removeEventListener
   const realSend = target.send
+  const sendOwn = Object.getOwnPropertyDescriptor(target, 'send')
+  const entries: Entry[] = []
+  let active = false
 
-  const listeners = new Map<string, Map<Handler, Tracked>>()
-  const lifecycle = new Map<string, Set<Handler>>()
+  // Where the library keeps readyState decides how the real value is read while faked.
+  const readyOwn = Object.getOwnPropertyDescriptor(target, 'readyState')
+  const readyFound = findDescriptor(target, 'readyState')
+  let real = 0
+  let faked: string | null = null
 
-  const realState = () => (typeof target.readyState === 'number' ? target.readyState : 0)
-
-  const fire = (event: string) => {
-    const payload = { type: event, ...config.fields(event) }
-    for (const handler of [...(lifecycle.get(event) ?? [])]) handler(payload)
+  const realState = (): number => {
+    if (faked === null) return target.readyState ?? 0
+    if (readyFound?.get) return readyFound.get.call(target) as number
+    return real
   }
 
-  const readyOwn = Object.getOwnPropertyDescriptor(target, 'readyState')
-  let real = realState()
-  let faked: string | null = null
-  let overridden = false
-
   const overrideReadyState = (on: boolean) => {
-    if (on === overridden) return
-    overridden = on
     if (on) {
       real = realState()
       Object.defineProperty(target, 'readyState', {
         configurable: true,
         enumerable: true,
         get: () => config.readyState(faked as string),
+        set: (value: number) => {
+          real = value
+          readyOwn?.set?.call(target, value)
+        },
       })
-    } else if (readyOwn) Object.defineProperty(target, 'readyState', readyOwn)
-    else delete methods.readyState
+    } else if (!readyOwn) delete methods.readyState
+    else
+      Object.defineProperty(
+        target,
+        'readyState',
+        readyOwn.get ? readyOwn : { ...readyOwn, value: real },
+      )
   }
 
+  const origin = () => /^[a-z]+:\/\/[^/?#]+/i.exec(String(target.url ?? ''))?.[0] ?? ''
+  const eventFor = (type: string, fields: Record<string, unknown>) => ({
+    type,
+    target,
+    currentTarget: target,
+    ...fields,
+  })
+
   const connection: RealtimeConnection = {
-    state: () => (faked === null ? config.state(realState()) : config.state(real)),
+    state: () => config.state(realState()),
     states: config.states,
     live: 'open',
-    fake: (state, previous) => {
-      faked = state
-      overrideReadyState(state !== null)
-      const now = state ?? config.state(real)
+    usage: config.connectionUsage,
+    fake: (state, previous, details = {}) => {
+      if (state === null) {
+        if (faked === null) return
+        const last = realState()
+        faked = null
+        real = last
+        overrideReadyState(false)
+      } else {
+        if (faked === null) overrideReadyState(true)
+        faked = state
+      }
+      const now = state ?? config.state(realState())
       if (now === previous) return
-      const event = config.event(now)
-      if (event) fire(event)
+      const type = config.event(now)
+      if (!type) return
+      const event = eventFor(type, config.fields(type, state === null ? {} : details))
+      for (const entry of entries.filter((e) => e.type === type)) entry.call(event)
     },
   }
 
   const tap = createRealtimeTap<MessageEventLike>({
     namespace: options.namespace,
     describe: options.describe ?? defaultDescribe,
-    toMessage: (values, { channel }) => ({ type: channel, data: encode(values[0]) }),
+    toMessage: (values, { channel }) =>
+      eventFor(channel, {
+        data: encode(values[0]),
+        origin: origin(),
+        ...config.messageFields,
+      }) as unknown as MessageEventLike,
     emitUsage: config.usage,
     connection,
-    onRestore: () => uninstall(),
+    onRestore: () => disarm(),
   })
 
-  function addListener(type: string, listener: Handler, viaProperty = false) {
-    let tracked = listeners.get(type)
-    if (!tracked) listeners.set(type, (tracked = new Map()))
-    if (config.message(type)) {
-      const wrapped = tap.wrap(type, (message) => listener(message))
-      add.call(target, type, wrapped.listener)
-      tracked.set(listener, { registered: wrapped.listener, unsubscribe: wrapped.unsubscribe, viaProperty })
-    } else {
-      add.call(target, type, listener)
-      const handlers = lifecycle.get(type) ?? new Set<Handler>()
-      handlers.add(listener)
-      lifecycle.set(type, handlers)
-      tracked.set(listener, { registered: listener, viaProperty })
+  const find = (type: string, key: unknown, capture: boolean) =>
+    entries.find((e) => e.type === type && e.key === key && e.capture === capture)
+
+  function track(
+    type: string,
+    key: unknown,
+    invoke: Handler,
+    { capture = false, once = false, native = true, nativeOptions = undefined as unknown, signal = undefined as AbortSignal | undefined } = {},
+  ) {
+    let tapped: ReturnType<typeof tap.wrap> | undefined
+    const call: Handler = (event) => {
+      // Done here, not natively, so a muted message doesn't use up the listener.
+      if (once) {
+        if (!entries.includes(entry)) return
+        entry.drop()
+      }
+      invoke(event)
     }
+    const entry: Entry = {
+      type,
+      key,
+      capture,
+      call,
+      wrapper: (event) => (active && tapped ? tapped.listener(event) : call(event)),
+      drop: () => {
+        const at = entries.indexOf(entry)
+        if (at < 0) return
+        entries.splice(at, 1)
+        tapped?.unsubscribe()
+        signal?.removeEventListener('abort', entry.drop)
+        if (native) remove.call(target, type, entry.wrapper, capture)
+      },
+    }
+    if (config.message(type)) tapped = tap.wrap(type, call)
+    entries.push(entry)
+    signal?.addEventListener('abort', entry.drop, { once: true })
+    if (native) add.call(target, type, entry.wrapper, nativeOptions)
+    return entry
   }
 
-  function removeListener(type: string, listener: Handler) {
-    const tracked = listeners.get(type)?.get(listener)
-    if (!tracked) return remove.call(target, type, listener)
-    listeners.get(type)!.delete(listener)
-    tracked.unsubscribe?.()
-    remove.call(target, type, tracked.registered)
-    if (!config.message(type)) lifecycle.get(type)?.delete(listener)
+  methods.addEventListener = function (type: string, listener: Listener, opts?: unknown) {
+    const object = typeof listener === 'object' && listener !== null
+    if (typeof listener !== 'function' && !object)
+      return add.call(target, type, listener as unknown as Handler, opts)
+    const settings = (typeof opts === 'object' && opts) as
+      | { once?: boolean; signal?: AbortSignal }
+      | false
+    const signal = (settings && settings.signal) || undefined
+    const capture = captureOf(opts)
+    if (signal?.aborted || find(type, listener, capture)) return
+    track(
+      type,
+      listener,
+      (event) =>
+        typeof listener === 'function'
+          ? listener.call(target, event)
+          : listener.handleEvent?.call(listener, event),
+      {
+        capture,
+        signal,
+        once: Boolean(settings && settings.once),
+        nativeOptions: settings ? { ...settings, once: false } : opts,
+      },
+    )
+  }
+  methods.removeEventListener = function (type: string, listener: Listener, opts?: unknown) {
+    const entry = find(type, listener, captureOf(opts))
+    if (entry) entry.drop()
+    else remove.call(target, type, listener as Handler, opts)
   }
 
-  methods.addEventListener = function (type: string, listener: Handler, opts?: unknown) {
-    if (typeof listener !== 'function') return add.call(target, type, listener, opts)
-    return addListener(type, listener)
-  }
-  methods.removeEventListener = function (type: string, listener: Handler, opts?: unknown) {
-    if (typeof listener !== 'function') return remove.call(target, type, listener, opts)
-    return removeListener(type, listener)
-  }
-
-  if (typeof realSend === 'function')
-    methods.send = function (this: unknown, data: unknown) {
-      tap.sent('message', { data: asJson(data) })
-      return realSend.call(target, data)
+  // react-native-sse's own remove-all would otherwise leave entries that block a re-add.
+  const removeAll = methods.removeAllEventListeners as ((type?: string) => void) | undefined
+  if (typeof removeAll === 'function')
+    methods.removeAllEventListeners = function (type?: string) {
+      for (const entry of [...entries]) if (!type || entry.type === type) entry.drop()
+      return removeAll.call(target, type)
     }
 
-  const propOwn = new Map<string, PropertyDescriptor | undefined>()
-  const propFns = new Map<string, Handler>()
   for (const [prop, type] of Object.entries(config.props)) {
-    const own = Object.getOwnPropertyDescriptor(target, prop)
-    propOwn.set(prop, own)
+    if (!(prop in target)) continue
+    // A native accessor dispatches on its own; a plain field is read and called by the library.
+    const native = Boolean(findDescriptor(target, prop)?.set)
+    let handler: Handler | null = null
+    let entry: Entry | undefined
+    const set = (value: unknown) => {
+      handler = typeof value === 'function' ? (value as Handler) : null
+      if (!handler) {
+        entry?.drop()
+        entry = undefined
+      } else
+        entry ??= track(type, prop, (event) => handler?.call(target, event), { native })
+    }
     const initial = methods[prop]
-    if (typeof initial === 'function') propFns.set(prop, initial as Handler)
+    if (native) methods[prop] = null
     Object.defineProperty(target, prop, {
       configurable: true,
-      enumerable: own?.enumerable ?? true,
-      get: () => propFns.get(prop) ?? null,
+      enumerable: true,
+      get: () => (native || !entry ? handler : entry.wrapper),
       set: (value: unknown) => {
-        const previous = propFns.get(prop)
-        if (previous) removeListener(type, previous)
-        if (typeof value === 'function') {
-          propFns.set(prop, value as Handler)
-          addListener(type, value as Handler, true)
-        } else propFns.delete(prop)
+        if (!entry || value !== entry.wrapper) set(value)
       },
     })
+    set(initial)
   }
 
-  function uninstall() {
-    const keep: Array<[string, Handler]> = []
-    for (const [type, tracked] of listeners)
-      for (const [listener, entry] of tracked) {
-        entry.unsubscribe?.()
-        remove.call(target, type, entry.registered)
-        if (!entry.viaProperty) keep.push([type, listener])
-      }
-    listeners.clear()
-    lifecycle.clear()
-    for (const [prop] of Object.entries(config.props)) {
-      const fn = propFns.get(prop)
-      const own = propOwn.get(prop)
-      if (own) Object.defineProperty(target, prop, own)
-      else delete methods[prop]
-      if (fn) methods[prop] = fn
-    }
-    propFns.clear()
-    for (const [type, listener] of keep) add.call(target, type, listener)
-    methods.addEventListener = add
-    methods.removeEventListener = remove
-    if (typeof realSend === 'function') methods.send = realSend
-    overrideReadyState(false)
+  const send = function (data: unknown) {
+    tap.sent('message', { data: readable(data) })
+    return realSend!.call(target, data)
   }
 
-  return tap
+  function arm() {
+    active = true
+    if (typeof realSend === 'function') methods.send = send
+  }
+
+  function disarm() {
+    active = false
+    if (methods.send !== send) return
+    if (sendOwn) Object.defineProperty(target, 'send', sendOwn)
+    else delete methods.send
+  }
+
+  arm()
+
+  const tools: Tools = {}
+  for (const [name, tool] of Object.entries(tap.tools)) {
+    const definition = tool as Extract<typeof tool, object>
+    tools[name] = name.endsWith('.restore')
+      ? definition
+      : {
+          ...definition,
+          run: (...args: unknown[]) => {
+            arm()
+            return definition.run(...args)
+          },
+        }
+  }
+  return { tools }
 }
