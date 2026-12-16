@@ -179,6 +179,27 @@ describe('createRealtimeTap', () => {
     expect(run(tools, 'realtime.log')).toEqual([])
   })
 
+  test('redacts received and sent payloads unless full, and logs strings as they are', () => {
+    const { client, tap, tools, subscribe } = setup()
+    subscribe('chat', mock())
+    client.deliver('chat', { event: 'auth', payload: { token: 'x', ok: 1 } })
+    tap.sent('chat', { event: 'auth', data: { password: 'pw', ok: 2 } })
+
+    expect(run(tools, 'realtime.log')).toEqual([
+      expect.objectContaining({ data: { password: '[redacted]', ok: 2 }, sent: true }),
+      expect.objectContaining({ data: { token: '[redacted]', ok: 1 } }),
+    ])
+    expect(run(tools, 'realtime.log', { full: true })).toEqual([
+      expect.objectContaining({ data: { password: 'pw', ok: 2 } }),
+      expect.objectContaining({ data: { token: 'x', ok: 1 } }),
+    ])
+
+    client.deliver('chat', { event: 'note', payload: 'token=abc' })
+    expect(run(tools, 'realtime.log', { limit: 1 })).toEqual([
+      expect.objectContaining({ data: 'token=abc' }),
+    ])
+  })
+
   test('namespace renames the tools', () => {
     const { tools } = setup({ namespace: 'chat' })
     expect(Object.keys(tools).sort()).toEqual([

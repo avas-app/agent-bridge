@@ -24,6 +24,7 @@ const SKIP_END = '<!-- agent:skip:end -->'
 
 /** reference file under references/ -> source page under docs/. */
 export const references = [
+  ['adapters.md', 'docs/adapters.md'],
   ['device.md', 'docs/device-events.md'],
   ['dials.md', 'docs/dials.md'],
   ['diagnostics.md', 'docs/agents/diagnostics.md'],

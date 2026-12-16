@@ -18,6 +18,33 @@
 | `@avasapp/agent-bridge/device` | `device.openUrl` `appState` `offline` `notification` `setTime` `sms` `restore` | see [Device events](device-events.md) |
 | `@avasapp/agent-bridge/realtime` | `realtime.channels` `log` `emit` `mute` `unmute` `restore` | two lines in your own subscribe function |
 
+<!-- agent:start -->
+
+## Where each adapter works
+
+An adapter that can't run somewhere warns once in the console
+(`agent-bridge: <adapter> needs <needs>; its tools are off here`) and its tools
+throw (`<tool> is not available here: needs <needs>`) instead of failing quietly.
+`*.restore` tools never throw for that, so `bridge.restore` stays clean.
+The check is for the API an adapter needs, not the platform. An app can guard
+its own tools the same way with `requires` from the package root.
+
+| Adapter | React Native | Expo web (react-native-web) | Web page |
+| --- | --- | --- | --- |
+| `tanstack-query`, `zustand`, `redux`, `jotai` | yes | yes | yes |
+| `async-storage` | yes | yes | yes (pass a web storage) |
+| `network`, `realtime`, `ably`, `socket.io` | yes | yes | yes |
+| `device.offline`, `device.setTime`, `device.restore` | yes | yes | yes (`offline` with NetInfo needs React Native) |
+| `device.openUrl`, `device.appState` | yes | yes | no |
+| `device.notification`, `device.sms` | yes | needs the native module | no |
+| `react-native-mmkv` | yes | yes (v3+ web build, localStorage) | yes |
+| `secure-store` | yes | no | no |
+| `react-native-webview` | yes | no WebViews yet | no WebViews yet |
+| `expo-router` | yes | yes | no |
+| `react-navigation` | yes | yes | no |
+
+<!-- agent:end -->
+
 **Redux and Jotai.** They have their own prefixes (`redux.*`, `jotai.*`), so mounting them next to `storeTools` never clashes with `store.*`, and each has its own snapshot and `restore`. Both snapshot on the agent's first change (`redux.set`/`redux.dispatch`, `jotai.set`), `bridge.restore` puts it back, `*.commit` drops a snapshot, and `bridge.pending` shows what a restore would change. `redact` is by slice or atom name: `{ auth: ['token', 'user.phone'] }`, `{ session: true }` for a whole slice or atom, or a hook `(name, path, value)` that is also called for the whole value with path `''`.
 
 `reduxTools(store, { redact })` works with `configureStore` or `createStore`. `redux.get` reads the whole state or a path from a slice (`redux.get auth user.name`, with `{pick}` and `{keys}` as in `store.get`). `redux.dispatch '{"type":"cart/add","payload":"apple"}'` sends a plain action through your reducers and middleware (no thunks; types starting `@@agent-bridge/` are reserved) and returns `{changed: [slices]}`. `redux.set auth '{"token":"abc"}'` merges into a slice without running your reducers. `set` and `restore` replace the state through one action that `bridgeReducer` handles, so wrap the root reducer where the store is created (and again after `store.replaceReducer`, which drops the wrapper). The action carries no state, so redux-logger, devtools and Reactotron never see your tokens; they see one `@@agent-bridge/replace` action. In release builds `bridgeReducer` returns the reducer unchanged. Without the wrapper they fail with that instruction and change nothing. `redux.set` merges into object slices only; array slices are refused.

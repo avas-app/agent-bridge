@@ -218,4 +218,14 @@ describe('ablyTools', () => {
       expect.objectContaining({ data: [{ event: 'a', data: 1 }, { event: 'b', data: 2 }], sent: true }),
     ])
   })
+
+  test('the log hides credentials in received messages too, unless full', async () => {
+    const { tools, channel, deliver } = setup()
+    await channel('chat').subscribe(mock())
+    deliver('chat', { name: 'message', data: { token: 'x', ok: 1 } })
+    const [shown] = run(tools, 'realtime.log') as { data: Record<string, unknown> }[]
+    expect(shown!.data).toEqual({ token: '[redacted]', ok: 1 })
+    const [full] = run(tools, 'realtime.log', { full: true }) as { data: Record<string, unknown> }[]
+    expect(full!.data).toEqual({ token: 'x', ok: 1 })
+  })
 })

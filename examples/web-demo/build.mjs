@@ -7,6 +7,7 @@ await build({
   bundle: true,
   splitting: true,
   format: 'esm',
+  conditions: ['development'],
   jsx: 'automatic',
   define: { 'process.env.NODE_ENV': '"development"' },
   logLevel: 'info',
