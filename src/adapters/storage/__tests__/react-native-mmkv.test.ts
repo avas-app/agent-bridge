@@ -184,3 +184,20 @@ describe('mmkv journal', () => {
     expect(other.data.has('k')).toBe(false)
   })
 })
+
+test('no instances lists nothing, with no warning', () => {
+  const realWarn = console.warn
+  const warnings: unknown[] = []
+  console.warn = (message?: unknown) => void warnings.push(message)
+  try {
+    expect(run(mmkvTools({}), 'mmkv.list')).toEqual([])
+  } finally {
+    console.warn = realWarn
+  }
+  expect(warnings).toEqual([])
+})
+
+test('is off when no instance has the MMKV API: the tools throw a clear error', () => {
+  const tools = mmkvTools({ app: {} as never })
+  expect(() => run(tools, 'mmkv.list')).toThrow('mmkv.list is not available here: needs react-native-mmkv')
+})
