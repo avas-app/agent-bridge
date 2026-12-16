@@ -12,7 +12,7 @@ const modules = join(app, 'node_modules')
 
 try {
   const pkg = join(modules, '@avasapp/agent-bridge')
-  for (const file of ['package.json', 'dist', 'entries'])
+  for (const file of ['package.json', 'dist'])
     cpSync(join(root, file), join(pkg, file), { recursive: true })
   for (const dep of ['@tanstack/query-core', 'ably', 'socket.io-client', 'zustand', 'jotai', '@reduxjs/toolkit']) {
     mkdirSync(dirname(join(modules, dep)), { recursive: true })

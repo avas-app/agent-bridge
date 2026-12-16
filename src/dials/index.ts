@@ -1,7 +1,7 @@
 import * as React from 'react'
 import { useEffect, useSyncExternalStore } from 'react'
 
-import type { Tools } from '../runtime/types'
+import type { Tools } from '../core/types'
 import { DIALS_MARKER } from '../shared/protocol'
 import {
   type Dial,

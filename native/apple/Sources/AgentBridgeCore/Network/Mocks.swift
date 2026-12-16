@@ -1,7 +1,7 @@
 import Foundation
 
 #if DEBUG
-// `net.mock` and friends for URLSession, with the names, arguments and results of src/network.
+// `net.mock` and friends for URLSession, with the names, arguments and results of src/adapters/network.
 
 struct Mock: Sendable {
     var id: String

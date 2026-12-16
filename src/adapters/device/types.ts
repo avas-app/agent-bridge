@@ -1,4 +1,4 @@
-import type { Tools } from '../../runtime/types'
+import type { Tools } from '../../core/types'
 
 // oxlint-disable-next-line no-explicit-any -- structural stand-ins for modules the app owns
 type Fn = (...args: any[]) => any
@@ -33,7 +33,7 @@ export type DeviceToolsOptions = {
   /** `import * as Notifications from 'expo-notifications'`. Adds `device.notification`. */
   Notifications?: NotificationsLike
   /** `useNavigationContainerRef()` from expo-router. Makes `device.openUrl` return the route it ended on. */
-  navigation?: import('../expo-router').NavigationLike
+  navigation?: import('../navigation/expo-router').NavigationLike
   /** Adds `device.setTime`, which fakes `Date.now()` and `new Date()` app-wide. Off by default. */
   time?: boolean
   /** Adds `device.sms`, which fakes an incoming OTP SMS for SMS libraries. `true` uses `defaultSmsPlugins`. Off by default. */

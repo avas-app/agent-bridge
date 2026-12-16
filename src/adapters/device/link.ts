@@ -1,6 +1,6 @@
-import { settle as settleScreen } from '../../runtime/screen/settle'
-import type { NavigationLike } from '../expo-router'
-import { routeFromState, settle } from '../expo-router-route'
+import { settle as settleScreen } from '../../core/screen/settle'
+import type { NavigationLike } from '../navigation/expo-router'
+import { routeFromState, settle } from '../navigation/expo-router-route'
 import { type Area, deviceState, type ReactNativeLike } from './types'
 
 type Emitter = { emit: (event: string, payload: unknown) => void; listenerCount?: (event: string) => number }

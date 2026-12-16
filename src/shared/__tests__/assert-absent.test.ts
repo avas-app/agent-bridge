@@ -31,7 +31,7 @@ test('the runtime marker and a clean bundle', async () => {
 })
 
 test('the release stub has no marker', async () => {
-  const text = await Bun.file(join(import.meta.dir, '../../noop/dials.ts')).text()
+  const text = await Bun.file(join(import.meta.dir, '../../dials/noop.ts')).text()
   expect(text).not.toContain('@avasapp/agent-bridge')
 })
 

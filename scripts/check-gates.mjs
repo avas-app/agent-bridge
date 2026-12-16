@@ -1,4 +1,4 @@
-// Checks every entries/*.cjs gate after a build:
+// Checks every dist/entries/*.cjs gate after a build:
 // - both branches point at files that exist,
 // - the production stub requires nothing and never contains the runtime marker,
 // - the stub exports every value the real module exports (so a release build
@@ -18,11 +18,11 @@ const exportNames = (cjsText) => {
   return block ? [...block[1].matchAll(/(\w+): \(\) =>/g)].map((m) => m[1]) : []
 }
 
-for (const gate of readdirSync('entries')) {
-  const text = readFileSync(`entries/${gate}`, 'utf8')
+for (const gate of readdirSync('dist/entries')) {
+  const text = readFileSync(`dist/entries/${gate}`, 'utf8')
   const [noop, real] = [
-    ...text.matchAll(/require\('\.\.\/(dist\/[^']+)'\)/g),
-  ].map((m) => m[1])
+    ...text.matchAll(/require\('\.\.\/([^']+)'\)/g),
+  ].map((m) => `dist/${m[1]}`)
   if (!noop || !real) {
     problems.push(
       `${gate}: expected a production branch and a development branch`,
@@ -53,7 +53,7 @@ for (const gate of readdirSync('entries')) {
     const block = text.match(/export \{([\s\S]*?)\};?\s*$/)
     return block ? block[1].split(',').map((n) => n.trim()).filter(Boolean) : []
   }
-  const [noopEsm, realEsm] = ['dist/noop/web.js', 'dist/web/index.js']
+  const [noopEsm, realEsm] = ['dist/hosts/web/noop.js', 'dist/hosts/web/index.js']
   if (!existsSync(noopEsm) || !existsSync(realEsm)) {
     problems.push(`web: ${existsSync(noopEsm) ? realEsm : noopEsm} is missing`)
   } else {
@@ -68,15 +68,15 @@ for (const gate of readdirSync('entries')) {
   }
 }
 
-if (!readFileSync('dist/runtime/index.cjs', 'utf8').includes(MARKER)) {
+if (!readFileSync('dist/core/index.cjs', 'utf8').includes(MARKER)) {
   problems.push(
-    'dist/runtime/index.cjs lost the runtime marker; assert-absent would pass on anything',
+    'dist/core/index.cjs lost the runtime marker; assert-absent would pass on anything',
   )
 }
 
 // A page's bundler tree-shakes the ESM entry; the marker must survive that, or assert-absent passes on a dev bundle.
 const pageBundle = await build({
-  stdin: { contents: "import { startAgentBridge } from './dist/web/index.js'; startAgentBridge()", resolveDir: process.cwd() },
+  stdin: { contents: "import { startAgentBridge } from './dist/hosts/web/index.js'; startAgentBridge()", resolveDir: process.cwd() },
   bundle: true,
   minify: true,
   write: false,
@@ -86,7 +86,7 @@ const pageBundle = await build({
   logLevel: 'silent',
 })
 if (!pageBundle.outputFiles[0].text.includes(MARKER))
-  problems.push('a minified page bundle of dist/web/index.js lost the runtime marker; assert-absent would pass on it')
+  problems.push('a minified page bundle of dist/hosts/web/index.js lost the runtime marker; assert-absent would pass on it')
 
 if (!readFileSync('dist/dials/index.cjs', 'utf8').includes(DIALS_MARKER)) {
   problems.push(
@@ -98,4 +98,4 @@ if (problems.length) {
   console.error(problems.join('\n'))
   process.exit(1)
 }
-console.log(`Entry gates OK (${readdirSync('entries').length}).`)
+console.log(`Entry gates OK (${readdirSync('dist/entries').length}).`)

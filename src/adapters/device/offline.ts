@@ -1,5 +1,5 @@
-import { installNetwork } from '../../network'
-import { setDeviceOffline } from '../../network/state'
+import { installNetwork } from '../network'
+import { setDeviceOffline } from '../network/state'
 import type { Area, NetInfoLike, ReactNativeLike } from './types'
 import { deviceState } from './types'
 

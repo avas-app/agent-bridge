@@ -34,7 +34,7 @@ const { dial, dialTools } = await import('../index')
 const { resetHighlight } = await import('../highlight')
 const { addOwner, ownersOf } = await import('../registry')
 const { resetRegistry } = await import('../registry')
-const noop = await import('../../noop/dials')
+const noop = await import('../noop')
 
 const unmount = (comp: Comp) => comp.cleanups.splice(0).forEach((c) => c())
 const mount = (fn: () => void): Comp => {

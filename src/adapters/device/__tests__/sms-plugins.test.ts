@@ -1,13 +1,13 @@
 import { afterEach, describe, expect, mock, test } from 'bun:test'
 import { EventEmitter } from 'node:events'
 
-import * as noop from '../../../noop/device'
-import { startBridge } from '../../../runtime/core'
-import { restoreTools } from '../../../runtime/tools/restore'
-import { ON_BRIDGE_START } from '../../../runtime/lifecycle'
-import type { ToolFn, Tools } from '../../../runtime/types'
-import * as real from '../../device'
-import { deviceTools, emitterPlugin, expoEventPlugin, otpAutofillPlugin, promisePlugin, type SmsPlugin } from '../../device'
+import * as noop from '../noop'
+import { startBridge } from '../../../core/core'
+import { restoreTools } from '../../../core/tools/restore'
+import { ON_BRIDGE_START } from '../../../core/lifecycle'
+import type { ToolFn, Tools } from '../../../core/types'
+import * as real from '..'
+import { deviceTools, emitterPlugin, expoEventPlugin, otpAutofillPlugin, promisePlugin, type SmsPlugin } from '..'
 
 const g = globalThis as { expo?: unknown }
 const stops: (() => void)[] = []

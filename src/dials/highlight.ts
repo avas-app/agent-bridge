@@ -1,6 +1,6 @@
-import type { Fiber, Rect } from '../runtime/find-text-core'
-import { measureHost } from '../runtime/find-text-core'
-import { firstHost } from '../runtime/screen/elements'
+import type { Fiber, Rect } from '../core/find-text-core'
+import { measureHost } from '../core/find-text-core'
+import { firstHost } from '../core/screen/elements'
 import { get, ownersOf, subscribe } from './registry'
 
 export const DEFAULT_OUTLINE = '#3D7BFF'
