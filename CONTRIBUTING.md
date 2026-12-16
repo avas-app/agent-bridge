@@ -6,8 +6,8 @@ bun run check   # typecheck, tests, build, release gates, and a consumer typeche
 ```
 
 - After changing `android/`, run `native/android/gradlew -p scripts/android-sms-harness verify` (JDK 17 and an Android SDK): it builds the module, runs its Kotlin tests and checks the release build holds only the empty stub.
-- Tests live next to the code in `__tests__`. Client changes need a test against the fake Metro in `src/client/__tests__/fake-metro.ts`.
-- A new adapter goes in `src/adapters/`, with a production stub in `src/noop/`, an entry in `entries/`, and a subpath in `package.json`. `bun run check:gates` fails if the stub misses an export.
+- Tests live next to the code in `__tests__`. Client changes need a test against the fake Metro in `src/cli/client/__tests__/fake-metro.ts`.
+- A new adapter goes in its group under `src/adapters/`, with a production stub next to it (`<name>.noop.ts`, or `noop.ts` for a folder's `index.ts`) and a line in `src/entries.ts`. `bun run generate` writes the `package.json` subpath from that list, and `bun run check:gates` fails if the stub misses an export.
 - Anything users would notice gets a changeset: `bun run changeset`.
 - Open an issue before a large change so we can agree on the shape first.
 
@@ -25,13 +25,13 @@ Start an issue title with the area of `src/` the fix would touch, in brackets:
 
 | Prefix | Code |
 |---|---|
-| `[core/screen]` | `src/runtime/screen`, `src/runtime/find-text-core.ts` |
-| `[core/runtime]` | the rest of `src/runtime` and the built-in tools |
+| `[core/screen]` | `src/core/screen`, `src/core/find-text-core.ts` |
+| `[core/runtime]` | the rest of `src/core` and the built-in tools |
 | `[core/restore]` | undo and restore tracking (`bridge.restore`, `session stop`) |
-| `[client/cli]` | `src/cli.ts`, `src/client/flow.ts` |
-| `[client/session]` | `src/client/session`, `src/client/discover.ts` |
-| `[network]` | `src/network` |
-| `[realtime]` | `src/realtime` |
-| `[adapter/<name>]` | `src/adapters/<name>.ts`, e.g. `[adapter/zustand]` |
+| `[client/cli]` | `src/cli/cli.ts`, `src/cli/flows/flow.ts` |
+| `[client/session]` | `src/cli/session`, `src/cli/client/discover.ts` |
+| `[network]` | `src/adapters/network` |
+| `[realtime]` | `src/adapters/realtime` |
+| `[adapter/<name>]` | `src/adapters/<group>/<name>.ts`, e.g. `[adapter/zustand]` |
 
 For example: `[adapter/zustand] store.set prints the whole store`. If an issue covers two areas, split it.

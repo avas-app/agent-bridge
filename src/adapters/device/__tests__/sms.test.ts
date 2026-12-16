@@ -1,9 +1,9 @@
 import { afterEach, beforeEach, describe, expect, mock, test } from 'bun:test'
 import { EventEmitter } from 'node:events'
 
-import { deviceTools as noopDeviceTools } from '../../../noop/device'
-import type { ToolFn, Tools } from '../../../runtime/types'
-import { deviceTools } from '../../device'
+import { deviceTools as noopDeviceTools } from '../noop'
+import type { ToolFn, Tools } from '../../../core/types'
+import { deviceTools } from '..'
 
 function emitter() {
   const bus = new EventEmitter()

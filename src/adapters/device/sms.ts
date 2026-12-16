@@ -1,4 +1,4 @@
-import { startWhileRunning } from '../../runtime/lifecycle'
+import { startWhileRunning } from '../../core/lifecycle'
 import { defaultSmsPlugins, type SmsPlugin } from './sms-plugins'
 import { type Area, deviceState, type ReactNativeLike, type SmsNativeModule } from './types'
 

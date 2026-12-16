@@ -1,9 +1,9 @@
 import { afterEach, beforeEach, describe, expect, mock, test } from 'bun:test'
 import { EventEmitter } from 'node:events'
 
-import { networkState, resetNetworkState } from '../../../network/state'
-import type { ToolFn, Tools } from '../../../runtime/types'
-import { deviceTools } from '../../device'
+import { networkState, resetNetworkState } from '../../network/state'
+import type { ToolFn, Tools } from '../../../core/types'
+import { deviceTools } from '..'
 
 const run = (tools: Tools, name: string, ...args: unknown[]) => {
   const t = tools[name]

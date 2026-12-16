@@ -1,4 +1,4 @@
-// The matching of src/network/match.ts.
+// The matching of src/adapters/network/match.ts.
 #if DEBUG
 import Foundation
 

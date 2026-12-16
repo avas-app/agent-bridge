@@ -1,4 +1,4 @@
-// The targeting of src/runtime/screen/targets.ts and the text form of snapshot-text.ts.
+// The targeting of src/core/screen/targets.ts and the text form of snapshot-text.ts.
 #if DEBUG
 import Foundation
 

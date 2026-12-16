@@ -1,4 +1,4 @@
-// Ports of src/runtime/screen/targets.ts and snapshot-text.ts: same matching, same lines.
+// Ports of src/core/screen/targets.ts and snapshot-text.ts: same matching, same lines.
 package com.avasapp.agentbridge.internal.screen
 
 import kotlinx.serialization.json.JsonArray

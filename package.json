@@ -23,95 +23,95 @@
     "node": ">=20"
   },
   "sideEffects": false,
-  "main": "./entries/index.cjs",
-  "types": "./dist/runtime/index.d.cts",
+  "main": "./dist/entries/index.cjs",
+  "types": "./dist/core/index.d.cts",
   "exports": {
     ".": {
-      "types": "./dist/runtime/index.d.cts",
-      "default": "./entries/index.cjs"
+      "types": "./dist/core/index.d.cts",
+      "default": "./dist/entries/index.cjs"
     },
     "./nitro-ui": {
-      "types": "./dist/nitro-ui/index.d.cts",
-      "default": "./entries/nitro-ui.cjs"
+      "types": "./dist/hosts/nitro-ui/index.d.cts",
+      "default": "./dist/entries/nitro-ui.cjs"
     },
     "./web": {
-      "types": "./dist/web/index.d.cts",
-      "production": "./dist/noop/web.js",
-      "import": "./dist/web/index.js",
-      "default": "./entries/web.cjs"
+      "types": "./dist/hosts/web/index.d.cts",
+      "production": "./dist/hosts/web/noop.js",
+      "import": "./dist/hosts/web/index.js",
+      "default": "./dist/entries/web.cjs"
     },
     "./expo": {
-      "types": "./dist/expo/index.d.cts",
-      "default": "./entries/expo.cjs"
+      "types": "./dist/hosts/expo/index.d.cts",
+      "default": "./dist/entries/expo.cjs"
     },
     "./tanstack-query": {
-      "types": "./dist/adapters/tanstack-query.d.cts",
-      "default": "./entries/tanstack-query.cjs"
+      "types": "./dist/adapters/store/tanstack-query.d.cts",
+      "default": "./dist/entries/tanstack-query.cjs"
     },
     "./zustand": {
-      "types": "./dist/adapters/zustand.d.cts",
-      "default": "./entries/zustand.cjs"
+      "types": "./dist/adapters/store/zustand.d.cts",
+      "default": "./dist/entries/zustand.cjs"
     },
     "./redux": {
-      "types": "./dist/adapters/redux.d.cts",
-      "default": "./entries/redux.cjs"
+      "types": "./dist/adapters/store/redux.d.cts",
+      "default": "./dist/entries/redux.cjs"
     },
     "./jotai": {
-      "types": "./dist/adapters/jotai.d.cts",
-      "default": "./entries/jotai.cjs"
+      "types": "./dist/adapters/store/jotai.d.cts",
+      "default": "./dist/entries/jotai.cjs"
     },
     "./react-native-mmkv": {
-      "types": "./dist/adapters/react-native-mmkv.d.cts",
-      "default": "./entries/react-native-mmkv.cjs"
+      "types": "./dist/adapters/storage/react-native-mmkv.d.cts",
+      "default": "./dist/entries/react-native-mmkv.cjs"
     },
     "./expo-router": {
-      "types": "./dist/adapters/expo-router.d.cts",
-      "default": "./entries/expo-router.cjs"
+      "types": "./dist/adapters/navigation/expo-router.d.cts",
+      "default": "./dist/entries/expo-router.cjs"
     },
     "./react-navigation": {
-      "types": "./dist/adapters/react-navigation.d.cts",
-      "default": "./entries/react-navigation.cjs"
+      "types": "./dist/adapters/navigation/react-navigation.d.cts",
+      "default": "./dist/entries/react-navigation.cjs"
     },
     "./react-native-webview": {
-      "types": "./dist/adapters/react-native-webview.d.cts",
-      "default": "./entries/react-native-webview.cjs"
+      "types": "./dist/adapters/webview/react-native-webview.d.cts",
+      "default": "./dist/entries/react-native-webview.cjs"
     },
     "./network": {
-      "types": "./dist/network/index.d.cts",
-      "default": "./entries/network.cjs"
+      "types": "./dist/adapters/network/index.d.cts",
+      "default": "./dist/entries/network.cjs"
     },
     "./dials": {
       "types": "./dist/dials/index.d.cts",
-      "default": "./entries/dials.cjs"
+      "default": "./dist/entries/dials.cjs"
     },
     "./realtime": {
-      "types": "./dist/realtime/index.d.cts",
-      "default": "./entries/realtime.cjs"
+      "types": "./dist/adapters/realtime/index.d.cts",
+      "default": "./dist/entries/realtime.cjs"
     },
     "./ably": {
-      "types": "./dist/adapters/ably.d.cts",
-      "default": "./entries/ably.cjs"
+      "types": "./dist/adapters/realtime/ably.d.cts",
+      "default": "./dist/entries/ably.cjs"
     },
     "./socket.io": {
-      "types": "./dist/adapters/socket-io.d.cts",
-      "default": "./entries/socket.io.cjs"
+      "types": "./dist/adapters/realtime/socket-io.d.cts",
+      "default": "./dist/entries/socket.io.cjs"
     },
     "./async-storage": {
-      "types": "./dist/adapters/async-storage.d.cts",
-      "default": "./entries/async-storage.cjs"
+      "types": "./dist/adapters/storage/async-storage.d.cts",
+      "default": "./dist/entries/async-storage.cjs"
     },
     "./secure-store": {
-      "types": "./dist/adapters/secure-store.d.cts",
-      "default": "./entries/secure-store.cjs"
+      "types": "./dist/adapters/storage/secure-store.d.cts",
+      "default": "./dist/entries/secure-store.cjs"
     },
     "./device": {
-      "types": "./dist/adapters/device.d.cts",
-      "default": "./entries/device.cjs"
+      "types": "./dist/adapters/device/index.d.cts",
+      "default": "./dist/entries/device.cjs"
     },
     "./client": {
-      "types": "./dist/client/index.d.ts",
-      "import": "./dist/client/index.js",
-      "require": "./dist/client/index.cjs"
+      "types": "./dist/cli/client/index.d.ts",
+      "import": "./dist/cli/client/index.js",
+      "require": "./dist/cli/client/index.cjs"
     },
     "./package.json": "./package.json"
   },
@@ -120,7 +120,6 @@
   },
   "files": [
     "dist",
-    "entries",
     "skills",
     "android/build.gradle",
     "android/src/main",
@@ -159,11 +158,12 @@
     "claude-code"
   ],
   "scripts": {
-    "generate": "node scripts/generate-webview-page.mjs",
-    "build": "bun run generate && rm -rf dist && tsup",
+    "generate": "node scripts/generate-webview-page.mjs && node scripts/generate-entries.mjs",
+    "build": "bun run generate && rm -rf dist && tsup && node scripts/generate-entries.mjs --gates",
     "test": "bun run generate && bun test --parallel src/",
     "typecheck": "bun run generate && tsc -p tsconfig.json --noEmit",
-    "check": "bun run typecheck && bun run test && bun run build && bun run check:gates && bun run check:consumer-types",
+    "check": "bun run check:entries && bun run typecheck && bun run test && bun run build && bun run check:gates && bun run check:consumer-types",
+    "check:entries": "node scripts/generate-entries.mjs --check",
     "check:gates": "node scripts/check-gates.mjs",
     "check:consumer-types": "node scripts/check-consumer-types.mjs",
     "changeset": "changeset",

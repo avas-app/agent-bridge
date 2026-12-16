@@ -15,7 +15,7 @@ internal data class Rect(val x: Double, val y: Double, val width: Double, val he
     fun contains(px: Double, py: Double) = px >= x && px <= x + width && py >= y && py <= y + height
 }
 
-/** The JS runtime's `ScreenElement` (src/runtime/screen/elements.ts). */
+/** The JS runtime's `ScreenElement` (src/core/screen/elements.ts). */
 internal data class ScreenElement(
     val kind: String,
     val text: String? = null,
