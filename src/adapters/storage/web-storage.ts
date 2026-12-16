@@ -1,6 +1,6 @@
 import { requires } from '../../core/requires'
 import type { Tools } from '../../core/types'
-import { type CreateStorageToolsOptions, createStorageTools } from './storage'
+import { type CreateStorageToolsOptions, namedStorageCore } from './storage-core'
 
 export type WebStorageToolsOptions = Pick<CreateStorageToolsOptions, 'redact'>
 
@@ -10,14 +10,27 @@ function webStorageTools(
 ): Tools {
   // Looked up on every call: in some privacy modes reading it throws.
   const storage = () => window[name]
+  let target: Storage | undefined
+  try {
+    target = storage()
+  } catch {}
+  const gone = () => {
+    try {
+      storage().getItem('')
+    } catch (error) {
+      return error instanceof Error ? error.message : String(error)
+    }
+  }
   return requires(
     name,
     () => typeof window !== 'undefined' && !!storage(),
     `window.${name}`,
   )(
-    createStorageTools({
+    namedStorageCore({
       ...options,
       name,
+      target,
+      gone,
       keys: () => {
         const s = storage()
         return Array.from({ length: s.length }, (_, i) => s.key(i) as string)

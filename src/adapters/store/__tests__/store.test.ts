@@ -73,3 +73,71 @@ describe('createStoreTools', () => {
     expect(events).toEqual(['on', 'off'])
   })
 })
+
+describe('createStoreTools names, races and missing keys', () => {
+  test('refuses one name for two targets', () => {
+    const make = (target: object) => createStoreTools({ name: 'twice', target, get: () => ({}), set: () => {} })
+    const first = {}
+    make(first)
+    make(first)
+    expect(() => make({})).toThrow(
+      'store name "twice" is already used by another store; give each one its own name',
+    )
+  })
+
+  test('restores through the store a key was first written through', async () => {
+    const a = { state: { n: 1 } as unknown }
+    const b = { state: { n: 100 } as unknown }
+    const make = (box: typeof a) =>
+      createStoreTools({ name: 'first', get: () => box.state, set: (next) => void (box.state = next) })
+    await run(make(a), 'first.set', { n: 2 })
+    expect(await run(make(b), 'first.restore')).toEqual(['n'])
+    expect(a.state).toEqual({ n: 1 })
+    expect(b.state).toEqual({ n: 100 })
+  })
+
+  test('two sets at once keep the original from before both', async () => {
+    let state: unknown = { n: 1 }
+    const finish: (() => void)[] = []
+    let slow = true
+    const tools = createStoreTools({
+      name: 'race',
+      get: () => state,
+      set: async (next) => {
+        state = next
+        if (slow) await new Promise<void>((resolve) => finish.push(resolve))
+      },
+    })
+    const one = run(tools, 'race.set', { n: 2 })
+    await Bun.sleep(0)
+    const two = run(tools, 'race.set', { n: 3 })
+    await Bun.sleep(0)
+    finish[1]!()
+    await two
+    finish[0]!()
+    await one
+    slow = false
+    expect(await run(tools, 'race.restore')).toEqual(['n'])
+    expect(state).toEqual({ n: 1 })
+  })
+
+  test('a failed first set leaves nothing pending', async () => {
+    const tools = createStoreTools({
+      name: 'failing',
+      get: () => ({ n: 1 }),
+      set: () => {
+        throw new Error('read only')
+      },
+    })
+    await expect(run(tools, 'failing.set', { n: 2 })).rejects.toThrow('read only')
+    expect(pendingByArea(tools)).toEqual({})
+  })
+
+  test('puts back a key that was there as undefined', async () => {
+    const { box, name, tools } = setup<Record<string, unknown>>({ a: undefined })
+    await run(tools, `${name}.set`, { a: 'x', b: 'y' })
+    expect(await run(tools, `${name}.restore`)).toEqual(['b', 'a'])
+    expect(Object.keys(box.state as object)).toEqual(['a'])
+    expect((box.state as { a?: unknown }).a).toBeUndefined()
+  })
+})

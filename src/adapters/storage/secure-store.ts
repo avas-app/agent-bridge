@@ -65,19 +65,21 @@ export function secureStoreTools(
     id: idOf,
     label: (id) => (JSON.parse(id) as string[])[2] as string,
     // The first change reads the old value; with a prompt that can fail on its own.
-    changeError: (key, error) =>
-      guarded(key) && !pending.has(idOf(key))
+    readError: (key, error) =>
+      guarded(key)
         ? new Error(
             `Could not read the protected key "${key}" to save its old value (${error instanceof Error ? error.message : String(error)}); nothing was changed.`,
           )
         : error,
+    descriptions: {
+      set: 'Set a value (a string; other values are stored as JSON). The old value is kept in memory for secureStore.restore.',
+      delete: 'Delete a key.',
+      restore:
+        'Undo the agent: put back keys changed with secureStore.set or secureStore.delete (with the same options), deleting ones that did not exist. Returns how many; a key the app has written since is left alone and returned in {skipped}. Lost when the JS reloads: restore before app.reload.',
+    },
   })
-  const described = (name: string, description: string) => ({
-    ...(core[name] as Exclude<Tools[string], Function>),
-    description,
-  })
-
   const tools: Tools = {
+    ...core,
     'secureStore.list': {
       description:
         'The keys the app passed to secureStoreTools, each with whether it is set and its length. Keys the app protects with requireAuthentication are not read (they would prompt): they show {authRequired:true}. SecureStore cannot list keys itself: for any other key, call secureStore.get with its name. Values are not shown.',
@@ -100,15 +102,6 @@ export function secureStoreTools(
         return getOptions?.full ? value : hide(value)
       },
     },
-    'secureStore.set': described(
-      'secureStore.set',
-      'Set a value (a string; other values are stored as JSON). The old value is kept in memory for secureStore.restore.',
-    ),
-    'secureStore.delete': described('secureStore.delete', 'Delete a key.'),
-    'secureStore.restore': described(
-      'secureStore.restore',
-      'Undo the agent: put back keys changed with secureStore.set or secureStore.delete (with the same options), deleting ones that did not exist. Returns how many; a key the app has written since is left alone and returned in {skipped}. Lost when the JS reloads: restore before app.reload.',
-    ),
   }
   // On Expo web the functions exist but have no native module behind them.
   let unavailable = false

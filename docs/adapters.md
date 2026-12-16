@@ -68,7 +68,9 @@ const cacheTools = createStorageTools({
 // in AgentBridge: tools: { ...cacheTools }
 ```
 
-`redact` names the keys that hold secrets (a list, a function of the key, or `true` for all): they print as `[redacted, N chars]`, and `get` shows one with `{full:true}`. Restore works like `asyncStorage.restore` below. Two storages need two names.
+`redact` names the keys that hold secrets (a list, a function of the key, or `true` for all): they print as `[redacted, N chars]`, and `get` shows one with `{full:true}`. Restore works like `asyncStorage.restore` below.
+
+Give each storage its own name: without `target`, one name means one storage. Pass `target` (the object behind `read` and `write`, e.g. an MMKV instance) and a name already used for another one is refused. A pending key is restored through the `read` and `write` it was first changed with, so those must read the live storage, not a value captured at render.
 
 `createStoreTools` takes any store with a whole state to read and replace:
 
@@ -84,11 +86,11 @@ const cartTools = createStoreTools({
 })
 ```
 
-`name` defaults to `store`, the prefix the zustand adapter uses, so give one when both are mounted. `set` must replace the state, not merge into it, so restore can remove a key the agent added. `cart.set` shallow-merges an object into the state (any other value replaces it), and each key is restored on its own: one the app changed after the agent is left alone and returned as `{restored, skipped}`. Pass `subscribe` for a store that only loads once something subscribes.
+Name each store: `name` defaults to `store`, which is also the zustand adapter's prefix, and without `target` one name means one store. `target` works as it does for storage. A pending key is restored through the `get` and `set` it was first changed with, so those must read the live store: with React state, go through a ref. `set` must replace the state, not merge into it, so restore can remove a key the agent added. `cart.set` shallow-merges an object into the state (any other value replaces it), and each key is restored on its own: one the app changed after the agent is left alone and returned as `{restored, skipped}`. Pass `subscribe` for a store that only loads once something subscribes.
 
 ## Web storage
 
-`localStorageTools()` and `sessionStorageTools()` from `@avasapp/agent-bridge/web-storage` work on the page's storage; `{ redact: ['token'] }` hides secrets as above. Where reading the storage throws (some privacy modes) they warn once and are off.
+`localStorageTools()` and `sessionStorageTools()` from `@avasapp/agent-bridge/web-storage` work on the page's storage; `{ redact: ['token'] }` hides secrets as above. Where reading the storage throws (some privacy modes) they warn once and are off. If access is lost after a change, `restore` returns `{restored: 0, skipped, reason}`.
 
 ## Details
 

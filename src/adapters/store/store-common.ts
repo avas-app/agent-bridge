@@ -196,6 +196,8 @@ export type Cell = {
 
 export const same = (a: unknown, b: unknown) => {
   if (Object.is(a, b)) return true
+  // JSON would print a symbol and undefined alike.
+  if (typeof a === 'symbol' || typeof b === 'symbol') return false
   try {
     return JSON.stringify(a) === JSON.stringify(b)
   } catch {

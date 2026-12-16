@@ -1,8 +1,9 @@
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test'
 
 import { resetRequires } from '../../../core/requires'
-import { restoreTools } from '../../../core/tools/restore'
+import { pendingByArea, restoreTools } from '../../../core/tools/restore'
 import type { ToolFn, Tools } from '../../../core/types'
+import { createStorageTools } from '../storage'
 import { localStorageTools, sessionStorageTools } from '../web-storage'
 
 const run = async (tools: Tools, name: string, ...args: unknown[]) => {
@@ -45,8 +46,9 @@ for (const [name, make] of [
   ['sessionStorage', sessionStorageTools],
 ] as const)
   describe(`${name}Tools`, () => {
+    // One per area, as in a browser: a name belongs to one storage object.
+    const storage = fakeStorage([['theme', 'dark'], ['old', '1']])
     test('get, set, delete, list, and undo through bridge.restore', async () => {
-      const storage = fakeStorage([['theme', 'dark'], ['old', '1']])
       globals.window = { [name]: storage }
       const tools = make()
       expect(await run(tools, `${name}.list`)).toEqual({ total: 2, keys: { theme: 'dark', old: '1' } })
@@ -74,5 +76,37 @@ for (const [name, make] of [
         `agent-bridge: ${name} needs window.${name}; its tools are off here (The operation is insecure.)`,
       ])
       await run(restoreTools(() => tools), 'bridge.restore')
+    })
+
+    test('refuses another storage under its name', () => {
+      globals.window = { [name]: storage }
+      make()
+      const other = fakeStorage([])
+      expect(() =>
+        createStorageTools({
+          name,
+          target: other,
+          keys: () => [],
+          read: other.getItem,
+          write: other.setItem,
+          remove: other.removeItem,
+        }),
+      ).toThrow(`storage name "${name}" is already used by another storage`)
+    })
+
+    test('restore reports, not throws, when the storage is gone', async () => {
+      globals.window = { [name]: storage }
+      const tools = make()
+      await run(tools, `${name}.set`, 'theme', 'light')
+      globals.window = Object.defineProperty({}, name, {
+        get: () => {
+          throw Object.assign(new Error('The operation is insecure.'), { name: 'SecurityError' })
+        },
+      })
+      const gone = { restored: 0, skipped: ['theme'], reason: 'The operation is insecure.' }
+      expect(await run(make(), `${name}.restore`)).toEqual(gone)
+      expect(pendingByArea(tools)).toEqual({})
+      expect(await run(tools, `${name}.restore`)).toBe(0)
+      storage.data.set('theme', 'dark')
     })
   })

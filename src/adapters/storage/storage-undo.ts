@@ -11,6 +11,9 @@ type Entry = {
   original: Promise<string | null>
   // What the agent left in the key, to tell later app writes from its own.
   last: string | null
+  // Writes in flight, and whether any has landed: a key no write reached is not pending.
+  writing: number
+  written: boolean
 }
 
 /** Pending changes of one storage, shared by every rebuild of its tools. */
@@ -28,31 +31,41 @@ export function toStored(tool: string, key: unknown, value: unknown): string {
   return stored
 }
 
-/** Saves the key's first original, then writes (`value`) or deletes (null). */
+/**
+ * Saves the key's first original, then writes (`value`) or deletes (null).
+ * `readError` replaces the error thrown when the original can't be read.
+ */
 export async function change(
   undo: KeyUndo,
   id: string,
   io: KeyIo,
   value: string | null,
+  readError: (error: unknown) => unknown = (error) => error,
 ): Promise<void> {
   let entry = undo.get(id)
+  const first = !entry
   if (!entry) {
     // The promise goes in first so two writes to one key can't both snapshot.
-    const original = io.read()
-    entry = { io, original, last: null }
+    entry = { io, original: io.read(), last: null, writing: 0, written: false }
     undo.set(id, entry)
-    try {
-      entry.last = await original
-    } catch (error) {
-      if (undo.get(id) === entry) undo.delete(id)
-      throw error
-    }
-  } else {
-    await entry.original
   }
-  if (value === null) await io.remove()
-  else await io.write(value)
-  entry.last = value
+  entry.writing += 1
+  try {
+    const original = await entry.original
+    if (first) entry.last = original
+  } catch (error) {
+    if (undo.get(id) === entry) undo.delete(id)
+    throw readError(error)
+  }
+  try {
+    if (value === null) await io.remove()
+    else await io.write(value)
+    entry.last = value
+    entry.written = true
+  } finally {
+    entry.writing -= 1
+    if (!entry.written && !entry.writing && undo.get(id) === entry) undo.delete(id)
+  }
 }
 
 /** Puts keys back. A key the app wrote since the agent did is left alone and listed in `skipped`. */
