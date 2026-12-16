@@ -49,6 +49,16 @@ export function rects(id: string): DialRects {
     const rect = measureOwner(owner)
     if (rect) out.push(rect)
   }
+  return { rects: out, ...screen() }
+}
+
+type Page = { document?: unknown; innerWidth?: number; innerHeight?: number; devicePixelRatio?: number }
+
+function screen(): Omit<DialRects, 'rects'> {
+  // On a page, DOM rects are CSS px in the viewport, the same units as innerWidth and innerHeight.
+  const page = globalThis as Page
+  if (page.document && typeof page.innerWidth === 'number')
+    return { scale: page.devicePixelRatio ?? 1, window: { width: page.innerWidth, height: page.innerHeight ?? 0 } }
   const rn = native()
   let window = { width: 0, height: 0 }
   try {
@@ -59,7 +69,7 @@ export function rects(id: string): DialRects {
   try {
     scale = rn.PixelRatio?.get() ?? 1
   } catch {}
-  return { rects: out, scale, window }
+  return { scale, window }
 }
 
 let active: string | null = null
@@ -121,6 +131,9 @@ const refresh = () => {
   // A Fast Refresh can change the dial's colour without moving anything.
   notify()
 }
+
+/** Measures the outlined dial again now, for a page that scrolled or resized. */
+export const remeasure = () => refresh()
 
 /** Outline the components reading `id`; null clears. Follows layout until 30 s pass with no call. */
 export function highlight(id: string | null, options?: { color?: string }): { rects: Rect[] } {

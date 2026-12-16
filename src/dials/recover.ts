@@ -11,6 +11,10 @@ type Env = {
   console?: { error: (...args: unknown[]) => void }
   ErrorUtils?: { getGlobalHandler(): Handler; setGlobalHandler(h: Handler): void }
   expo?: { reloadAppAsync?: (reason?: string) => unknown }
+  // A web page; React Native has no `document`.
+  document?: unknown
+  location?: { reload(): void }
+  addEventListener?: (type: 'error', listener: (event: { error?: unknown; message?: unknown; preventDefault?(): void }) => void) => void
 }
 
 let installed = false
@@ -24,9 +28,9 @@ export function installRefreshRecovery(
   reload: () => void = defaultReload(env),
   now: () => number = Date.now,
 ): boolean {
-  if (installed || !env.ErrorUtils) return false
   const utils = env.ErrorUtils
-  const previous = utils.getGlobalHandler()
+  const page = !!env.document && !!env.addEventListener
+  if (installed || (!utils && !page)) return false
   installed = true
   const started = now()
   let scheduled = false
@@ -36,10 +40,18 @@ export function installRefreshRecovery(
     scheduled = true
     return true
   }
-  utils.setGlobalHandler((error, isFatal) => {
-    if (isHookCountError(error) && recover()) return
-    previous?.(error, isFatal)
-  })
+  if (utils) {
+    const previous = utils.getGlobalHandler()
+    utils.setGlobalHandler((error, isFatal) => {
+      if (isHookCountError(error) && recover()) return
+      previous?.(error, isFatal)
+    })
+  } else {
+    // react-dom reports an uncaught render error with reportError, which fires `error` on window.
+    env.addEventListener!('error', (event) => {
+      if (isHookCountError(event.error ?? event.message) && recover()) event.preventDefault?.()
+    })
+  }
   // React 19 reports an uncaught render error through console.error, not the global handler.
   const log = env.console
   if (log) {
@@ -52,12 +64,13 @@ export function installRefreshRecovery(
   return true
 }
 
-function defaultReload(env: Env) {
+export function defaultReload(env: Env) {
   return () => {
     // Expo's reload keeps native modules; DevSettings.reload in Expo Go loses them.
     const viaExpo = env.expo?.reloadAppAsync
     try {
       if (typeof viaExpo === 'function') return void viaExpo('agent-bridge dials: hook count changed')
+      if (env.document && env.location) return env.location.reload()
       ;(require('react-native') as { DevSettings: { reload(): void } }).DevSettings.reload()
     } catch {
       // nothing else to try

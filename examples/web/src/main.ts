@@ -1,4 +1,7 @@
+import { dialTools } from '@avasapp/agent-bridge/dials'
 import { startAgentBridge, daemonTransport } from '@avasapp/agent-bridge/web'
+
+import { mountCard, theme } from './card'
 
 const status = document.getElementById('status')!
 
@@ -20,6 +23,8 @@ startAgentBridge({
   // Only needed when the daemon runs with --token, e.g. for a page on another host.
   transports: [daemonTransport({ token: import.meta.env.VITE_AGENT_BRIDGE_TOKEN || undefined })],
   tools: {
+    // dial.* tools, to tune the card from `agent-bridge dials serve`. An empty object in a release build.
+    ...dialTools({ theme }),
     'demo.hello': {
       description: 'Says hello and shows the name on the page. Args: [name?]',
       run: (name = 'agent') => {
@@ -33,3 +38,5 @@ startAgentBridge({
     },
   },
 })
+
+mountCard(document.getElementById('card')!)

@@ -66,6 +66,9 @@ async function fakeSession(options: { capture?: boolean; oversize?: boolean; cap
           if (args[0] === 'card.layout') tile = String(args[1])
           res = ok({})
           break
+        case 'app.reload':
+          res = ok(null)
+          break
         case 'screen.capture':
           res = options.oversize ? ok({ path: '/data/shot.jpg' }) : options.capture ? ok({ base64: PNG }) : fail('needs react-native-view-shot')
           break
@@ -296,6 +299,28 @@ describe('commit round trip', () => {
     } finally {
       console.error = err
     }
+  })
+
+  test('commit-status done --reload reloads a web page over the bridge, not through Metro', async () => {
+    const app = await fakeSession()
+    const state = { ...app.state, pid: process.pid, project: dir, device: { ...app.state.device, platform: 'web' } }
+    writeFileSync(join(dir, 'page.json'), JSON.stringify(state))
+    writeCommit(dir, { id: 'abc123', status: 'taken', createdAt: Date.now(), values: {} } as never)
+    const saved = process.env.AGENT_BRIDGE_STATE_DIR
+    process.env.AGENT_BRIDGE_STATE_DIR = dir
+    const logs: string[] = []
+    const { log, error } = console
+    console.log = console.error = (m: string) => void logs.push(m)
+    try {
+      await dialsCommand('commit-status', ['done'], { reload: true }, async () => {}, dir)
+    } finally {
+      Object.assign(console, { log, error })
+      if (saved === undefined) delete process.env.AGENT_BRIDGE_STATE_DIR
+      else process.env.AGENT_BRIDGE_STATE_DIR = saved
+    }
+    expect(app.tool('app.reload')).toHaveLength(1)
+    expect(logs.join('\n')).toContain('Reloaded the page')
+    expect(logs.join('\n')).not.toContain('Metro')
   })
 
   test('commit-status rejects a bad status and a missing commit', async () => {

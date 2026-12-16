@@ -1,6 +1,7 @@
-import { type ComponentType, createElement, useSyncExternalStore } from 'react'
+import { type ComponentType, createElement, useEffect, useSyncExternalStore } from 'react'
 
-import { type OutlineView, outlineView, watchHighlight } from './highlight'
+import type { Rect } from '../core/find-text-core'
+import { type OutlineView, outlineView, remeasure, watchHighlight } from './highlight'
 
 const EDGE = 'rgba(11,11,12,0.85)'
 const THICK = 2
@@ -19,37 +20,59 @@ const views = (): Views => {
 }
 
 type V = ComponentType<Record<string, unknown>>
+type Style = Record<string, string | number>
 
 // One L-shaped corner: two borders and a small radius on the bend; `grow` widens it for the dark edge behind.
-const corner = (View: V, key: string, x: number, y: number, arm: number, thick: number, color: string, right: boolean, bottom: boolean) =>
-  createElement(View, {
-    key,
-    pointerEvents: 'none',
-    style: {
-      position: 'absolute',
-      left: x,
-      top: y,
-      width: arm,
-      height: arm,
-      borderColor: color,
-      borderTopWidth: bottom ? 0 : thick,
-      borderBottomWidth: bottom ? thick : 0,
-      borderLeftWidth: right ? 0 : thick,
-      borderRightWidth: right ? thick : 0,
-      ...(bottom
-        ? right
-          ? { borderBottomRightRadius: RADIUS }
-          : { borderBottomLeftRadius: RADIUS }
-        : right
-          ? { borderTopRightRadius: RADIUS }
-          : { borderTopLeftRadius: RADIUS }),
-    },
-  })
+const corner = (x: number, y: number, arm: number, thick: number, color: string, right: boolean, bottom: boolean): Style => ({
+  position: 'absolute',
+  left: x,
+  top: y,
+  width: arm,
+  height: arm,
+  borderColor: color,
+  borderTopWidth: bottom ? 0 : thick,
+  borderBottomWidth: bottom ? thick : 0,
+  borderLeftWidth: right ? 0 : thick,
+  borderRightWidth: right ? thick : 0,
+  ...(bottom
+    ? right
+      ? { borderBottomRightRadius: RADIUS }
+      : { borderBottomLeftRadius: RADIUS }
+    : right
+      ? { borderTopRightRadius: RADIUS }
+      : { borderTopLeftRadius: RADIUS }),
+})
 
-/** Draws the outline `dial.highlight` asks for. Render it once, on top of the app (the dev bridge component returns it). */
+/** The bracket corners around one rect, dark edge before the colour it sits behind. */
+function corners(r: Rect, color: string): [string, Style][] {
+  const w = r.width + OFFSET * 2
+  const h = r.height + OFFSET * 2
+  const x = r.x - OFFSET
+  const y = r.y - OFFSET
+  // Arms stay within a third of the side, so tiny rects keep four separate corners.
+  const arm = Math.max(THICK * 2, Math.min(ARM, w / 3, h / 3))
+  const spots = [
+    [x, y, false, false],
+    [x + w - arm, y, true, false],
+    [x, y + h - arm, false, true],
+    [x + w - arm, y + h - arm, true, true],
+  ] as const
+  // A dark bracket 1 px larger sits behind the coloured one so it shows on light and dark screens.
+  return spots.flatMap(([cx, cy, right, bottom], n): [string, Style][] => [
+    [`d${n}`, corner(cx - 1, cy - 1, arm + 2, THICK + 2, EDGE, right, bottom)],
+    [`c${n}`, corner(cx, cy, arm, THICK, color, right, bottom)],
+  ])
+}
+
+/**
+ * Draws the outline `dial.highlight` asks for. Render it once, on top of the app (the dev bridge component returns it).
+ * On a react-dom page, with no React Native `View`, it draws divs into `document.body` instead.
+ */
 export function DialsOverlay() {
   const view = useSyncExternalStore(watchHighlight, outlineView, outlineView)
-  return drawOutline(views().View as V | undefined, view)
+  const View = views().View as V | undefined
+  useEffect(() => (View || typeof document === 'undefined' ? undefined : mountOutline(document)), [View])
+  return drawOutline(View, view)
 }
 
 /** The element tree for the current outline; split out so tests can pass their own View. */
@@ -58,28 +81,59 @@ export function drawOutline(View: V | undefined, { rects, color, hidden }: Outli
   return createElement(
     View,
     { pointerEvents: 'none', style: { position: 'absolute', top: 0, left: 0, right: 0, bottom: 0 } },
-    ...rects.map((r, i) => {
-      const w = r.width + OFFSET * 2
-      const h = r.height + OFFSET * 2
-      const x = r.x - OFFSET
-      const y = r.y - OFFSET
-      // Arms stay within a third of the side, so tiny rects keep four separate corners.
-      const arm = Math.max(THICK * 2, Math.min(ARM, w / 3, h / 3))
-      const spots = [
-        [x, y, false, false],
-        [x + w - arm, y, true, false],
-        [x, y + h - arm, false, true],
-        [x + w - arm, y + h - arm, true, true],
-      ] as const
-      return createElement(
+    ...rects.map((r, i) =>
+      createElement(
         View,
         { key: i, pointerEvents: 'none', style: { position: 'absolute', left: 0, top: 0, right: 0, bottom: 0 } },
-        // A dark bracket 1 px larger sits behind the coloured one so it shows on light and dark screens.
-        ...spots.flatMap(([cx, cy, right, bottom], n) => [
-          corner(View, `d${n}`, cx - 1, cy - 1, arm + 2, THICK + 2, EDGE, right, bottom),
-          corner(View, `c${n}`, cx, cy, arm, THICK, color, right, bottom),
-        ]),
-      )
-    }),
+        ...corners(r, color).map(([key, style]) => createElement(View, { key, pointerEvents: 'none', style })),
+      ),
+    ),
   )
+}
+
+const px = (style: Style) =>
+  Object.entries(style)
+    .map(([k, v]) => `${k.replace(/[A-Z]/g, (c) => `-${c.toLowerCase()}`)}:${typeof v === 'number' ? `${v}px` : v}`)
+    .join(';')
+
+/** Keeps the outline on a page in step with `dial.highlight` until the returned function is called. */
+export function mountOutline(doc: Document): () => void {
+  let box: HTMLElement | undefined
+  const paint = () => {
+    const { rects, color, hidden } = outlineView()
+    if (hidden || !rects.length) {
+      box?.remove()
+      box = undefined
+      return
+    }
+    if (!box) {
+      box = doc.createElement('div')
+      box.setAttribute('data-agent-bridge-outline', '')
+      box.setAttribute('aria-hidden', 'true')
+      box.style.cssText = 'position:fixed;top:0;left:0;width:0;height:0;pointer-events:none;z-index:2147483647'
+      doc.body.appendChild(box)
+    }
+    box.replaceChildren(
+      ...rects.flatMap((r) =>
+        corners(r, color).map(([, style]) => {
+          const div = doc.createElement('div')
+          div.style.cssText = `${px(style)};border-style:solid;box-sizing:border-box;pointer-events:none`
+          return div
+        }),
+      ),
+    )
+  }
+  const off = watchHighlight(paint)
+  const page = doc.defaultView
+  // Capture phase: scrolling containers don't bubble their scroll events.
+  page?.addEventListener('scroll', remeasure, true)
+  page?.addEventListener('resize', remeasure)
+  paint()
+  return () => {
+    off()
+    page?.removeEventListener('scroll', remeasure, true)
+    page?.removeEventListener('resize', remeasure)
+    box?.remove()
+    box = undefined
+  }
 }

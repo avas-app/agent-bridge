@@ -295,10 +295,16 @@ export async function dialsCommand(
       console.log(`commit ${next?.id.slice(0, 8)}: ${status}`)
       // The app reloads itself after a hook-count error; a second reload from here crashes Expo Go mid-load.
       if (status === 'done' && flags.reload) {
-        const metro = flags.metro ?? listSessions().find((s) => inProject(s.project, project))?.metro
-        const host = metroHost(metro)
-        if (await reloadApps(host)) console.log(`Reloaded the app through Metro (${host}).`)
-        else console.error(`Couldn't reach Metro at ${host} to reload the app; reload it yourself (r in Metro).`)
+        const sessions = listSessions().filter((s) => inProject(s.project, project))
+        // Metro's reload never reaches a web page, so a page is told over the bridge.
+        const pages = sessions.filter((s) => s.device.platform === 'web')
+        for (const page of pages) await reloadPage(page)
+        const app = sessions.find((s) => s.device.platform !== 'web')
+        if (app || !pages.length || flags.metro) {
+          const host = metroHost(flags.metro ?? app?.metro)
+          if (await reloadApps(host)) console.log(`Reloaded the app through Metro (${host}).`)
+          else console.error(`Couldn't reach Metro at ${host} to reload the app; reload it yourself (r in Metro).`)
+        }
       }
       return
     }
@@ -349,6 +355,13 @@ export function panelKey(project: string, rotate = false): string {
   writeFileSync(temp, `${key}\n`, { flag: 'wx', mode: 0o600 })
   renameSync(temp, file)
   return key
+}
+
+async function reloadPage(session: SessionState): Promise<void> {
+  const res = await sessionRequest(session, { op: 'call', tool: 'app.reload', args: [] }).catch((error: Error) => ({ error: error.message, result: undefined }))
+  const error = res.error ?? (res.result && !res.result.ok ? res.result.error : undefined)
+  if (error) console.error(`Couldn't reload the page "${session.device.name}" (${error}); reload it yourself.`)
+  else console.log(`Reloaded the page "${session.device.name}".`)
 }
 
 /** Asks Metro to reload every connected app, like pressing r in its terminal. */

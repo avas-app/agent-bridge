@@ -36,6 +36,26 @@ Release builds compile all of this to nothing, like the rest of the bridge.
 
 Optional: `react-native-view-shot` in the app makes the before and after crops fast (about 0.5 s). Without it, give the panel a screenshot command: `agent-bridge dials serve --screenshot-cmd 'agent-device screenshot {out}'`.
 
+### On a web page
+
+The same calls work on a react-dom page, with `@avasapp/agent-bridge/web` for the bridge:
+
+```tsx
+import { DialsOverlay, dialTools } from '@avasapp/agent-bridge/dials'
+import { useAgentBridge } from '@avasapp/agent-bridge/web'
+
+export function AgentBridge() {
+  useAgentBridge({ tools: dialTools({ theme }) })
+  return <DialsOverlay />
+}
+```
+
+- The outline is drawn as fixed `div`s appended to `document.body`, in CSS pixels; `dial.rects` reports `innerWidth`, `innerHeight` and `devicePixelRatio`.
+- Vite and Next.js (webpack or Turbopack) need no plugin, Babel step or config. The React Compiler is optional; with it, use the `dial.use*` names. Production builds get the empty stub.
+- In Next.js, render `<AgentBridge />` from a client component (`'use client'`).
+- A page has no built-in screenshot, so give the panel `--screenshot-cmd`.
+- The panel needs a bridge session with the page: run `agent-bridge daemon`, open the page, then `agent-bridge session start`.
+
 ## Put dials in the code
 
 ```tsx
@@ -129,7 +149,7 @@ The agent writes the ticked values into source (a token dial becomes the token r
 agent-bridge dials list [--json]     # dials in the app and saved picks; kept ones say why (rounds, age, manual)
 agent-bridge dials resume            # put saved picks back after a reload
 agent-bridge dials wait [--timeout <s>] [--json]   # block until Commit; exit 2 on timeout
-agent-bridge dials commit-status <writing|done|failed|cancelled> [<commit id>] [--message <text>] [--reload]   # --reload also reloads the app through Metro
+agent-bridge dials commit-status <writing|done|failed|cancelled> [<commit id>] [--message <text>] [--reload]   # --reload also reloads the app (through Metro, or over the bridge for a web page)
 agent-bridge dials cancel                       # free a stuck commit; the panel has a Cancel button too
 agent-bridge dials clear [ids...]    # drop saved picks (all with no ids)
 agent-bridge dials check [--live]    # dial calls left in source
