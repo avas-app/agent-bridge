@@ -12,7 +12,7 @@
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
-    "@avasapp/agent-bridge": "file:..",
+    "@avasapp/agent-bridge": "file:../..",
     "@cfworker/json-schema": "^4.1.1",
     "@expo/metro-runtime": "~57.0.19",
     "@expo/vector-icons": "^15.0.2",

@@ -1,5 +1,5 @@
 // Release-bundles the Expo example with every public app entry imported, then checks that Metro
-// picked only gates and stubs. Needs `bun run build` and `npm ci` in example/.
+// picked only gates and stubs. Needs `bun run build` and `npm ci` in examples/expo/.
 import { execFileSync, spawn } from 'node:child_process'
 import { readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
@@ -7,7 +7,7 @@ import { join, resolve } from 'node:path'
 import { loadEntries } from './generate-entries.mjs'
 
 const root = resolve(import.meta.dirname, '..')
-const app = join(root, 'example')
+const app = join(root, 'examples', 'expo')
 const platforms = process.argv.length > 2 ? process.argv.slice(2) : ['android', 'web']
 
 const { appEntries, noopModule } = await loadEntries()
