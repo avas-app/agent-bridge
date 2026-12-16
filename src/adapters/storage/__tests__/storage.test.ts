@@ -2,7 +2,7 @@ import { describe, expect, test } from 'bun:test'
 
 import { restoreTools } from '../../../core/tools/restore'
 import type { ToolFn, Tools } from '../../../core/types'
-import { storageTools } from '../storage'
+import { createStorageTools } from '../storage'
 
 const run = async (tools: Tools, name: string, ...args: unknown[]) => {
   const t = tools[name]
@@ -12,7 +12,7 @@ const run = async (tools: Tools, name: string, ...args: unknown[]) => {
 
 // An app's own storage: everything it takes to plug one in.
 function cacheStorage(data: Map<string, string>, redact?: string[]) {
-  return storageTools({
+  return createStorageTools({
     name: 'cache',
     redact,
     keys: () => [...data.keys()],
@@ -22,7 +22,7 @@ function cacheStorage(data: Map<string, string>, redact?: string[]) {
   })
 }
 
-describe('storageTools', () => {
+describe('createStorageTools', () => {
   test('lists, reads, writes, deletes and restores', async () => {
     const data = new Map([['a', '1'], ['gone', 'x']])
     const tools = cacheStorage(data)

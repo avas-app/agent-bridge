@@ -1,8 +1,8 @@
 import { requires } from '../../core/requires'
 import type { Tools } from '../../core/types'
-import { type StorageToolsOptions, storageTools } from './storage'
+import { type CreateStorageToolsOptions, createStorageTools } from './storage'
 
-export type WebStorageToolsOptions = Pick<StorageToolsOptions, 'redact'>
+export type WebStorageToolsOptions = Pick<CreateStorageToolsOptions, 'redact'>
 
 function webStorageTools(
   name: 'localStorage' | 'sessionStorage',
@@ -15,7 +15,7 @@ function webStorageTools(
     () => typeof window !== 'undefined' && !!storage(),
     `window.${name}`,
   )(
-    storageTools({
+    createStorageTools({
       ...options,
       name,
       keys: () => {

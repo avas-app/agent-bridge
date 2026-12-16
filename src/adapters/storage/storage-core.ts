@@ -3,7 +3,7 @@ import { type KeyIo, type KeyUndo, change, describeRestore, restore, toStored } 
 
 type Awaitable<T> = T | Promise<T>
 
-export type StorageToolsOptions = {
+export type CreateStorageToolsOptions = {
   /** The tool prefix: `name.list`, `name.get`, ... Pending undo is kept by this name. */
   name: string
   keys: () => Awaitable<readonly string[]>
@@ -19,7 +19,7 @@ export type StorageToolsOptions = {
 }
 
 /** What the built-in adapters need on top of the public options. */
-export type StorageCoreOptions = StorageToolsOptions & {
+export type StorageCoreOptions = CreateStorageToolsOptions & {
   /** Values of many keys at once, for storages that have a batch read. */
   readMany?: (keys: readonly string[]) => Promise<readonly (readonly [string, string | null])[]>
   pending: KeyUndo

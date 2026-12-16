@@ -11,7 +11,7 @@ import {
   same,
 } from './store-common'
 
-export type StoreToolsOptions = {
+export type CreateStoreToolsOptions = {
   /** The tool prefix: `name.get`, `name.set`, ... Pending undo is kept by this name. Default `store`. */
   name?: string
   /** The whole state. */
@@ -35,7 +35,7 @@ const isRecord = (v: unknown): v is Record<string, unknown> => isObject(v) && !A
 const byName = new Map<string, Map<string, Entry>>()
 
 /** `get`, `set`, `commit` and `restore` for any store. */
-export function storeTools(options: StoreToolsOptions): Tools {
+export function createStoreTools(options: CreateStoreToolsOptions): Tools {
   const { name = 'store', redact } = options
   let saved = byName.get(name)
   if (!saved) byName.set(name, (saved = new Map()))

@@ -10,8 +10,8 @@
 | `@avasapp/agent-bridge/async-storage` | `asyncStorage.list` `get` `set` `delete` `restore` | your AsyncStorage |
 | `@avasapp/agent-bridge/secure-store` | `secureStore.list` `get` `set` `delete` `restore` | `expo-secure-store` and the keys your app uses |
 | `@avasapp/agent-bridge/web-storage` | `localStorage.list` `get` `set` `delete` `restore`, and the same for `sessionStorage.*` | a page's `localStorage` / `sessionStorage` |
-| `@avasapp/agent-bridge/storage` | `<name>.list` `get` `set` `delete` `restore` | `storageTools`, for [your own storage](#your-own-storage-or-store) |
-| `@avasapp/agent-bridge/store` | `<name>.get` `set` `commit` `restore` | `storeTools`, for [your own store](#your-own-storage-or-store) |
+| `@avasapp/agent-bridge/storage` | `<name>.list` `get` `set` `delete` `restore` | `createStorageTools`, for [your own storage](#your-own-storage-or-store) |
+| `@avasapp/agent-bridge/store` | `<name>.get` `set` `commit` `restore` | `createStoreTools`, for [your own store](#your-own-storage-or-store) |
 | `@avasapp/agent-bridge/expo-router` | `router.navigate` `push` `replace` `back` `dismiss` `dismissAll` `current` | `router` and `useNavigationContainerRef()` from expo-router |
 | `@avasapp/agent-bridge/react-navigation` | `nav.navigate` `push` `replace` `popTo` `back` `popToTop` `current` | your container ref (`createNavigationContainerRef()`), for apps on `@react-navigation/native` without expo-router |
 | `@avasapp/agent-bridge/react-native-webview` | `webview.list` `snapshot` `press` `fill` `waitFor` `url` `reload` `messages` `message` `send` `receive` `restore` | `useWebViewTools` on each WebView, see [WebViews](webviews.md) |
@@ -48,15 +48,15 @@ its own tools the same way with `requires` from the package root.
 
 ## Your own storage or store
 
-`storageTools` takes any storage that holds strings under keys. `read`, `write`, `remove` and `keys` may be async.
+`createStorageTools` takes any storage that holds strings under keys. `read`, `write`, `remove` and `keys` may be async.
 
 ```ts
-import { storageTools } from '@avasapp/agent-bridge/storage'
+import { createStorageTools } from '@avasapp/agent-bridge/storage'
 
 const cache = new Map<string, string>()
 
 // cache.list, cache.get, cache.set, cache.delete, cache.restore
-const cacheTools = storageTools({
+const cacheTools = createStorageTools({
   name: 'cache',
   keys: () => [...cache.keys()],
   read: (key) => cache.get(key),
@@ -70,13 +70,13 @@ const cacheTools = storageTools({
 
 `redact` names the keys that hold secrets (a list, a function of the key, or `true` for all): they print as `[redacted, N chars]`, and `get` shows one with `{full:true}`. Restore works like `asyncStorage.restore` below. Two storages need two names.
 
-`storeTools` takes any store with a whole state to read and replace:
+`createStoreTools` takes any store with a whole state to read and replace:
 
 ```ts
-import { storeTools } from '@avasapp/agent-bridge/store'
+import { createStoreTools } from '@avasapp/agent-bridge/store'
 
 // cart.get, cart.set, cart.commit, cart.restore
-const cartTools = storeTools({
+const cartTools = createStoreTools({
   name: 'cart',
   get: () => cartStore.state,
   set: (state) => cartStore.replace(state),
@@ -84,7 +84,7 @@ const cartTools = storeTools({
 })
 ```
 
-`name` defaults to `store`, the prefix the zustand adapter uses, so give one when both are mounted. `set` must replace the state, not merge into it, so restore can remove a key the agent added. `cart.set` shallow-merges an object into the state (any other value replaces it), and each key is restored on its own: one the app changed after the agent is left alone and returned as `{restored, skipped}`. Pass `subscribe` for a store that only loads once something subscribes. The import is also called `storeTools` in `/zustand`, so rename one if you use both.
+`name` defaults to `store`, the prefix the zustand adapter uses, so give one when both are mounted. `set` must replace the state, not merge into it, so restore can remove a key the agent added. `cart.set` shallow-merges an object into the state (any other value replaces it), and each key is restored on its own: one the app changed after the agent is left alone and returned as `{restored, skipped}`. Pass `subscribe` for a store that only loads once something subscribes.
 
 ## Web storage
 

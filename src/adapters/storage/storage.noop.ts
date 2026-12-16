@@ -1,1 +1,1 @@
-export const storageTools = () => ({})
+export const createStorageTools = () => ({})

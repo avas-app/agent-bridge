@@ -15,9 +15,9 @@ import { queryTools } from '@avasapp/agent-bridge/tanstack-query'
 import { jotaiTools } from '@avasapp/agent-bridge/jotai'
 import { bridgeReducer, reduxTools } from '@avasapp/agent-bridge/redux'
 import { storeTools } from '@avasapp/agent-bridge/zustand'
-import { storageTools } from '@avasapp/agent-bridge/storage'
+import { createStorageTools } from '@avasapp/agent-bridge/storage'
 import { localStorageTools, sessionStorageTools } from '@avasapp/agent-bridge/web-storage'
-import { storeTools as coreStoreTools } from '@avasapp/agent-bridge/store'
+import { createStoreTools } from '@avasapp/agent-bridge/store'
 import { dial, DialsOverlay, useDials } from '@avasapp/agent-bridge/dials'
 
 queryTools(new QueryClient())
@@ -28,7 +28,7 @@ jotaiTools(createJotaiStore(), { count: atom(0), double: atom((get) => 1) })
 reduxTools(configureStore({ reducer: bridgeReducer((s: { n: number } = { n: 0 }) => s) }))
 
 const cache = new Map<string, string>()
-storageTools({
+createStorageTools({
   name: 'cache',
   keys: () => [...cache.keys()],
   read: (key) => cache.get(key),
@@ -38,7 +38,7 @@ storageTools({
 localStorageTools({ redact: ['token'] })
 sessionStorageTools()
 let state = { n: 0 }
-coreStoreTools({ get: () => state, set: (next) => (state = next as typeof state) })
+createStoreTools({ get: () => state, set: (next) => (state = next as typeof state) })
 
 useDials({ theme: { tokens: () => ({ a: 1 }), labels: { a: 'A' } } })
 export const overlay = DialsOverlay()

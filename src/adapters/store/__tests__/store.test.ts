@@ -2,7 +2,7 @@ import { describe, expect, test } from 'bun:test'
 
 import { pendingByArea, restoreTools } from '../../../core/tools/restore'
 import type { ToolFn, Tools } from '../../../core/types'
-import { type StoreToolsOptions, storeTools } from '../store'
+import { type CreateStoreToolsOptions, createStoreTools } from '../store'
 
 const run = async (tools: Tools, name: string, ...args: unknown[]) => {
   const t = tools[name]
@@ -11,11 +11,11 @@ const run = async (tools: Tools, name: string, ...args: unknown[]) => {
 }
 
 let count = 0
-function setup<T>(initial: T, options: Partial<StoreToolsOptions> = {}) {
+function setup<T>(initial: T, options: Partial<CreateStoreToolsOptions> = {}) {
   const box = { state: initial as unknown }
   // A fresh name each time: pending undo is kept by name.
   const name = `s${count++}`
-  const tools = storeTools({
+  const tools = createStoreTools({
     name,
     get: () => box.state,
     set: (next) => {
@@ -26,7 +26,7 @@ function setup<T>(initial: T, options: Partial<StoreToolsOptions> = {}) {
   return { box, name, tools }
 }
 
-describe('storeTools', () => {
+describe('createStoreTools', () => {
   test('gets, merges and restores by key', async () => {
     const { box, name, tools } = setup<Record<string, unknown>>({ user: { name: 'a' }, n: 1 })
     expect(await run(tools, `${name}.get`, 'user.name')).toBe('a')
