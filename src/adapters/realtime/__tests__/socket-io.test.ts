@@ -196,4 +196,15 @@ describe('socketIoTools', () => {
     const [full] = run(tools, 'realtime.log', { full: true }) as { data: [Record<string, any>] }[]
     expect(full!.data[0]!.token).toBe('demo-secret')
   })
+
+  test('the log hides credentials in received events too, unless full', () => {
+    const { socket, tools, connect, event } = setup()
+    connect()
+    socket.on('chat', mock())
+    event('chat', { token: 'x', ok: 1 })
+    const [shown] = run(tools, 'realtime.log') as { data: Record<string, unknown> }[]
+    expect(shown!.data).toEqual({ token: '[redacted]', ok: 1 })
+    const [full] = run(tools, 'realtime.log', { full: true }) as { data: Record<string, unknown> }[]
+    expect(full!.data).toEqual({ token: 'x', ok: 1 })
+  })
 })
