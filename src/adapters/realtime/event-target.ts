@@ -351,7 +351,7 @@ export function installEventTarget(
 
   const tools: Tools = {}
   for (const [name, tool] of Object.entries(tap.tools)) {
-    const definition = tool as Extract<typeof tool, object>
+    const definition = tool as Extract<typeof tool, { run: unknown }>
     tools[name] = name.endsWith('.restore')
       ? definition
       : {
