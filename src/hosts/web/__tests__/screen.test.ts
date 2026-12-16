@@ -220,3 +220,50 @@ test('a wrapped controlled password stays hidden', async () => {
   expect(snap).not.toContain('hunter2')
   expect(snap).toContain('[hidden]')
 })
+
+test('one-time codes and PINs are hidden like passwords', async () => {
+  await dom.render(
+    h(
+      'div',
+      null,
+      h('input', { 'aria-label': 'Verification', autoComplete: 'one-time-code', defaultValue: '271828' }),
+      h('label', null, 'PIN', h('input', { defaultValue: '314159' })),
+    ),
+  )
+  const snap = await text()
+  expect(snap).not.toContain('271828')
+  expect(snap).not.toContain('314159')
+})
+
+function Reveal() {
+  const [shown, setShown] = React.useState(false)
+  return h(
+    'div',
+    null,
+    h('input', { type: shown ? 'text' : 'password', 'aria-label': 'Word', defaultValue: 'hunter2' }),
+    h('button', { onClick: () => setShown(true) }, 'Show'),
+  )
+}
+
+test('a password stays hidden after "show password"', async () => {
+  const { container } = await dom.render(h(Reveal))
+  expect(await text()).not.toContain('hunter2')
+  await call('screen.press', 'Show')
+  expect((container.querySelector('input') as unknown as HTMLInputElement).type).toBe('text')
+  expect(await text()).not.toContain('hunter2')
+})
+
+test('a password switched to text before any read stays hidden', async () => {
+  const win = (globalThis as unknown as { window: Window }).window
+  createWebHost({ innerWidth: 800, innerHeight: 600, location: { host: 'x' }, document: win.document } as never)
+  const field = (type: string) => h('input', { 'data-testid': 'f', type })
+  const { container, rerender } = await dom.render(field('password'))
+  const input = container.querySelector('input') as unknown as HTMLInputElement
+  input.value = 'hunter2'
+  await rerender(field('text'))
+  await new Promise((r) => setTimeout(r, 10))
+  expect(await text()).not.toContain('hunter2')
+  expect(JSON.stringify(await call('screen.snapshot'))).not.toContain('hunter2')
+  const filled = await call('screen.fill', { testID: 'f' }, 'hunter3')
+  expect(JSON.stringify([filled, await text()])).not.toContain('hunter3')
+})

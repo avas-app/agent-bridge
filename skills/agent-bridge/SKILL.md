@@ -166,7 +166,7 @@ from the real state.
 | --- | --- |
 | Press icon-only buttons, scroll, pull to refresh, find text, take a screenshot | [references/screen.md](references/screen.md) |
 | Find why a screen re-renders, read a component's props and hooks, or set a render budget (`diag.*`) | [references/diagnostics.md](references/diagnostics.md) |
-| Drive or read a page inside a WebView (`webview "…"` in the snapshot) | [references/webview.md](references/webview.md) |
+| Drive or read a page inside a WebView (`webview "…"` in the snapshot) or an iframe (`webview.*` in `tools`) | [references/webview.md](references/webview.md) |
 | Read or set query data, store values, routes, modals; get argument shapes right | [references/state.md](references/state.md) |
 | Know which adapter tools work on React Native, Expo web or a web page, or why one is `not available here`; set up `nav.*` on a web router | [references/adapters.md](references/adapters.md) |
 | Mock or inspect requests, or deal with strict network mode | [references/network.md](references/network.md) |

@@ -16,6 +16,24 @@ export const realtimeDevTools = ablyTools(ably)     // or socketIoTools(socket)
 // in AgentBridge: tools: { ...realtimeDevTools, ... }
 ```
 
+## WebSocket and EventSource
+
+For an app that uses the browser APIs directly, pass the instance where you create it:
+
+```ts
+import { eventSourceTools } from '@avasapp/agent-bridge/eventsource'
+import { webSocketTools } from '@avasapp/agent-bridge/websocket'
+
+export const socket = new WebSocket(url)
+export const realtimeDevTools = webSocketTools(socket)   // or eventSourceTools(new EventSource(url))
+
+// in AgentBridge: tools: { ...realtimeDevTools, ... }
+```
+
+The channel is the event: `message` on a WebSocket, and `message` or a named event such as `price` on an EventSource. `realtime.emit` delivers a `MessageEvent` (a string goes as is, anything else is JSON), a JSON object or array in a payload is shown parsed in the log so credentials redact, and `realtime.connection` fakes `readyState` and fires the matching events: `open`/`close` on a WebSocket, `open`/`error` on an EventSource. `["closed", {"code": 1006}]` sets the WebSocket close event.
+
+Each listener is wrapped as it is added and keeps its place and options; `realtime.restore` leaves the wrappers passing through, puts `send` and `readyState` back, and the next `realtime.*` call taps again. A listener added with `addEventListener` before the tap stays invisible. On React Native, pass a polyfill such as `react-native-sse`.
+
 With any other library, or your own subscribe layer, wrap each listener:
 
 ```ts

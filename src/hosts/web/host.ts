@@ -1,5 +1,6 @@
 import type { Host } from '../../core/host'
 import { measureDomOrFabric } from '../../core/measure'
+import { watchSecretFields } from '../../shared/secret-field'
 import { domScreen } from './dom-screen'
 import { webRoots } from './roots'
 
@@ -7,7 +8,10 @@ import { webRoots } from './roots'
 const OMITTED = /^(screen\.capture|diag\.)/
 
 /** `win` is passed in so the host runs without a browser. */
-export function createWebHost(win: Pick<Window, 'innerWidth' | 'innerHeight' | 'location'>): Host {
+export function createWebHost(
+  win: Pick<Window, 'innerWidth' | 'innerHeight' | 'location'> & Partial<Pick<Window, 'document'>>,
+): Host {
+  if (win.document) watchSecretFields(win.document)
   return {
     platform: 'web',
     runtime: 'web',

@@ -65,6 +65,10 @@ daemonTransport({ url: 'wss://devbox.<tailnet>.ts.net:8444', token })
 
 `next dev` serves its dev files only to listed origins, so add `allowedDevOrigins: ['devbox.<tailnet>.ts.net']` to `next.config`.
 
+## Iframes
+
+A page framed by yours, on any origin, is read and driven with the `webview.*` tools: [Iframes](webview.md#iframes).
+
 ## Images
 
 A tool returns an image as a data URL in `image`. Other fields stay as data:
@@ -85,13 +89,27 @@ The MCP server hands it to the agent as an image. `agent-bridge call` writes it 
 - `press` clicks the element, so React's handlers and the browser's link and form defaults run. It works on buttons, links, `role=button|link|tab|menuitem|checkbox|switch`, checkboxes, radios, `<summary>` and anything with `onClick`. `disabled` and `aria-disabled` are refused; `aria-hidden` and `hidden` content is left out.
 - `fill` sets the value the way a keystroke does, so `onChange` runs. `{submit:true}` submits the form (or sends Enter when there is none).
 - `setValue` flips a checkbox, radio or `role=switch` with `true`/`false`, and picks a `<select>` option by value.
-- Not handled: `contenteditable`, and anything inside an iframe or shadow root.
+- Passwords, one-time codes and PINs are shown as `[hidden]`.
+- Not handled: `contenteditable`, and anything inside an iframe or shadow root ([iframes](webview.md#iframes) have their own tools).
 
 `screen.capture` and `diag.*` are left out. Take a screenshot with your browser tool. A page can still add its own tools for what an agent should read or do.
 
+## Network mocking
+
+`@avasapp/agent-bridge/network` works in a page: `networkTools()` patches the page's `fetch` and `XMLHttpRequest`, so `net.mock`, `net.log`, `net.waitFor` and `net.strict` answer and read its requests as they do in an app ([details](adapters.md)).
+
+```ts
+import { networkTools } from '@avasapp/agent-bridge/network'
+import { startAgentBridge } from '@avasapp/agent-bridge/web'
+
+startAgentBridge({ name: 'preview', tools: { ...networkTools() } })
+```
+
+A `WebSocket` or `EventSource` is not covered: see [the websocket and eventsource adapters](realtime.md#websocket-and-eventsource).
+
 ## Release builds
 
-The entry's `production` export condition gives an empty stub and its `development` condition the ESM build. Vite and webpack set one of them by themselves (Next.js too, on either bundler; webpack's `mode: 'none'` counts as `production`). Rollup's node-resolve 16 sets one unless your `exportConditions` already names one: it follows the `NODE_ENV` environment variable and picks `production` when that is unset, so run a dev build with `NODE_ENV=development`.
+The `/web` entry's `production` export condition (`/dom` works the same way) gives an empty stub and its `development` condition the ESM build. Vite and webpack set one of them by themselves (Next.js too, on either bundler; webpack's `mode: 'none'` counts as `production`). Rollup's node-resolve 16 sets one unless your `exportConditions` already names one: it follows the `NODE_ENV` environment variable and picks `production` when that is unset, so run a dev build with `NODE_ENV=development`.
 
 A bundler that sets neither, such as esbuild or Bun.build, gets the CommonJS file and has to do one of these:
 
@@ -100,6 +118,6 @@ A bundler that sets neither, such as esbuild or Bun.build, gets the CommonJS fil
 
 With neither, a page that has no `process` gets the stub, but the bridge's code is still in the bundle. In a Node server bundle, also set `NODE_ENV=production` at runtime.
 
-In a React Native or Expo app, never add `development` or `production` to Metro's `unstable_conditionNames`: it makes `/web` skip the release gate.
+In a React Native or Expo app, never add `development` or `production` to Metro's `unstable_conditionNames`: it makes `/web` and `/dom` skip the release gate.
 
 Check the output with `agent-bridge assert-absent dist/assets/*.js` (Vite) or `$(find .next/static -name "*.js")` (Next.js). [examples/web](https://github.com/avas-app/agent-bridge/blob/main/examples/web) is a working page, and [examples/web-demo](https://github.com/avas-app/agent-bridge/blob/main/examples/web-demo) runs [the benchmark](https://github.com/avas-app/agent-bridge/blob/main/docs/benchmarks.md#web-pages) on one.

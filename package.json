@@ -45,6 +45,13 @@
       "types": "./dist/hosts/expo/index.d.cts",
       "default": "./dist/entries/expo.cjs"
     },
+    "./dom": {
+      "types": "./dist/dom/index.d.cts",
+      "react-native": "./dist/entries/dom.cjs",
+      "production": "./dist/dom/noop.js",
+      "development": "./dist/dom/index.js",
+      "default": "./dist/entries/dom.cjs"
+    },
     "./tanstack-query": {
       "types": "./dist/adapters/store/tanstack-query.d.cts",
       "default": "./dist/entries/tanstack-query.cjs"
@@ -125,6 +132,14 @@
       "types": "./dist/adapters/realtime/socket-io.d.cts",
       "default": "./dist/entries/socket.io.cjs"
     },
+    "./websocket": {
+      "types": "./dist/adapters/realtime/websocket.d.cts",
+      "default": "./dist/entries/websocket.cjs"
+    },
+    "./eventsource": {
+      "types": "./dist/adapters/realtime/event-source.d.cts",
+      "default": "./dist/entries/eventsource.cjs"
+    },
     "./async-storage": {
       "types": "./dist/adapters/storage/async-storage.d.cts",
       "default": "./dist/entries/async-storage.cjs"
@@ -136,6 +151,21 @@
     "./device": {
       "types": "./dist/adapters/device/index.d.cts",
       "default": "./dist/entries/device.cjs"
+    },
+    "./storage": {
+      "types": "./dist/adapters/storage/storage.d.cts",
+      "default": "./dist/entries/storage.cjs"
+    },
+    "./web-storage": {
+      "types": "./dist/adapters/storage/web-storage.d.cts",
+      "react-native": "./dist/entries/web-storage.cjs",
+      "production": "./dist/adapters/storage/web-storage.noop.js",
+      "development": "./dist/adapters/storage/web-storage.js",
+      "default": "./dist/entries/web-storage.cjs"
+    },
+    "./store": {
+      "types": "./dist/adapters/store/store.d.cts",
+      "default": "./dist/entries/store.cjs"
     },
     "./client": {
       "types": "./dist/cli/client/index.d.ts",
@@ -242,6 +272,7 @@
   },
   "dependencies": {
     "@cfworker/json-schema": "^4.1.1",
+    "dom-accessibility-api": "^0.7.1",
     "ws": "^8.21.3"
   },
   "devDependencies": {
