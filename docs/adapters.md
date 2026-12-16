@@ -48,7 +48,7 @@ its own tools the same way with `requires` from the package root.
 | `expo-router` | yes | yes | no |
 | `react-navigation` | yes | yes | no |
 
-<!-- agent:end -->
+<!-- agent:skip:start -->
 
 **Redux and Jotai.** They have their own prefixes (`redux.*`, `jotai.*`), so mounting them next to `storeTools` never clashes with `store.*`, and each has its own snapshot and `restore`. Both snapshot on the agent's first change (`redux.set`/`redux.dispatch`, `jotai.set`), `bridge.restore` puts it back, `*.commit` drops a snapshot, and `bridge.pending` shows what a restore would change. `redact` is by slice or atom name: `{ auth: ['token', 'user.phone'] }`, `{ session: true }` for a whole slice or atom, or a hook `(name, path, value)` that is also called for the whole value with path `''`.
 
@@ -88,6 +88,8 @@ A pin keeps seeded data in place through refetches until you unpin it. `net.mock
 ```ts
 // in AgentBridge: tools: { ...routerTools(router, { navigation }), 'modal.close': () => modalStore.getState().closeTop() }
 ```
+
+<!-- agent:skip:end -->
 
 ## Web routers
 
@@ -140,3 +142,5 @@ const tools = createNavTools({
   subscribe: (listener) => app.onRouteChange(listener), // returns an unsubscribe
 })
 ```
+
+<!-- agent:end -->
