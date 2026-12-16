@@ -21,8 +21,8 @@ const exportNames = (cjsText) => {
 for (const gate of readdirSync('dist/entries')) {
   const text = readFileSync(`dist/entries/${gate}`, 'utf8')
   const [noop, real] = [
-    ...text.matchAll(/require\('\.\.\/([^']+)'\)/g),
-  ].map((m) => `dist/${m[1]}`)
+    ...new Set([...text.matchAll(/require\('\.\.\/([^']+)'\)/g)].map((m) => `dist/${m[1]}`)),
+  ]
   if (!noop || !real) {
     problems.push(
       `${gate}: expected a production branch and a development branch`,
@@ -47,24 +47,29 @@ for (const gate of readdirSync('dist/entries')) {
   }
 }
 
-// The web entry also ships as ESM, picked by the "production" and "import" export conditions.
+// Entries that also ship as ESM, picked by the "production" and "development" export conditions.
 {
-  const esmExports = (text) => {
-    const block = text.match(/export \{([\s\S]*?)\};?\s*$/)
-    return block ? block[1].split(',').map((n) => n.trim()).filter(Boolean) : []
-  }
-  const [noopEsm, realEsm] = ['dist/hosts/web/noop.js', 'dist/hosts/web/index.js']
-  if (!existsSync(noopEsm) || !existsSync(realEsm)) {
-    problems.push(`web: ${existsSync(noopEsm) ? realEsm : noopEsm} is missing`)
-  } else {
+  const esmExports = (text) =>
+    [...text.matchAll(/^export \{([\s\S]*?)\}/gm)].flatMap((block) =>
+      block[1].split(',').map((n) => n.trim().split(' as ').at(-1)).filter(Boolean),
+    )
+  const { exports } = JSON.parse(readFileSync('package.json', 'utf8'))
+  for (const [subpath, conditions] of Object.entries(exports)) {
+    if (!conditions.production) continue
+    const name = subpath.replace(/^\.\//, '')
+    const [noopEsm, realEsm] = [conditions.production, conditions.development].map((file) => file.slice(2))
+    if (!existsSync(noopEsm) || !existsSync(realEsm)) {
+      problems.push(`${name}: ${existsSync(noopEsm) ? realEsm : noopEsm} is missing`)
+      continue
+    }
     const noopText = readFileSync(noopEsm, 'utf8')
-    if (/^\s*import[\s{"']/m.test(noopText)) problems.push(`web: ${noopEsm} imports another module`)
+    if (/^\s*import[\s{"']/m.test(noopText)) problems.push(`${name}: ${noopEsm} imports another module`)
     for (const marker of [MARKER, DIALS_MARKER])
-      if (noopText.includes(marker)) problems.push(`web: ${noopEsm} contains the marker ${marker}`)
+      if (noopText.includes(marker)) problems.push(`${name}: ${noopEsm} contains the marker ${marker}`)
     const stubNames = esmExports(noopText)
-    for (const name of esmExports(readFileSync(realEsm, 'utf8')))
-      if (name !== 'RUNTIME_MARKER' && !stubNames.includes(name))
-        problems.push(`web: ${noopEsm} is missing export "${name}"`)
+    for (const exported of esmExports(readFileSync(realEsm, 'utf8')))
+      if (exported !== 'RUNTIME_MARKER' && !stubNames.includes(exported))
+        problems.push(`${name}: ${noopEsm} is missing export "${exported}"`)
   }
 }
 

@@ -20,6 +20,16 @@ In React, `useAgentBridge({ name, tools })` does the same while the component is
 
 The page dials `ws://<page hostname>:8099`. Pass `transports: [daemonTransport({ url })]` for another address. `https://` pages need the daemon behind a TLS proxy ([below](#a-page-on-another-host)): browsers block `ws://` from an `https://` page, except on `localhost`.
 
+## Navigation
+
+`nav.navigate`, `nav.back` and `nav.current` come from a [web router adapter](adapters.md#web-routers): the History API, Next's app router or React Router. Use the History API one only without a router library, or with one that listens to `popstate`; Next and React Router have their own.
+
+```ts
+import { historyRouterTools } from '@avasapp/agent-bridge/history-router'
+
+startAgentBridge({ tools: { ...historyRouterTools(), ...tools } })
+```
+
 ## A page on another host
 
 Without a token the daemon listens on `127.0.0.1` and refuses pages whose origin isn't `localhost`. For a page served from another name, such as `http://devbox:3000` opened on a laptop, run the daemon on a reachable address with a token, and give the page the same token:
@@ -103,4 +113,15 @@ In CI, GitHub's Ubuntu runners already have Chrome:
 
 ## Release builds
 
-The entry has a `production` export condition, so Vite and webpack (Next.js included, on Turbopack too) resolve it to an empty stub in a production build. Other bundlers don't set that condition by themselves and would ship the whole bridge: pass it for release builds (esbuild `--conditions=production`, Bun.build `conditions: ['production']`, Rollup's node-resolve `exportConditions: ['production']`). Check the output with `agent-bridge assert-absent dist/assets/*.js` (Vite) or `$(find .next/static -name "*.js")` (Next.js). [examples/web](../examples/web) is a working page, and [examples/web-demo](../examples/web-demo) runs [the benchmark](benchmarks.md#web-pages) on one.
+The entry's `production` export condition gives an empty stub and its `development` condition the ESM build. Vite and webpack set one of them by themselves (Next.js too, on either bundler; webpack's `mode: 'none'` counts as `production`). Rollup's node-resolve 16 sets one unless your `exportConditions` already names one: it follows the `NODE_ENV` environment variable and picks `production` when that is unset, so run a dev build with `NODE_ENV=development`.
+
+A bundler that sets neither, such as esbuild or Bun.build, gets the CommonJS file and has to do one of these:
+
+- pass the condition: esbuild `--conditions=production` (or `development`), Bun.build `conditions: ['production']`;
+- replace `process.env.NODE_ENV`: esbuild `--define:process.env.NODE_ENV='"production"'`, Rollup `@rollup/plugin-replace`. `bun build` replaces it with `development` unless told otherwise.
+
+With neither, a page that has no `process` gets the stub, but the bridge's code is still in the bundle. In a Node server bundle, also set `NODE_ENV=production` at runtime.
+
+In a React Native or Expo app, never add `development` or `production` to Metro's `unstable_conditionNames`: it makes `/web` skip the release gate.
+
+Check the output with `agent-bridge assert-absent dist/assets/*.js` (Vite) or `$(find .next/static -name "*.js")` (Next.js). [examples/web](../examples/web) is a working page, and [examples/web-demo](../examples/web-demo) runs [the benchmark](benchmarks.md#web-pages) on one.
