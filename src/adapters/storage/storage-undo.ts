@@ -6,13 +6,16 @@ export type KeyIo = {
 }
 
 type Entry = {
-  io: KeyIo
+  key: string
+  // What the adapter needs to reach the same item again (plain data, never functions).
+  at: unknown
   // The value from before the agent's first write (null: the key did not exist).
   original: Promise<string | null>
   // What the agent left in the key, to tell later app writes from its own.
   last: string | null
-  // Writes in flight, and whether any has landed: a key no write reached is not pending.
+  // Writes in flight and started, and whether any has landed: a key no write reached is not pending.
   writing: number
+  writes: number
   written: boolean
 }
 
@@ -38,6 +41,7 @@ export function toStored(tool: string, key: unknown, value: unknown): string {
 export async function change(
   undo: KeyUndo,
   id: string,
+  { key, at }: { key: string; at?: unknown },
   io: KeyIo,
   value: string | null,
   readError: (error: unknown) => unknown = (error) => error,
@@ -46,10 +50,11 @@ export async function change(
   const first = !entry
   if (!entry) {
     // The promise goes in first so two writes to one key can't both snapshot.
-    entry = { io, original: io.read(), last: null, writing: 0, written: false }
+    entry = { key, at, original: io.read(), last: null, writing: 0, writes: 0, written: false }
     undo.set(id, entry)
   }
   entry.writing += 1
+  entry.writes += 1
   try {
     const original = await entry.original
     if (first) entry.last = original
@@ -68,31 +73,39 @@ export async function change(
   }
 }
 
-/** Puts keys back. A key the app wrote since the agent did is left alone and listed in `skipped`. */
+/**
+ * Puts keys back. A key the app wrote since the agent did is left alone and listed
+ * in `skipped`; one the agent is still writing stays pending, in `failed`.
+ */
 export async function restore(
   undo: KeyUndo,
+  ioFor: (key: string, at: unknown) => KeyIo,
   label: (id: string) => string,
 ): Promise<{ restored: number; skipped: string[]; failed: string[] }> {
   let restored = 0
   const skipped: string[] = []
   const failed: string[] = []
   for (const [id, entry] of [...undo]) {
+    const writes = entry.writes
+    const busy = () => {
+      const found = entry.writing > 0 || entry.writes !== writes
+      if (found) failed.push(`${label(id)} (being written)`)
+      return found
+    }
+    if (busy()) continue
     try {
-      let original: string | null
-      try {
-        original = await entry.original
-      } catch {
-        // The read failed, so the agent's write never ran: nothing to put back.
-        undo.delete(id)
-        continue
-      }
-      if ((await entry.io.read()) !== entry.last) {
+      const io = ioFor(entry.key, entry.at)
+      const original = await entry.original
+      const current = await io.read()
+      if (busy()) continue
+      if (current !== entry.last) {
         undo.delete(id)
         skipped.push(label(id))
         continue
       }
-      if (original === null) await entry.io.remove()
-      else await entry.io.write(original)
+      if (original === null) await io.remove()
+      else await io.write(original)
+      if (busy()) continue
       undo.delete(id)
       restored += 1
     } catch {

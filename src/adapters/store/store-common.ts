@@ -186,7 +186,13 @@ export function warnUnknownRedact(
 }
 
 /** A value from before the agent's first write to it, and what the agent left there. */
-export type Entry = { original: unknown; after: unknown }
+export type Entry = {
+  original: unknown
+  after: unknown
+  // Writes in flight and started, for stores whose writes can overlap a restore.
+  writing?: number
+  writes?: number
+}
 
 /** One restorable value: a Jotai atom, or a key of a store. */
 export type Cell = {
@@ -207,7 +213,8 @@ export const same = (a: unknown, b: unknown) => {
 
 /**
  * Puts the changed values back, newest first. One the app changed since the
- * agent did is left alone (`skipped`); one that can't be set back stays pending.
+ * agent did is left alone (`skipped`); one that can't be set back, or is still
+ * being written, stays pending.
  */
 export async function restoreCells(
   entries: Map<string, Entry>,
@@ -222,13 +229,23 @@ export async function restoreCells(
       failed.push(`${name} (${target})`)
       continue
     }
+    const writes = e.writes
+    const busy = () => {
+      const found = !!e.writing || e.writes !== writes
+      if (found) failed.push(`${name} (being written)`)
+      return found
+    }
+    if (busy()) continue
     try {
-      if (!same(await target.get(), e.after)) {
+      const current = await target.get()
+      if (busy()) continue
+      if (!same(current, e.after)) {
         entries.delete(name)
         skipped.push(name)
         continue
       }
       await target.set(e.original)
+      if (busy()) continue
       if (!same(await target.get(), e.original)) {
         failed.push(`${name} (the write did not change it back)`)
         continue

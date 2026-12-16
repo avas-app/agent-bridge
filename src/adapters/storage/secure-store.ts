@@ -25,6 +25,8 @@ export type SecureStoreOptionsFor =
   | SecureStoreOptions
   | ((key: string) => SecureStoreOptions | undefined)
 
+type At = { options: SecureStoreOptions | undefined }
+
 // Pending changes per store, so tools rebuilt on every render still find them.
 const originals = new WeakMap<SecureStoreLike, KeyUndo>()
 
@@ -55,13 +57,16 @@ export function secureStoreTools(
     const o = optionsFor(key)
     return JSON.stringify([o?.keychainService ?? '', o?.accessGroup ?? '', key])
   }
+  const optionsAt = (key: string, at: unknown) => (at ? (at as At).options : optionsFor(key))
   const core = storageCore({
     name: 'secureStore',
     pending,
     keys: () => keys,
-    read: (key) => store.getItemAsync(key, optionsFor(key)),
-    write: (key, value) => store.setItemAsync(key, value, optionsFor(key)),
-    remove: (key) => store.deleteItemAsync(key, optionsFor(key)),
+    // A rebuild may pick other options for a key: restore uses the ones it was changed with.
+    at: (key): At => ({ options: optionsFor(key) }),
+    read: (key, at) => store.getItemAsync(key, optionsAt(key, at)),
+    write: (key, value, at) => store.setItemAsync(key, value, optionsAt(key, at)),
+    remove: (key, at) => store.deleteItemAsync(key, optionsAt(key, at)),
     id: idOf,
     label: (id) => (JSON.parse(id) as string[])[2] as string,
     // The first change reads the old value; with a prompt that can fail on its own.

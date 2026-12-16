@@ -78,20 +78,22 @@ for (const [name, make] of [
       await run(restoreTools(() => tools), 'bridge.restore')
     })
 
-    test('refuses another storage under its name', () => {
+    test('refuses another storage under its name while changes are pending', async () => {
       globals.window = { [name]: storage }
-      make()
+      const tools = make()
+      await run(tools, `${name}.set`, 'theme', 'light')
       const other = fakeStorage([])
-      expect(() =>
-        createStorageTools({
-          name,
-          target: other,
-          keys: () => [],
-          read: other.getItem,
-          write: other.setItem,
-          remove: other.removeItem,
-        }),
-      ).toThrow(`storage name "${name}" is already used by another storage`)
+      createStorageTools({
+        name,
+        target: other,
+        keys: () => [],
+        read: other.getItem,
+        write: other.setItem,
+        remove: other.removeItem,
+      })
+      await expect(run(tools, `${name}.set`, 'theme', 'x')).rejects.toThrow(`${name} now points at another storage`)
+      expect(await run(make(), `${name}.restore`)).toBe(1)
+      expect([other.data.size, storage.data.get('theme')]).toEqual([0, 'dark'])
     })
 
     test('restore reports, not throws, when the storage is gone', async () => {
@@ -103,7 +105,7 @@ for (const [name, make] of [
           throw Object.assign(new Error('The operation is insecure.'), { name: 'SecurityError' })
         },
       })
-      const gone = { restored: 0, skipped: ['theme'], reason: 'The operation is insecure.' }
+      const gone = { restored: 0, skipped: ['theme'], reason: 'The operation is insecure.', dropped: true }
       expect(await run(make(), `${name}.restore`)).toEqual(gone)
       expect(pendingByArea(tools)).toEqual({})
       expect(await run(tools, `${name}.restore`)).toBe(0)

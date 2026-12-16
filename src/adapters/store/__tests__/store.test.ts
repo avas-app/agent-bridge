@@ -75,25 +75,100 @@ describe('createStoreTools', () => {
 })
 
 describe('createStoreTools names, races and missing keys', () => {
-  test('refuses one name for two targets', () => {
-    const make = (target: object) => createStoreTools({ name: 'twice', target, get: () => ({}), set: () => {} })
-    const first = {}
-    make(first)
-    make(first)
-    expect(() => make({})).toThrow(
-      'store name "twice" is already used by another store; give each one its own name',
-    )
+  // A component: each render reads the state into a constant and rebuilds the tools around it.
+  function component(name: string, defer: (render: () => void) => void) {
+    const app = { state: { n: 1, other: 'a' } as Record<string, unknown>, tools: {} as Tools }
+    const render = () => {
+      const snapshot = app.state
+      app.tools = createStoreTools({
+        name,
+        get: () => snapshot,
+        set: (next) => {
+          app.state = next as Record<string, unknown>
+          defer(render)
+        },
+      })
+    }
+    render()
+    return { app, render }
+  }
+
+  for (const [when, defer] of [
+    ['at once', (render: () => void) => render()],
+    ['later', (render: () => void) => void setTimeout(render, 0)],
+  ] as const)
+    test(`restores a React-state store that re-renders ${when}`, async () => {
+      const name = `react ${when}`
+      const { app, render } = component(name, defer)
+      await run(app.tools, `${name}.set`, { n: 2, added: true })
+      app.state = { ...app.state, other: 'b' }
+      render()
+      expect(await run(app.tools, `${name}.restore`)).toEqual(['added', 'n'])
+      expect(app.state).toEqual({ n: 1, other: 'b' })
+    })
+
+  const boxed = (name: string, state: Record<string, unknown>, target?: unknown) => {
+    const box = { state }
+    const tools = createStoreTools({
+      name,
+      target,
+      get: () => box.state,
+      set: (next) => void (box.state = next as Record<string, unknown>),
+    })
+    return { box, tools }
+  }
+
+  test('adopts a new target while nothing is pending', async () => {
+    boxed('refresh', { n: 1 }, {})
+    const second = boxed('refresh', { n: 10 }, {})
+    await run(second.tools, 'refresh.set', { n: 11 })
+    expect(await run(second.tools, 'refresh.restore')).toEqual(['n'])
+    expect(second.box.state).toEqual({ n: 10 })
   })
 
-  test('restores through the store a key was first written through', async () => {
-    const a = { state: { n: 1 } as unknown }
-    const b = { state: { n: 100 } as unknown }
-    const make = (box: typeof a) =>
-      createStoreTools({ name: 'first', get: () => box.state, set: (next) => void (box.state = next) })
-    await run(make(a), 'first.set', { n: 2 })
-    expect(await run(make(b), 'first.restore')).toEqual(['n'])
-    expect(a.state).toEqual({ n: 1 })
-    expect(b.state).toEqual({ n: 100 })
+  for (const [what, target] of [['a new target', {}], ['no target', undefined]] as const)
+    test(`refuses ${what} while changes are pending, and drops them on restore`, async () => {
+      const name = `swap ${what}`
+      const first = boxed(name, { n: 1 }, {})
+      await run(first.tools, `${name}.set`, { n: 2 })
+      const second = boxed(name, { n: 100 }, target)
+      const message = `${name} now points at another store while 1 change(s) are pending; run ${name}.restore or bridge.restore first, or reload`
+      for (const { tools } of [first, second]) {
+        await expect(run(tools, `${name}.get`)).rejects.toThrow(message)
+        await expect(run(tools, `${name}.set`, { n: 3 })).rejects.toThrow(message)
+        await expect(run(tools, `${name}.commit`)).rejects.toThrow(message)
+      }
+      expect(pendingByArea(second.tools, true)).toEqual({ [name]: true })
+      expect(await run(second.tools, `${name}.restore`)).toEqual({
+        restored: [],
+        skipped: ['n'],
+        reason: message,
+        dropped: true,
+      })
+      expect([first.box.state, second.box.state]).toEqual([{ n: 2 }, { n: 100 }])
+      expect(await run(second.tools, `${name}.get`)).toEqual({ n: 100 })
+    })
+
+  test('restore keeps a key whose set is still in flight', async () => {
+    let state: unknown = { n: 1 }
+    let finish = () => {}
+    let slow = true
+    const tools = createStoreTools({
+      name: 'inflight',
+      get: () => state,
+      set: async (next) => {
+        if (slow) await new Promise<void>((resolve) => (finish = resolve))
+        state = next
+      },
+    })
+    const set = run(tools, 'inflight.set', { n: 2 })
+    await Bun.sleep(0)
+    slow = false
+    await expect(run(tools, 'inflight.restore')).rejects.toThrow('n (being written)')
+    finish()
+    await set
+    expect(await run(tools, 'inflight.restore')).toEqual(['n'])
+    expect(state).toEqual({ n: 1 })
   })
 
   test('two sets at once keep the original from before both', async () => {

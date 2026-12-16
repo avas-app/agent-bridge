@@ -67,14 +67,92 @@ describe('createStorageTools names and failures', () => {
       remove: (key) => void data.delete(key),
     })
 
-  test('refuses one name for two targets', () => {
-    const first = new Map<string, string>()
-    make('shared', first, first)
-    make('shared', first, first)
-    const second = new Map<string, string>()
-    expect(() => make('shared', second, second)).toThrow(
-      'storage name "shared" is already used by another storage; give each one its own name',
-    )
+  test('adopts a new target while nothing is pending', async () => {
+    const first = new Map([['k', 'first']])
+    const old = make('refresh', first, first)
+    const second = new Map([['k', 'second']])
+    make('refresh', second, second)
+    await run(old, 'refresh.set', 'k', 'new')
+    expect([first.get('k'), second.get('k')]).toEqual(['first', 'new'])
+    expect(await run(old, 'refresh.restore')).toBe(1)
+    expect(second.get('k')).toBe('second')
+  })
+
+  for (const targeted of [true, false])
+    test(`refuses ${targeted ? 'a new target' : 'a call without a target'} while changes are pending`, async () => {
+      const name = `swap ${targeted}`
+      const first = new Map([['k', 'first']])
+      const old = make(name, first, first)
+      await run(old, `${name}.set`, 'k', 'new')
+      const second = new Map([['k', 'second']])
+      const tools = make(name, second, targeted ? second : undefined)
+      const message = `${name} now points at another storage while 1 change(s) are pending; run ${name}.restore or bridge.restore first, or reload`
+      for (const t of [old, tools]) {
+        await expect(run(t, `${name}.list`)).rejects.toThrow(message)
+        await expect(run(t, `${name}.get`, 'k')).rejects.toThrow(message)
+        await expect(run(t, `${name}.set`, 'k', 'x')).rejects.toThrow(message)
+        await expect(run(t, `${name}.delete`, 'k')).rejects.toThrow(message)
+      }
+      expect(await run(tools, `${name}.restore`)).toEqual({ restored: 0, skipped: ['k'], reason: message, dropped: true })
+      expect([first.get('k'), second.get('k')]).toEqual(['new', 'second'])
+      expect(await run(tools, `${name}.get`, 'k')).toBe('second')
+    })
+
+  test('a write whose storage changed while the old value was read goes nowhere', async () => {
+    let finish = (_: string) => {}
+    const written: string[] = []
+    const build = (target: object, read: () => string | Promise<string>) =>
+      createStorageTools({
+        name: 'midway',
+        target,
+        keys: () => [],
+        read,
+        write: (_, value) => void written.push(value),
+        remove: () => {},
+      })
+    const set = run(build({}, () => new Promise<string>((resolve) => (finish = resolve))), 'midway.set', 'k', 'new')
+    const next = build({}, () => 'other')
+    finish('old')
+    await expect(set).rejects.toThrow('midway now points at another storage')
+    expect(written).toEqual([])
+    expect(pendingByArea(next)).toEqual({})
+  })
+
+  test('restore keeps a key whose write is still in flight', async () => {
+    const data = new Map([['k', 'old']])
+    let finish = () => {}
+    let slow = true
+    const tools = createStorageTools({
+      name: 'inflight',
+      keys: () => [...data.keys()],
+      read: (key) => data.get(key),
+      write: async (key, value) => {
+        if (slow) await new Promise<void>((resolve) => (finish = resolve))
+        data.set(key, value)
+      },
+      remove: (key) => void data.delete(key),
+    })
+    const set = run(tools, 'inflight.set', 'k', 'new')
+    await Bun.sleep(0)
+    slow = false
+    await expect(run(tools, 'inflight.restore')).rejects.toThrow('k (being written)')
+    finish()
+    await set
+    expect(await run(tools, 'inflight.restore')).toBe(1)
+    expect(data.get('k')).toBe('old')
+  })
+
+  test('secure-store restores the item it changed after a rebuild picks other options', async () => {
+    const items = new Map([['a/pin', 'old']])
+    const id = (key: string, o?: { keychainService?: string }) => `${o?.keychainService}/${key}`
+    const store = {
+      getItemAsync: async (k: string, o?: { keychainService?: string }) => items.get(id(k, o)) ?? null,
+      setItemAsync: async (k: string, v: string, o?: { keychainService?: string }) => void items.set(id(k, o), v),
+      deleteItemAsync: async (k: string, o?: { keychainService?: string }) => void items.delete(id(k, o)),
+    }
+    await run(secureStoreTools(store, ['pin'], { keychainService: 'a' }), 'secureStore.set', 'pin', 'new')
+    expect(await run(secureStoreTools(store, ['pin'], { keychainService: 'b' }), 'secureStore.restore')).toBe(1)
+    expect([...items]).toEqual([['a/pin', 'old']])
   })
 
   test('a failed first write leaves nothing pending', async () => {

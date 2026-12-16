@@ -70,7 +70,9 @@ const cacheTools = createStorageTools({
 
 `redact` names the keys that hold secrets (a list, a function of the key, or `true` for all): they print as `[redacted, N chars]`, and `get` shows one with `{full:true}`. Restore works like `asyncStorage.restore` below.
 
-Give each storage its own name: without `target`, one name means one storage. Pass `target` (the object behind `read` and `write`, e.g. an MMKV instance) and a name already used for another one is refused. A pending key is restored through the `read` and `write` it was first changed with, so those must read the live storage, not a value captured at render.
+Give each storage its own name: one name is one backend. Tools rebuilt under a name share its pending changes, and every tool, `restore` included, calls through the functions of the newest build, so a value captured at render is fine. Pass `target` (the object behind `read` and `write`, e.g. an MMKV instance) so a swapped storage is noticed; without it the name is trusted to mean one storage, and two storages under it are not told apart.
+
+A build with another `target` (none counts as one) is taken as is while nothing is pending, e.g. after a Fast Refresh re-runs `new MMKV()`. With changes pending, the name's tools throw `<name> now points at another storage while N change(s) are pending; run <name>.restore or bridge.restore first, or reload`, and nothing is written to the new storage. `restore` then drops the undo and returns `{restored: 0, skipped, reason, dropped: true}`; running it again cannot bring those values back. A key still being written when `restore` runs stays pending: run it again.
 
 `createStoreTools` takes any store with a whole state to read and replace:
 
@@ -86,11 +88,11 @@ const cartTools = createStoreTools({
 })
 ```
 
-Name each store: `name` defaults to `store`, which is also the zustand adapter's prefix, and without `target` one name means one store. `target` works as it does for storage. A pending key is restored through the `get` and `set` it was first changed with, so those must read the live store: with React state, go through a ref. `set` must replace the state, not merge into it, so restore can remove a key the agent added. `cart.set` shallow-merges an object into the state (any other value replaces it), and each key is restored on its own: one the app changed after the agent is left alone and returned as `{restored, skipped}`. Pass `subscribe` for a store that only loads once something subscribes.
+Name each store: `name` defaults to `store`, which is also the zustand adapter's prefix. One name is one backend, and `target` and Fast Refresh work as they do for storage (the dropped result is `{restored: [], skipped, reason, dropped: true}`). `get` and `set` come from the newest build, so a React state store can pass the value from the render. `set` must replace the state, not merge into it, so restore can remove a key the agent added. `cart.set` shallow-merges an object into the state (any other value replaces it), and each key is restored on its own: one the app changed after the agent is left alone and returned as `{restored, skipped}`. Pass `subscribe` for a store that only loads once something subscribes.
 
 ## Web storage
 
-`localStorageTools()` and `sessionStorageTools()` from `@avasapp/agent-bridge/web-storage` work on the page's storage; `{ redact: ['token'] }` hides secrets as above. Where reading the storage throws (some privacy modes) they warn once and are off. If access is lost after a change, `restore` returns `{restored: 0, skipped, reason}`.
+`localStorageTools()` and `sessionStorageTools()` from `@avasapp/agent-bridge/web-storage` work on the page's storage; `{ redact: ['token'] }` hides secrets as above. Where reading the storage throws (some privacy modes) they warn once and are off. If access is lost after a change, `restore` drops the undo and returns `{restored: 0, skipped, reason, dropped: true}`.
 
 ## Details
 

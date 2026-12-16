@@ -4,15 +4,17 @@ import { type CreateStorageToolsOptions, namedStorageCore } from './storage-core
 
 export type WebStorageToolsOptions = Pick<CreateStorageToolsOptions, 'redact'>
 
+// A build that can't read the storage is still the same storage.
+const seen: { localStorage?: Storage; sessionStorage?: Storage } = {}
+
 function webStorageTools(
   name: 'localStorage' | 'sessionStorage',
   options: WebStorageToolsOptions,
 ): Tools {
   // Looked up on every call: in some privacy modes reading it throws.
   const storage = () => window[name]
-  let target: Storage | undefined
   try {
-    target = storage()
+    seen[name] = storage()
   } catch {}
   const gone = () => {
     try {
@@ -29,7 +31,7 @@ function webStorageTools(
     namedStorageCore({
       ...options,
       name,
-      target,
+      target: seen[name],
       gone,
       keys: () => {
         const s = storage()
