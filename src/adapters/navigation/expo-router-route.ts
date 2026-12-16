@@ -1,4 +1,5 @@
 import type { CurrentRoute, NavigationLike } from './expo-router'
+import { waitForChange } from './wait'
 
 export type StateLike = {
   index?: number
@@ -99,22 +100,6 @@ export function routeFromState(state: StateLike | undefined): Omit<CurrentRoute,
 // effect after the next render. The container applies an action synchronously
 // right after announcing it, so once it is announced a read sees the new route.
 export function settle(navigation: NavigationLike, go: () => void): Promise<void> {
-  return new Promise((resolve, reject) => {
-    let off: (() => void) | undefined
-    const done = () => {
-      off?.()
-      clearTimeout(timer)
-      resolve()
-    }
-    const timer = setTimeout(done, navigation.addListener ? SETTLE_MS : 0)
-    off = navigation.addListener?.('__unsafe_action__', done)
-    try {
-      go()
-    } catch (error) {
-      off?.()
-      clearTimeout(timer)
-      reject(error)
-    }
-  })
+  const subscribe = navigation.addListener && ((done: () => void) => navigation.addListener!('__unsafe_action__', done))
+  return waitForChange(go, subscribe, SETTLE_MS)
 }
-

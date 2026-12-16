@@ -72,6 +72,30 @@
       "types": "./dist/adapters/navigation/react-navigation.d.cts",
       "default": "./dist/entries/react-navigation.cjs"
     },
+    "./navigation": {
+      "types": "./dist/adapters/navigation/core.d.cts",
+      "production": "./dist/adapters/navigation/core.noop.js",
+      "import": "./dist/adapters/navigation/core.js",
+      "default": "./dist/entries/navigation.cjs"
+    },
+    "./history-router": {
+      "types": "./dist/adapters/navigation/history-router.d.cts",
+      "production": "./dist/adapters/navigation/history-router.noop.js",
+      "import": "./dist/adapters/navigation/history-router.js",
+      "default": "./dist/entries/history-router.cjs"
+    },
+    "./next-router": {
+      "types": "./dist/adapters/navigation/next-router.d.cts",
+      "production": "./dist/adapters/navigation/next-router.noop.js",
+      "import": "./dist/adapters/navigation/next-router.js",
+      "default": "./dist/entries/next-router.cjs"
+    },
+    "./react-router": {
+      "types": "./dist/adapters/navigation/react-router.d.cts",
+      "production": "./dist/adapters/navigation/react-router.noop.js",
+      "import": "./dist/adapters/navigation/react-router.js",
+      "default": "./dist/entries/react-router.cjs"
+    },
     "./react-native-webview": {
       "types": "./dist/adapters/webview/react-native-webview.d.cts",
       "default": "./dist/entries/react-native-webview.cjs"
@@ -227,6 +251,7 @@
     "happy-dom": "^20.14.5",
     "jotai": "^3.0.2",
     "react-dom": "19.3.0",
+    "react-router": "^7",
     "redux-persist": "^6.0.0",
     "socket.io-client": "^4.8.4",
     "tsup": "^8.5.1",

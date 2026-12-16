@@ -11,6 +11,10 @@
 | `@avasapp/agent-bridge/secure-store` | `secureStore.list` `get` `set` `delete` `restore` | `expo-secure-store` and the keys your app uses |
 | `@avasapp/agent-bridge/expo-router` | `router.navigate` `push` `replace` `back` `dismiss` `dismissAll` `current` | `router` and `useNavigationContainerRef()` from expo-router |
 | `@avasapp/agent-bridge/react-navigation` | `nav.navigate` `push` `replace` `popTo` `back` `popToTop` `current` | your container ref (`createNavigationContainerRef()`), for apps on `@react-navigation/native` without expo-router |
+| `@avasapp/agent-bridge/history-router` | `nav.navigate` `back` `current` | nothing: the History API, see [Web routers](#web-routers) |
+| `@avasapp/agent-bridge/next-router` | `nav.navigate` `back` `current` | `useRouter()`, `usePathname()` and `useSearchParams()` from next/navigation |
+| `@avasapp/agent-bridge/react-router` | `nav.navigate` `back` `current` | your data router (React Router 6.4+) |
+| `@avasapp/agent-bridge/navigation` | `nav.navigate` `back` `current`, and `reset` if you give one | your own router's functions |
 | `@avasapp/agent-bridge/react-native-webview` | `webview.list` `snapshot` `press` `fill` `waitFor` `url` `reload` `messages` `message` `send` `receive` `restore` | `useWebViewTools` on each WebView, see [WebViews](webviews.md) |
 | `@avasapp/agent-bridge/network` | `net.log` `entry` `waitFor` `mock` `mockFromLog` `mocks` `unmock` `strict` `clear` `restore` | nothing: patches `fetch` and `XMLHttpRequest` in dev |
 | `@avasapp/agent-bridge/ably` | `realtime.channels` `log` `emit` `mute` `unmute` `connection` `restore` | your Ably `Realtime` client, see [Realtime](realtime.md) |
@@ -33,6 +37,7 @@ its own tools the same way with `requires` from the package root.
 | `async-storage` | yes | yes | yes (pass a web storage) |
 | `network`, `realtime`, `ably`, `socket.io` | yes | yes | yes |
 | `device.offline`, `device.setTime`, `device.restore` | yes | yes | yes (`offline` with NetInfo needs React Native) |
+| `history-router`, `next-router`, `react-router` | no | yes (not `next-router`) | yes |
 | `device.openUrl`, `device.appState` | yes | yes | no |
 | `device.notification`, `device.sms` | yes | needs the native module | no |
 | `react-native-mmkv` | yes | yes (v3+ web build, localStorage) | yes |
@@ -78,4 +83,56 @@ A pin keeps seeded data in place through refetches until you unpin it. `net.mock
 
 ```ts
 // in AgentBridge: tools: { ...routerTools(router, { navigation }), 'modal.close': () => modalStore.getState().closeTop() }
+```
+
+## Web routers
+
+All three give the same tools and the same route: `pathname`, `href` (with the query and hash), `params` (the query's, plus path params from Next and React Router) and `canGoBack`. `nav.navigate` takes a path and `{replace:true}`, waits for the screen, and adds a `warning` if the app ended somewhere else. `nav.back` returns the route, or `false` when there is nowhere to go.
+
+```ts
+import { historyRouterTools } from '@avasapp/agent-bridge/history-router'
+startAgentBridge({ tools: historyRouterTools() })
+```
+
+The History adapter calls `pushState` and then fires `popstate`, so it suits any router that follows the back button.
+
+```tsx
+'use client'
+import { useNextRouterTools } from '@avasapp/agent-bridge/next-router'
+import { useAgentBridge } from '@avasapp/agent-bridge/web'
+import { useParams, usePathname, useRouter, useSearchParams } from 'next/navigation'
+
+export function AgentBridge() {
+  const tools = useNextRouterTools({
+    router: useRouter(),
+    pathname: usePathname(),
+    searchParams: useSearchParams(),
+    params: useParams(),
+  })
+  useAgentBridge({ tools })
+  return null
+}
+```
+
+Render it in the root layout, so it stays mounted across pages, inside `<Suspense>` as `useSearchParams` needs.
+
+```ts
+import { reactRouterTools } from '@avasapp/agent-bridge/react-router'
+const router = createBrowserRouter(routes)
+startAgentBridge({ tools: reactRouterTools(router) })
+```
+
+## Your own router
+
+`navTools` makes the same tools from four functions. `subscribe` must call its listener once the route has changed; `current` returns the route above. Add `reset` to get `nav.reset`.
+
+```ts
+import { navTools } from '@avasapp/agent-bridge/navigation'
+
+const tools = navTools({
+  current: () => ({ pathname: app.path, href: app.path, params: {}, canGoBack: app.depth > 0 }),
+  navigate: (to, options) => app.go(to, options?.replace),
+  back: () => app.back(),
+  subscribe: (listener) => app.onRouteChange(listener), // returns an unsubscribe
+})
 ```
