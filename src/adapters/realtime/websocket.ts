@@ -21,6 +21,7 @@ const STATES = ['connecting', 'open', 'closing', 'closed'] as const
 export const webSocketTools = realtimeAdapter<WebSocketLike, WebSocketToolsOptions>(
   (socket, options = {}) =>
     installEventTarget(socket, options, {
+      adapter: 'websocket',
       message: (type) => type === 'message',
       state: (readyState) => STATES[readyState] ?? 'closed',
       readyState: (state) => STATES.indexOf(state as (typeof STATES)[number]),

@@ -1,3 +1,4 @@
+import { requires } from '../../core/requires'
 import type { Tools } from '../../core/types'
 import {
   createRealtimeTap,
@@ -41,6 +42,8 @@ export type EventTargetToolsOptions = {
 }
 
 export type EventTargetConfig = {
+  /** The name `requires()` warns under. */
+  adapter: string
   /** Whether `type` carries a message; the rest are connection lifecycle events. */
   message: (type: string) => boolean
   /** readyState -> state name. */
@@ -107,16 +110,18 @@ type Entry = {
 }
 
 // Present in every tool set, so the agent gets told why rather than finding nothing.
-function unusableTools(namespace: string): Tools {
-  const { tools } = createRealtimeTap({ namespace })
-  const fail = () => {
-    throw new Error(
-      `${namespace}: the socket or event source passed to the adapter has no addEventListener/removeEventListener, so it can't be tapped. Pass the instance itself.`,
-    )
-  }
-  for (const [name, tool] of Object.entries(tools))
-    tools[name] = { ...(tool as object), pending: undefined, run: name.endsWith('.restore') ? () => ({}) : fail }
-  return tools
+function unusableTools(namespace: string, adapter: string): Tools {
+  const tools: Tools = {}
+  // No `pending`: it would read a tap that nothing feeds.
+  for (const [name, tool] of Object.entries(createRealtimeTap({ namespace }).tools))
+    tools[name] = name.endsWith('.restore')
+      ? { ...(tool as object), run: () => ({}) }
+      : ({ ...(tool as object), pending: undefined } as Tools[string])
+  return requires(
+    adapter,
+    () => false,
+    'an instance to tap (this one has no addEventListener/removeEventListener)',
+  )(tools)
 }
 
 /**
@@ -134,7 +139,7 @@ export function installEventTarget(
     typeof target?.addEventListener !== 'function' ||
     typeof target.removeEventListener !== 'function'
   )
-    return { tools: unusableTools(options.namespace ?? 'realtime') }
+    return { tools: unusableTools(options.namespace ?? 'realtime', config.adapter) }
 
   const methods = target as unknown as Record<string, unknown>
   const add = target.addEventListener

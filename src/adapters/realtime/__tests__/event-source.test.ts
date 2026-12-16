@@ -1,5 +1,6 @@
-import { describe, expect, mock, test } from 'bun:test'
+import { describe, expect, mock, spyOn, test } from 'bun:test'
 
+import { resetRequires } from '../../../core/requires'
 import { eventSourceTools } from '../event-source'
 import { FakeEventSource, PolyfillEventSource, run } from './fakes'
 
@@ -108,6 +109,21 @@ describe('eventSourceTools', () => {
       expect(source.readyState).toBe(CLOSED)
     } finally {
       ;(globalThis as Record<string, unknown>).EventSource = real
+    }
+  })
+
+  test('warns once where EventSource is missing', () => {
+    resetRequires()
+    const warn = spyOn(console, 'warn').mockImplementation(() => {})
+    try {
+      const first = eventSourceTools(undefined as never)
+      const second = eventSourceTools(undefined as never)
+      expect(() => run(first, 'realtime.log')).toThrow('realtime.log is not available here')
+      expect(() => run(second, 'realtime.emit', 'message', 'a')).toThrow('not available here')
+      expect(warn).toHaveBeenCalledTimes(1)
+      expect(warn.mock.calls[0]?.[0]).toStartWith('agent-bridge: eventsource needs')
+    } finally {
+      warn.mockRestore()
     }
   })
 

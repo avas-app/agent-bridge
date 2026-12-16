@@ -23,6 +23,7 @@ const READY: Record<string, number> = { connecting: 0, open: 1, closed: 2 }
 export const eventSourceTools = realtimeAdapter<EventSourceLike, EventSourceToolsOptions>(
   (source, options = {}) =>
     installEventTarget(source, options, {
+      adapter: 'eventsource',
       message: (type) => type !== 'open' && type !== 'error',
       state: (readyState) => (readyState === 0 ? 'connecting' : readyState === 1 ? 'open' : 'closed'),
       readyState: (state) => READY[state] ?? 2,
