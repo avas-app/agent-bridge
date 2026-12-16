@@ -1,0 +1,13 @@
+diff --git a/dist/rollup.js b/dist/rollup.js
+index e128b61b9558318b9f86dc11d72c31f09a8eb7db..6d68b3b32c78fb9671654ef2fe27b669566b8320 100644
+--- a/dist/rollup.js
++++ b/dist/rollup.js
+@@ -4946,6 +4946,8 @@ var require_rollup_plugin_dts = _chunkTWFEYLU4js.__commonJS.call(void 0, {
+         }
+         main = path__namespace.resolve(main);
+         const options = getCompilerOptions(main, overrideOptions, tsconfig);
++        // A cache hit reports the input's folder, which would start a program per folder instead of per tsconfig.
++        options.dirName = tsconfig || ts2.findConfigFile(path__namespace.dirname(main), ts2.sys.fileExists);
+         options.dtsFiles.forEach(dtsFiles.add, dtsFiles);
+         if (!inputs.length) {
+           inputs.push(main);
