@@ -53,6 +53,10 @@ daemonTransport({ url: 'wss://devbox.<tailnet>.ts.net:8444', token })
 
 `next dev` serves its dev files only to listed origins, so add `allowedDevOrigins: ['devbox.<tailnet>.ts.net']` to `next.config`.
 
+## Iframes
+
+A page framed by yours, on any origin, is read and driven with the `webview.*` tools: [Iframes](webviews.md#iframes).
+
 ## Images
 
 A tool returns an image as a data URL in `image`. Other fields stay as data:
@@ -73,7 +77,8 @@ The MCP server hands it to the agent as an image. `agent-bridge call` writes it 
 - `press` clicks the element, so React's handlers and the browser's link and form defaults run. It works on buttons, links, `role=button|link|tab|menuitem|checkbox|switch`, checkboxes, radios, `<summary>` and anything with `onClick`. `disabled` and `aria-disabled` are refused; `aria-hidden` and `hidden` content is left out.
 - `fill` sets the value the way a keystroke does, so `onChange` runs. `{submit:true}` submits the form (or sends Enter when there is none).
 - `setValue` flips a checkbox, radio or `role=switch` with `true`/`false`, and picks a `<select>` option by value.
-- Not handled: `contenteditable`, and anything inside an iframe or shadow root.
+- Passwords, one-time codes and PINs are shown as `[hidden]`.
+- Not handled: `contenteditable`, and anything inside an iframe or shadow root ([iframes](webviews.md#iframes) have their own tools).
 
 `screen.capture` and `diag.*` are left out. Take a screenshot with your browser tool. A page can still add its own tools for what an agent should read or do.
 

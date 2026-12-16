@@ -1,3 +1,4 @@
+import { registerFrame, webviewTools } from '@avasapp/agent-bridge/dom'
 import { startAgentBridge, daemonTransport } from '@avasapp/agent-bridge/web'
 
 const status = document.getElementById('status')!
@@ -15,11 +16,18 @@ function drawPng(text: string): string {
   return canvas.toDataURL('image/png')
 }
 
+// The same server under its other name is a second origin.
+const mini = document.getElementById('mini') as HTMLIFrameElement
+const other = location.hostname === 'localhost' ? '127.0.0.1' : 'localhost'
+mini.src = `${location.protocol}//${other}:${location.port}/frame.html`
+registerFrame(mini, { name: 'mini' })
+
 startAgentBridge({
   name: 'web example',
   // Only needed when the daemon runs with --token, e.g. for a page on another host.
   transports: [daemonTransport({ token: import.meta.env.VITE_AGENT_BRIDGE_TOKEN || undefined })],
   tools: {
+    ...webviewTools(),
     'demo.hello': {
       description: 'Says hello and shows the name on the page. Args: [name?]',
       run: (name = 'agent') => {

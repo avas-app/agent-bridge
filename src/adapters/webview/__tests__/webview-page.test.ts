@@ -404,3 +404,15 @@ describe('bootMain', () => {
     expect(sent.at(-1)).toMatchObject({ kind: 'state', state: 'navigated', url: `${ORIGIN}/next` })
   })
 })
+
+describe('refs across injected calls', () => {
+  test('a ref from one call resolves in the next, and goes stale after a new snapshot', async () => {
+    const win = make('<button>Pay</button><input type="text" name="otp" value="123456">')
+    const first = (await call(win, { op: 'snapshot' })).result.elements
+    expect(first[1]).toMatchObject({ value: '[hidden]' })
+    const ref = first[0].ref as string
+    expect((await call(win, { op: 'press', target: ref })).result.element).toMatchObject({ text: 'Pay', ref })
+    await call(win, { op: 'snapshot' })
+    expect((await call(win, { op: 'press', target: ref })).error).toContain(`Ref ${ref} is stale or unknown`)
+  })
+})

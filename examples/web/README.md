@@ -2,6 +2,8 @@
 
 A Vite page with no framework that exposes two tools: `demo.hello` returns text, `demo.png` returns a PNG it draws in a canvas.
 
+It also frames `frame.html` from a second origin (`127.0.0.1` when you open `localhost`). The framed page calls `exposeFrame`, so `webview.*` reads and drives it.
+
 ```sh
 (cd ../.. && bun install && bun run build)   # the page uses this repo's build
 npm install
@@ -10,6 +12,8 @@ npm run dev                                    # open http://localhost:5173
 npx agent-bridge list
 npx agent-bridge call demo.hello '"you"'
 npx agent-bridge call demo.png '"hi"'          # saves the PNG and prints its path
+npx agent-bridge call webview.snapshot         # the framed page
+npx agent-bridge call webview.fill '"Name"' '"Ada"'
 npm run check:release                          # the release build holds none of the bridge
 ```
 

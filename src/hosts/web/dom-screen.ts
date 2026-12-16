@@ -1,7 +1,10 @@
 // Translates react-dom host elements into the React Native shaped props the
 // screen tools read: data-testid, aria-*, labels, onClick and form fields.
+import { computeAccessibleName, getRole } from 'dom-accessibility-api'
+
 import { type Fiber, HOST_COMPONENT } from '../../core/find-text-core'
 import type { ScreenAdapter } from '../../core/host'
+import { isSecretField } from '../../shared/secret-field'
 
 type Props = Record<string, unknown>
 type Handler = (...args: unknown[]) => unknown
@@ -42,9 +45,9 @@ const isField = (node: unknown): node is HTMLInputElement | HTMLTextAreaElement 
   !!node && typeof node === 'object' && /^(INPUT|TEXTAREA)$/.test((node as Element).tagName ?? '') &&
   !NOT_TEXT.has((node as HTMLInputElement).type)
 
-// Like the webview adapter: a password never leaves the page, only whether it is set.
+// Like the webview adapter: a password or code never leaves the page, only whether it is set.
 const shown = (field: HTMLInputElement | HTMLTextAreaElement) =>
-  field.type === 'password' && field.value ? '[hidden]' : field.value
+  field.value && isSecretField(field, nameOf(field)) ? '[hidden]' : field.value
 
 function submit(node: HTMLInputElement | HTMLTextAreaElement) {
   const form = node.form
@@ -54,45 +57,15 @@ function submit(node: HTMLInputElement | HTMLTextAreaElement) {
     node.dispatchEvent(new view.KeyboardEvent(type, { key: 'Enter', code: 'Enter', bubbles: true, cancelable: true }))
 }
 
-function textOfIds(node: Element, ids: string): string | undefined {
-  const text = ids
-    .split(/\s+/)
-    .map((id) => node.ownerDocument.getElementById(id)?.textContent?.trim())
-    .filter(Boolean)
-    .join(' ')
-  return text || undefined
-}
-
-// A wrapping label holds its control: leave out the options or text inside it.
-function ownText(label: Element): string | undefined {
-  const copy = label.cloneNode(true) as Element
-  for (const control of Array.from(copy.querySelectorAll('input, select, textarea, button'))) control.remove()
-  return copy.textContent?.trim()
-}
-
-function labelText(node: HTMLElement): string | undefined {
-  let labels: Element[] = Array.from((node as HTMLInputElement).labels ?? [])
-  if (!labels.length) {
-    const wrapping = node.closest('label')
-    if (wrapping) labels = [wrapping]
-    else if (node.id)
-      labels = Array.from(node.ownerDocument.querySelectorAll('label[for]')).filter(
-        (l) => (l as HTMLLabelElement).htmlFor === node.id,
-      )
-  }
-  return labels.map(ownText).filter(Boolean).join(' ') || undefined
-}
+const nameOf = (node: Element): string | undefined => computeAccessibleName(node).trim() || undefined
 
 const flag = (v: unknown) => v === true || v === 'true'
 
-function implicitRole(tag: string, type: string | undefined, hasHref: boolean): string | undefined {
-  if (tag === 'button' || tag === 'summary') return 'button'
-  if (tag === 'a' && hasHref) return 'link'
-  if (tag === 'select') return 'combobox'
-  if (tag !== 'input') return undefined
-  if (type === 'checkbox' || type === 'radio') return type
-  return type && PRESS_INPUTS.has(type) ? 'button' : undefined
-}
+const ROLE_TAGS = /^(button|summary|a|select|input)$/
+
+// Only controls get a role of their own; getRole has none for some input types.
+const implicitRole = (node: Element, tag: string): string | undefined =>
+  ROLE_TAGS.test(tag) && !node.hasAttribute('role') ? (getRole(node) ?? undefined) : undefined
 
 // A react-native-web composite already carries onPress: its host div must not add a second control.
 const underPress = (fiber: Fiber) => {
@@ -113,15 +86,12 @@ function toProps(fiber: Fiber, node: HTMLElement, p: Props): Props | undefined {
 
   if (typeof p['data-testid'] === 'string' && out.testID === undefined) set('testID', p['data-testid'])
 
-  const role = (p.accessibilityRole ?? p.role ?? implicitRole(tag, type, 'href' in p)) as string | undefined
+  const role = (p.accessibilityRole ?? p.role ?? implicitRole(node, tag)) as string | undefined
   if (role && p.accessibilityRole === undefined && p.role === undefined) set('accessibilityRole', role)
 
-  const ids = p['aria-labelledby']
-  const label =
-    typeof p['aria-label'] === 'string'
-      ? undefined
-      : (typeof ids === 'string' && textOfIds(node, ids)) ||
-        (/^(input|textarea|select)$/.test(tag) ? labelText(node) : undefined)
+  const named = typeof p['aria-labelledby'] === 'string' || /^(input|textarea|select)$/.test(tag)
+  let label = typeof p['aria-label'] === 'string' || !named ? undefined : nameOf(node)
+  if (label === node.getAttribute('placeholder')) label = undefined
   if (label && out.accessibilityLabel === undefined) set('accessibilityLabel', label)
 
   if (flag(p['aria-hidden'])) set('aria-hidden', true)

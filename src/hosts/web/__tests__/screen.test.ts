@@ -220,3 +220,17 @@ test('a wrapped controlled password stays hidden', async () => {
   expect(snap).not.toContain('hunter2')
   expect(snap).toContain('[hidden]')
 })
+
+test('one-time codes and PINs are hidden like passwords', async () => {
+  await dom.render(
+    h(
+      'div',
+      null,
+      h('input', { 'aria-label': 'Verification', autoComplete: 'one-time-code', defaultValue: '271828' }),
+      h('label', null, 'PIN', h('input', { defaultValue: '314159' })),
+    ),
+  )
+  const snap = await text()
+  expect(snap).not.toContain('271828')
+  expect(snap).not.toContain('314159')
+})

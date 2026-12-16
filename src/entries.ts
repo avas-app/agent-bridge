@@ -35,6 +35,15 @@ export const appEntries: AppEntry[] = [
     esm: { separate: { 'use-bridge': 'core/use-bridge' } },
   },
   { subpath: 'expo', module: 'hosts/expo/index' },
+  {
+    subpath: 'dom',
+    module: 'dom/index',
+    gateComment: [
+      'For a bundler that picks the CommonJS file: a production build gets the',
+      'stub. ESM bundlers use the "production" export condition instead.',
+    ],
+    esm: { separate: {} },
+  },
   { subpath: 'tanstack-query', module: 'adapters/store/tanstack-query' },
   { subpath: 'zustand', module: 'adapters/store/zustand' },
   { subpath: 'redux', module: 'adapters/store/redux' },
