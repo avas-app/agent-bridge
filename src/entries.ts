@@ -57,7 +57,7 @@ export const appEntries: AppEntry[] = [
   { subpath: 'secure-store', module: 'adapters/storage/secure-store' },
   { subpath: 'device', module: 'adapters/device/index' },
   { subpath: 'storage', module: 'adapters/storage/storage' },
-  { subpath: 'web-storage', module: 'adapters/storage/web-storage' },
+  { subpath: 'web-storage', module: 'adapters/storage/web-storage', esm: { separate: {} } },
   { subpath: 'store', module: 'adapters/store/store' },
 ]
 

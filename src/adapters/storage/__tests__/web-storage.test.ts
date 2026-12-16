@@ -78,6 +78,14 @@ for (const [name, make] of [
       await run(restoreTools(() => tools), 'bridge.restore')
     })
 
+    test('is off where there is a window without it, as in React Native', async () => {
+      globals.window = {}
+      const tools = make()
+      await expect(run(tools, `${name}.list`)).rejects.toThrow(`${name}.list is not available here: needs window.${name}`)
+      expect(warnings).toEqual([`agent-bridge: ${name} needs window.${name}; its tools are off here`])
+      await run(restoreTools(() => tools), 'bridge.restore')
+    })
+
     test('refuses another storage under its name while changes are pending', async () => {
       globals.window = { [name]: storage }
       const tools = make()

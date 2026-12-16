@@ -143,6 +143,9 @@
     },
     "./web-storage": {
       "types": "./dist/adapters/storage/web-storage.d.cts",
+      "react-native": "./dist/entries/web-storage.cjs",
+      "production": "./dist/adapters/storage/web-storage.noop.js",
+      "development": "./dist/adapters/storage/web-storage.js",
       "default": "./dist/entries/web-storage.cjs"
     },
     "./store": {
