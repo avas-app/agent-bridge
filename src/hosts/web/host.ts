@@ -15,6 +15,7 @@ export function createWebHost(win: Pick<Window, 'innerWidth' | 'innerHeight' | '
     measure: measureDomOrFabric,
     canMeasure: () => true,
     reload: () => win.location.reload(),
+    origin: () => win.location.origin,
     devServerHost: () => win.location.host || null,
     screen: domScreen,
     roots: webRoots,

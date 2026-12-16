@@ -524,6 +524,48 @@ describe('serve and sessions', () => {
     expect(got).toEqual([])
   })
 
+  test('--open gives the opened page a session and closes the browser with the panel', async () => {
+    const { got, state } = await stopRecorder('dials')
+    const started: unknown[] = []
+    let closed = 0
+    const run = dialsCommand(
+      'serve',
+      [],
+      { port: '0', open: 'http://localhost:5301' },
+      async () => {},
+      project,
+      async (flags) => {
+        started.push(flags)
+        return state
+      },
+      async () => ({ app: { deviceId: 'page-1' } as never, close: async () => void closed++ }),
+    )
+    await new Promise((r) => setTimeout(r, 200))
+    expect(closed).toBe(0)
+    process.emit('SIGTERM')
+    await run
+    expect(started).toEqual([{ transport: 'daemon', 'app-id': 'page-1', idle: '8h' }])
+    expect(got.map((r) => r.op)).toEqual(['stop'])
+    expect(closed).toBe(1)
+  })
+
+  test('--open closes the browser and fails when its session cannot start', async () => {
+    let closed = 0
+    const run = dialsCommand(
+      'serve',
+      [],
+      { port: '0', open: 'http://localhost:5301' },
+      async () => {},
+      project,
+      async () => {
+        throw new Error('no app')
+      },
+      async () => ({ app: { deviceId: 'page-1' } as never, close: async () => void closed++ }),
+    )
+    await expect(run).rejects.toThrow('no app')
+    expect(closed).toBe(1)
+  })
+
   test('keeps serving when the session cannot start', async () => {
     await serve({}, async () => {
       throw new Error('no app on Metro')

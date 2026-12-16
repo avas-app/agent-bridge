@@ -177,6 +177,7 @@
     "nitro-ui-core": ">=0.3",
     "nitro-ui-dev": ">=0.3",
     "nitro-ui-renderer": ">=0.3",
+    "playwright-core": ">=1.49",
     "react": ">=18",
     "react-native": ">=0.76",
     "react-native-webview": ">=13"
@@ -201,6 +202,9 @@
       "optional": true
     },
     "nitro-ui-renderer": {
+      "optional": true
+    },
+    "playwright-core": {
       "optional": true
     },
     "react-native": {

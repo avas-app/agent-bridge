@@ -77,6 +77,30 @@ The MCP server hands it to the agent as an image. `agent-bridge call` writes it 
 
 `screen.capture` and `diag.*` are left out. Take a screenshot with your browser tool. A page can still add its own tools for what an agent should read or do.
 
+## Flows on a web page
+
+`run --open <url>` opens the page in a headless browser, waits for its bridge to check in with the daemon, runs the [flows](cli.md#flows) against it and closes the browser. The daemon and your dev server need to be running:
+
+```sh
+agent-bridge daemon &
+npm run dev &                                               # http://localhost:3000
+agent-bridge run flows/ --open http://localhost:3000        # --headed shows the window
+```
+
+The browser is `CHROME_PATH`, else an installed Chrome or Chromium, else [`playwright-core`](https://www.npmjs.com/package/playwright-core)'s (`npm i -D playwright-core && npx playwright-core install chromium`). It always starts muted, with a fresh profile, so log in with a [scenario](scenarios.md). A tab you already have open on the same URL is left alone. If Chrome reports no usable sandbox (a downloaded Chromium on Ubuntu 23.10+), use an installed Chrome or set `CHROME_NO_SANDBOX=1`.
+
+`agent-bridge dials serve --open <url>` does the same for the [dials](dials.md) panel and keeps the page open until the panel stops.
+
+In CI, GitHub's Ubuntu runners already have Chrome:
+
+```yaml
+- run: |
+    npx agent-bridge daemon > daemon.log &
+    npm run dev > dev.log &
+    timeout 60 sh -c 'until grep -q "CLI and MCP socket" daemon.log && curl -sf http://localhost:3000 > /dev/null; do sleep 1; done'
+    npx agent-bridge run flows/ --open http://localhost:3000
+```
+
 ## Release builds
 
 The entry has a `production` export condition, so Vite and webpack (Next.js included, on Turbopack too) resolve it to an empty stub in a production build. Other bundlers don't set that condition by themselves and would ship the whole bridge: pass it for release builds (esbuild `--conditions=production`, Bun.build `conditions: ['production']`, Rollup's node-resolve `exportConditions: ['production']`). Check the output with `agent-bridge assert-absent dist/assets/*.js` (Vite) or `$(find .next/static -name "*.js")` (Next.js). [examples/web](../examples/web) is a working page, and [examples/web-demo](../examples/web-demo) runs [the benchmark](benchmarks.md#web-pages) on one.

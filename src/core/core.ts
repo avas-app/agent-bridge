@@ -50,6 +50,7 @@ export function startBridge(
     name: options.name ?? host.platform,
     platform: host.platform,
     runtime: host.runtime,
+    ...(host.origin?.() && { origin: host.origin() }),
     protocol: PROTOCOL_VERSION,
     loadId,
     tools: registry.list(),

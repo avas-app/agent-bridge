@@ -43,6 +43,8 @@ export type Host = {
   /** False when nothing at all can be measured here. Defaults to true. */
   canMeasure?: () => boolean
   reload: () => void
+  /** A web page's origin, sent to the daemon. */
+  origin?: () => string | undefined
   /** host:port of the dev server the JS came from, when the host can tell. */
   devServerHost?: () => string | null
   /** The WebSocket `daemonTransport()` uses where there is no global one. */

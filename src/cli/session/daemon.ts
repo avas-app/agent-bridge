@@ -36,6 +36,8 @@ export type DaemonOptions = {
   /** Project the session belongs to. Default: the one at the current directory. */
   project?: string
   device?: string
+  /** The app to connect to first, by deviceId; reconnects follow its pin. */
+  appId?: string
   transport?: 'auto' | TransportName
   /** Tear down after this long without a call. 0 keeps the session forever. */
   idleMs: number
@@ -186,7 +188,8 @@ export async function runSessionDaemon(
   const reach = (signal?: AbortSignal, pin?: AppPin) =>
     openConnection({
       metro,
-      device: options.device,
+      // A reload changes the id, so it only picks the first connection.
+      device: pin ? options.device : (options.appId ?? options.device),
       pin,
       transport: options.transport,
       discoveryMs: options.discoveryMs,

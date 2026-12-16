@@ -10,6 +10,7 @@ npm install && npm run build
 npx agent-bridge daemon &                      # in another terminal
 npm run serve                                  # open http://localhost:5301
 npm run demo                                   # the checks through agent-bridge
+npx agent-bridge run flows/demo.flow.mjs --open http://localhost:5301   # or without opening the page yourself
 ```
 
 Without the bridge, the same checks through [Playwright MCP](https://github.com/microsoft/playwright-mcp): snapshot, click and type through the page, change the fake backend and reload for the flag and the data, and have the backend push the message.

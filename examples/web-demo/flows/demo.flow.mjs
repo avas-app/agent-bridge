@@ -34,6 +34,8 @@ export default async ({ step, call }) => {
       throw new Error(`onScreen is ${result.onScreen}, wanted ${wanted}`)
   }
 
+  // The page may only just have opened: wait for its first fetch.
+  await call('screen.waitFor', 'Monstera')
   const flags = await call('query.get', ['flags'])
   await call('hud.show', 'agent-bridge · web-demo.flow.mjs')
   if (HOLD_MS) await sleep(HOLD_MS)

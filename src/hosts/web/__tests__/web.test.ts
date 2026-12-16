@@ -8,7 +8,7 @@ import * as real from '../index'
 import { createWebHost } from '../host'
 
 const fakeWindow = (host = 'buildbox:3018') =>
-  ({ innerWidth: 390, innerHeight: 844, location: { host, reload: () => reloads++ } }) as unknown as Window
+  ({ innerWidth: 390, innerHeight: 844, location: { host, origin: `http://${host}`, reload: () => reloads++ } }) as unknown as Window
 let reloads = 0
 
 class FakeSocket {
@@ -46,6 +46,7 @@ test('the web host reads the page', () => {
   const host = createWebHost(fakeWindow())
   expect(host.platform).toBe('web')
   expect(host.runtime).toBe('web')
+  expect(host.origin?.()).toBe('http://buildbox:3018')
   expect(host.window()).toEqual({ width: 390, height: 844 })
   expect(host.canMeasure?.()).toBe(true)
   expect(host.devServerHost?.()).toBe('buildbox:3018')
