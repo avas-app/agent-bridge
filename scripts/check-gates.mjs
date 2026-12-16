@@ -23,8 +23,8 @@ const exportNames = (cjsText) => {
 for (const gate of readdirSync('dist/entries')) {
   const text = readFileSync(`dist/entries/${gate}`, 'utf8')
   const [noop, real] = [
-    ...text.matchAll(/require\('\.\.\/([^']+)'\)/g),
-  ].map((m) => `dist/${m[1]}`)
+    ...new Set([...text.matchAll(/require\('\.\.\/([^']+)'\)/g)].map((m) => `dist/${m[1]}`)),
+  ]
   if (!noop || !real) {
     problems.push(
       `${gate}: expected a production branch and a development branch`,
@@ -49,7 +49,7 @@ for (const gate of readdirSync('dist/entries')) {
   }
 }
 
-// The web and dom entries also ship as ESM, picked by the "production" and "import" export conditions.
+// The web and dom entries also ship as ESM, picked by the "production" and "development" export conditions.
 const esmExports = (text) => {
   const block = text.match(/export \{([\s\S]*?)\};?\s*$/)
   return block ? block[1].split(',').map((n) => n.trim().split(/\s+as\s+/).pop()).filter(Boolean) : []

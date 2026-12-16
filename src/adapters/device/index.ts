@@ -1,4 +1,5 @@
 import { ON_BRIDGE_START } from '../../core/lifecycle'
+import { requires } from '../../core/requires'
 import type { Tools } from '../../core/types'
 import { appStateArea } from './app-state'
 import { clockArea } from './clock'
@@ -6,7 +7,7 @@ import { linkArea } from './link'
 import { notificationArea } from './notification'
 import { offlineArea } from './offline'
 import { smsArea } from './sms'
-import { type Area, type DeviceToolsOptions, loadReactNative } from './types'
+import { type Area, type DeviceToolsOptions, loadReactNative, type ReactNativeLike } from './types'
 
 export {
   defaultSmsPlugins,
@@ -26,14 +27,33 @@ export type { DeviceToolsOptions, NetInfoLike, NotificationsLike, ReactNativeLik
  */
 export function deviceTools(options: DeviceToolsOptions = {}): Tools {
   const rn = () => options.reactNative ?? loadReactNative()
+  // Guard each area on the React Native API it reads, not on the platform:
+  // react-native-web has all of these, a plain web page has no module at all.
+  const guard = (area: Area, pick: (rn: ReactNativeLike) => unknown, needs: string): Area => ({
+    ...area,
+    tools: requires('device', () => Boolean(pick(rn())), needs)(area.tools),
+  })
+  const emitter = (native: ReactNativeLike) => native.DeviceEventEmitter?.emit
   const areas: Area[] = [
-    linkArea(rn, options.navigation),
-    appStateArea(rn),
-    offlineArea(rn, options.NetInfo),
+    guard(linkArea(rn, options.navigation), (native) => native.Linking?.getInitialURL, "React Native's Linking"),
+    guard(appStateArea(rn), (native) => native.AppState, "React Native's AppState"),
+    // Only NetInfo needs React Native: fetch and XHR go offline anywhere.
+    options.NetInfo
+      ? guard(offlineArea(rn, options.NetInfo), emitter, "React Native's DeviceEventEmitter")
+      : offlineArea(rn),
   ]
-  if (options.Notifications) areas.push(notificationArea(rn, options.Notifications))
+  if (options.Notifications)
+    areas.push(
+      guard(notificationArea(rn, options.Notifications), emitter, "React Native's DeviceEventEmitter"),
+    )
   if (options.time) areas.push(clockArea())
-  const sms = options.sms ? smsArea(rn, options.sms === true ? undefined : options.sms.plugins) : undefined
+  const sms = options.sms
+    ? guard(
+        smsArea(rn, options.sms === true ? undefined : options.sms.plugins),
+        emitter,
+        "React Native's DeviceEventEmitter",
+      )
+    : undefined
   if (sms) areas.push(sms)
 
   const tools: Tools = Object.assign({}, ...areas.map((a) => a.tools))

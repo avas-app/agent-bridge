@@ -36,8 +36,9 @@
     },
     "./web": {
       "types": "./dist/hosts/web/index.d.cts",
+      "react-native": "./dist/entries/web.cjs",
       "production": "./dist/hosts/web/noop.js",
-      "import": "./dist/hosts/web/index.js",
+      "development": "./dist/hosts/web/index.js",
       "default": "./dist/entries/web.cjs"
     },
     "./expo": {
@@ -46,8 +47,9 @@
     },
     "./dom": {
       "types": "./dist/dom/index.d.cts",
+      "react-native": "./dist/entries/dom.cjs",
       "production": "./dist/dom/noop.js",
-      "import": "./dist/dom/index.js",
+      "development": "./dist/dom/index.js",
       "default": "./dist/entries/dom.cjs"
     },
     "./tanstack-query": {
@@ -168,9 +170,11 @@
     "build": "bun run generate && rm -rf dist && tsup && node scripts/generate-entries.mjs --gates",
     "test": "bun run generate && bun test --parallel src/",
     "typecheck": "bun run generate && tsc -p tsconfig.json --noEmit",
-    "check": "bun run check:entries && bun run typecheck && bun run test && bun run build && bun run check:gates && bun run check:consumer-types",
+    "check": "bun run check:entries && bun run typecheck && bun run test && bun run build && bun run check:gates && bun run check:rollup-release && bun run check:consumer-types",
     "check:entries": "node scripts/generate-entries.mjs --check",
     "check:gates": "node scripts/check-gates.mjs",
+    "check:rollup-release": "node scripts/check-rollup-release.mjs",
+    "check:metro-release": "node scripts/check-metro-release.mjs",
     "check:consumer-types": "node scripts/check-consumer-types.mjs",
     "changeset": "changeset",
     "release": "bun run check && changeset publish",
@@ -223,6 +227,9 @@
     "@changesets/cli": "^3.0.3",
     "@expo/devtools": "^57.0.1",
     "@reduxjs/toolkit": "^2.14.0",
+    "@rollup/plugin-commonjs": "^29.1.2",
+    "@rollup/plugin-node-resolve": "^16.1.0",
+    "@rollup/plugin-replace": "^6.1.0",
     "@tanstack/query-core": "^5.90.0",
     "@types/bun": "^1.4.2",
     "@types/react": "^19.3.0",
@@ -235,6 +242,7 @@
     "jotai": "^3.0.2",
     "react-dom": "19.3.0",
     "redux-persist": "^6.0.0",
+    "rollup": "^4.63.4",
     "socket.io-client": "^4.8.4",
     "tsup": "^8.5.1",
     "typescript": "~6.0.3",

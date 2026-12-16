@@ -1,3 +1,4 @@
+import { requires } from '../../core/requires'
 import type { Tools } from '../../core/types'
 import { type KeyUndo, change, describeRestore, restore, toStored } from './storage-undo'
 
@@ -15,6 +16,7 @@ export type SecureStoreLike = {
   getItemAsync: (key: string, options?: SecureStoreOptions) => Promise<string | null>
   setItemAsync: (key: string, value: string, options?: SecureStoreOptions) => Promise<void>
   deleteItemAsync: (key: string, options?: SecureStoreOptions) => Promise<void>
+  isAvailableAsync?: () => Promise<boolean>
 }
 
 /** One options object for every key, or a function that picks them per key. */
@@ -40,9 +42,11 @@ export function secureStoreTools(
   keys: readonly string[] = [],
   options?: SecureStoreOptionsFor,
 ): Tools {
-  let undo = originals.get(store)
-  if (!undo) originals.set(store, (undo = new Map()))
-  const pending = undo
+  let pending = store ? originals.get(store) : undefined
+  if (!pending) {
+    pending = new Map()
+    if (store) originals.set(store, pending)
+  }
 
   const optionsFor = (key: string) =>
     typeof options === 'function' ? options(key) : options
@@ -72,7 +76,7 @@ export function secureStoreTools(
     }
   }
 
-  return {
+  const tools: Tools = {
     'secureStore.list': {
       description:
         'The keys the app passed to secureStoreTools, each with whether it is set and its length. Keys the app protects with requireAuthentication are not read (they would prompt): they show {authRequired:true}. SecureStore cannot list keys itself: for any other key, call secureStore.get with its name. Values are not shown.',
@@ -124,4 +128,36 @@ export function secureStoreTools(
         ),
     },
   }
+  // On Expo web the functions exist but have no native module behind them.
+  let unavailable = false
+  const guard = requires(
+    'secure-store',
+    () => !unavailable && typeof store?.getItemAsync === 'function',
+    'expo-secure-store',
+  )
+  const wrapped = guard(tools)
+  const off = () => {
+    unavailable = true
+    guard(tools)
+  }
+  store?.isAvailableAsync?.().then(
+    (ok) => {
+      if (!ok) off()
+    },
+    () => {},
+  )
+  for (const [name, tool] of Object.entries(wrapped)) {
+    if (name === 'secureStore.restore' || typeof tool === 'function') continue
+    const run = tool.run as (...args: unknown[]) => unknown
+    tool.run = async (...args: unknown[]) => {
+      try {
+        return await run(...args)
+      } catch (error) {
+        if ((error as { code?: unknown } | null)?.code !== 'ERR_UNAVAILABLE') throw error
+        off()
+        return run(...args)
+      }
+    }
+  }
+  return wrapped
 }
