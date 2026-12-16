@@ -8,7 +8,7 @@ export interface AppEntry {
   module: string
   /** The comment at the top of the gate, where the default one would be wrong. */
   gateComment?: string[]
-  /** Also shipped as ESM, picked by the "production" and "import" export conditions. */
+  /** Also shipped as ESM, picked by the "production" and "development" export conditions. */
   esm?: {
     /** Modules that need a file of their own, so a page that never imports them can drop them. */
     separate: Record<string, string>
@@ -42,6 +42,11 @@ export const appEntries: AppEntry[] = [
   { subpath: 'react-native-mmkv', module: 'adapters/storage/react-native-mmkv' },
   { subpath: 'expo-router', module: 'adapters/navigation/expo-router' },
   { subpath: 'react-navigation', module: 'adapters/navigation/react-navigation' },
+  // The web ones ship as ESM too, like the web entry their pages import.
+  { subpath: 'navigation', module: 'adapters/navigation/core', esm: { separate: {} } },
+  { subpath: 'history-router', module: 'adapters/navigation/history-router', esm: { separate: {} } },
+  { subpath: 'next-router', module: 'adapters/navigation/next-router', esm: { separate: {} } },
+  { subpath: 'react-router', module: 'adapters/navigation/react-router', esm: { separate: {} } },
   { subpath: 'react-native-webview', module: 'adapters/webview/react-native-webview' },
   { subpath: 'network', module: 'adapters/network/index' },
   { subpath: 'dials', module: 'dials/index' },

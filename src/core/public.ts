@@ -6,6 +6,9 @@ import { onRestore } from './undo'
 
 export { cdpTransport }
 export { daemonTransport, type DaemonTransportOptions } from './transports/daemon-transport'
+// For an adapter that only runs where its API is: it warns once and its tools
+// throw a clear error when the API is missing. Also used by web-only adapters.
+export { requires } from './requires'
 // For app side effects a scenario must hold off, e.g. a realtime connection.
 export { createGate }
 export type { Gate } from './gate'

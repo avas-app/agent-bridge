@@ -3,7 +3,7 @@
 A small Expo app wired to agent-bridge, with a flow that drives it.
 
 ```sh
-(cd .. && bun install && bun run build)   # the app uses this repo's build
+(cd ../.. && bun install && bun run build)   # the app uses this repo's build
 npm install
 npm run realtime                          # optional: the live inbox's socket.io server
 npx expo start                            # open it in Expo Go
