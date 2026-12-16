@@ -1,3 +1,5 @@
+<!-- Generated from docs/agents/screen.md. Edit that file, not this one; run `bun run generate`. -->
+
 # See and use the screen
 
 ```sh
@@ -32,7 +34,7 @@ with `actions` in the snapshot. `press` calls its `onAccessibilityAction` with
 needs a real swipe from agent-device.
 
 A WebView shows in the snapshot as one element (`webview "checkout"`);
-`screen.*` can't reach inside it. See [webview.md](webview.md).
+`screen.*` can't reach inside it. See [webviews](webview.md).
 
 ## Screenshots
 

@@ -22,8 +22,12 @@
 | `@avasapp/agent-bridge/network` | `net.log` `entry` `waitFor` `mock` `mockFromLog` `mocks` `unmock` `strict` `clear` `restore` | nothing: patches `fetch` and `XMLHttpRequest` in dev |
 | `@avasapp/agent-bridge/ably` | `realtime.channels` `log` `emit` `mute` `unmute` `connection` `restore` | your Ably `Realtime` client, see [Realtime](realtime.md) |
 | `@avasapp/agent-bridge/socket.io` | `realtime.channels` `log` `emit` `mute` `unmute` `connection` `restore` | your socket.io `Socket` |
+| `@avasapp/agent-bridge/websocket` | `realtime.channels` `log` `emit` `mute` `unmute` `connection` `restore` | your `WebSocket`, see [Realtime](realtime.md#websocket-and-eventsource) |
+| `@avasapp/agent-bridge/eventsource` | `realtime.channels` `log` `emit` `mute` `unmute` `connection` `restore` | your `EventSource` |
 | `@avasapp/agent-bridge/device` | `device.openUrl` `appState` `offline` `notification` `setTime` `sms` `restore` | see [Device events](device-events.md) |
 | `@avasapp/agent-bridge/realtime` | `realtime.channels` `log` `emit` `mute` `unmute` `restore` | two lines in your own subscribe function |
+
+<!-- agent:start -->
 
 ## Where each adapter works
 
@@ -40,7 +44,7 @@ its own tools the same way with `requires` from the package root.
 | `async-storage` | yes | yes | yes (pass a web storage) |
 | `storage`, `store` | yes | yes | yes |
 | `web-storage` | no | yes | yes |
-| `network`, `realtime`, `ably`, `socket.io` | yes | yes | yes |
+| `network`, `realtime`, `ably`, `socket.io`, `websocket`, `eventsource` | yes | yes | yes |
 | `device.offline`, `device.setTime`, `device.restore` | yes | yes | yes (`offline` with NetInfo needs React Native) |
 | `history-router`, `next-router`, `react-router` | no | yes (not `next-router`) | yes |
 | `device.openUrl`, `device.appState` | yes | yes | no |
@@ -73,7 +77,7 @@ const cacheTools = createStorageTools({
 // in AgentBridge: tools: { ...cacheTools }
 ```
 
-`redact` names the keys that hold secrets (a list, a function of the key, or `true` for all): they print as `[redacted, N chars]`, and `get` shows one with `{full:true}`. Restore works like `asyncStorage.restore` below.
+`redact` names the keys that hold secrets (a list, a function of the key, or `true` for all): they print as `[redacted, N chars]`, and `get` shows one with `{full:true}`.<!-- agent:skip:start --> Restore works like `asyncStorage.restore` below.<!-- agent:skip:end -->
 
 Give each storage its own name: one name is one backend. Tools rebuilt under a name share its pending changes, and every tool, `restore` included, calls through the functions of the newest build, so a value captured at render is fine. Pass `target` (the object behind `read` and `write`, e.g. an MMKV instance) so a swapped storage is noticed; without it the name is trusted to mean one storage, and two storages under it are not told apart.
 
@@ -99,6 +103,7 @@ Name each store: `name` defaults to `store`, which is also the zustand adapter's
 
 `localStorageTools()` and `sessionStorageTools()` from `@avasapp/agent-bridge/web-storage` work on the page's storage; `{ redact: ['token'] }` hides secrets as above. Where reading the storage throws (some privacy modes) they warn once and are off. If access is lost after a change, `restore` drops the undo and returns `{restored: 0, skipped, reason, dropped: true}`.
 
+<!-- agent:skip:start -->
 ## Details
 
 **Redux and Jotai.** They have their own prefixes (`redux.*`, `jotai.*`), so mounting them next to `storeTools` never clashes with `store.*`, and each has its own snapshot and `restore`. Both snapshot on the agent's first change (`redux.set`/`redux.dispatch`, `jotai.set`), `bridge.restore` puts it back, `*.commit` drops a snapshot, and `bridge.pending` shows what a restore would change. `redact` is by slice or atom name: `{ auth: ['token', 'user.phone'] }`, `{ session: true }` for a whole slice or atom, or a hook `(name, path, value)` that is also called for the whole value with path `''`.
@@ -139,6 +144,8 @@ A pin keeps seeded data in place through refetches until you unpin it. `net.mock
 ```ts
 // in AgentBridge: tools: { ...routerTools(router, { navigation }), 'modal.close': () => modalStore.getState().closeTop() }
 ```
+
+<!-- agent:skip:end -->
 
 ## Web routers
 
@@ -191,3 +198,5 @@ const tools = createNavTools({
   subscribe: (listener) => app.onRouteChange(listener), // returns an unsubscribe
 })
 ```
+
+<!-- agent:end -->

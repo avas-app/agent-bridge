@@ -1,5 +1,7 @@
 # WebViews
 
+<!-- agent:start -->
+
 A page in a `react-native-webview` runs in its own JavaScript context, so `screen.*` sees one opaque element. Register the WebView and agents get the same verbs inside it, plus its `postMessage` traffic. Add `react-native-webview` (13 or later) as usual; the adapter needs nothing else and works on iOS and Android.
 
 ```tsx
@@ -71,3 +73,4 @@ exposeFrame({ allowedOrigins: ['https://preview.example.com'] })
 Differences from a WebView: the log holds messages the framed page posts to the parent and `webview.send`, not the app's own `postMessage` calls into the frame; `webview.send` delivers the value as is, not as a string; `webview.receive` dispatches a `message` event on the parent window; a `press` or `fill` that leaves the page returns `{navigated: true}` with the old URL.
 
 `createDom(window)` from the same entry gives `snapshot`, `press`, `fill`, `scroll` and `waitFor` on a window your own code can reach.
+<!-- agent:end -->

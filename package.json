@@ -218,12 +218,13 @@
     "claude-code"
   ],
   "scripts": {
-    "generate": "node scripts/generate-webview-page.mjs && node scripts/generate-entries.mjs",
+    "generate": "node scripts/generate-webview-page.mjs && node scripts/generate-entries.mjs && node scripts/generate-skill.mjs",
     "build": "bun run generate && rm -rf dist && tsup && node scripts/generate-entries.mjs --gates",
     "test": "bun run generate && bun test --parallel src/",
     "typecheck": "bun run generate && tsc -p tsconfig.json --noEmit",
-    "check": "bun run check:entries && bun run typecheck && bun run test && bun run build && bun run check:gates && bun run check:rollup-release && bun run check:consumer-types",
+    "check": "bun run check:entries && bun run check:skill && bun run typecheck && bun run test && bun run build && bun run check:gates && bun run check:rollup-release && bun run check:consumer-types",
     "check:entries": "node scripts/generate-entries.mjs --check",
+    "check:skill": "node scripts/generate-skill.mjs --check",
     "check:gates": "node scripts/check-gates.mjs",
     "check:rollup-release": "node scripts/check-rollup-release.mjs",
     "check:metro-release": "node scripts/check-metro-release.mjs",

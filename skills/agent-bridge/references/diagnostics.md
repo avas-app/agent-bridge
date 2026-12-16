@@ -1,3 +1,5 @@
+<!-- Generated from docs/agents/diagnostics.md. Edit that file, not this one; run `bun run generate`. -->
+
 # React diagnostics
 
 Four tools read the React tree of a dev build: find why a screen re-renders,

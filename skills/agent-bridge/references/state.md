@@ -1,3 +1,5 @@
+<!-- Generated from docs/agents/state.md. Edit that file, not this one; run `bun run generate`. -->
+
 # Query data, store state and navigation
 
 ## Set state

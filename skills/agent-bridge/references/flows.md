@@ -1,3 +1,5 @@
+<!-- Generated from docs/agents/flows.md. Edit that file, not this one; run `bun run generate`. -->
+
 # Batches and flows
 
 ## A batch of calls

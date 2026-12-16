@@ -1,5 +1,7 @@
 # Web pages
 
+<!-- agent:start -->
+
 `@avasapp/agent-bridge/web` exposes tools from a page in a browser: a Next.js or Vite app, or a dev tool such as a preview that frames another app. The page dials out to [`agent-bridge daemon`](cli.md#daemon), and agents call its tools through the CLI, flows or the MCP server as usual. It imports no React Native, and React only for `useAgentBridge`.
 
 ## Setup
@@ -119,3 +121,5 @@ With neither, a page that has no `process` gets the stub, but the bridge's code 
 In a React Native or Expo app, never add `development` or `production` to Metro's `unstable_conditionNames`: it makes `/web` and `/dom` skip the release gate.
 
 Check the output with `agent-bridge assert-absent dist/assets/*.js` (Vite) or `$(find .next/static -name "*.js")` (Next.js). [examples/web](../examples/web) is a working page, and [examples/web-demo](../examples/web-demo) runs [the benchmark](benchmarks.md#web-pages) on one.
+
+<!-- agent:end -->

@@ -1,6 +1,8 @@
 # Device events
 
-Fake what comes from outside the JS: an incoming deep link, the app going to the background, going offline, a push notification and, opt in, the clock and an incoming SMS. Nothing is on unless you add the tools:
+<!-- agent:start -->
+
+Fake what comes from outside the JS: an incoming deep link, the app going to the background, going offline, a push notification and, opt in, the clock and an incoming SMS. Nothing is on unless you add the tools; check `bridge.tools` for `device.*`.
 
 ```tsx
 import { deviceTools } from '@avasapp/agent-bridge/device'
@@ -71,3 +73,5 @@ const tools = deviceTools({
 ```
 
 `promisePlugin` resolves the newest call still pending with `resolve(message)`, so return what the native method itself would. It then calls `cancel` with no arguments. A method that throws or returns something other than a Promise behaves as without the plugin. Only one `promisePlugin` can wrap a `module.method`: the first one listed wins and the others warn, so to change how a default one resolves, leave that one out of the list.
+
+<!-- agent:end -->

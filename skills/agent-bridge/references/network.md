@@ -1,3 +1,5 @@
+<!-- Generated from docs/agents/network.md. Edit that file, not this one; run `bun run generate`. -->
+
 # Network mocks and logs
 
 ```sh
