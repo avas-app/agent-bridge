@@ -6,6 +6,7 @@ bun run check   # typecheck, tests, build, release gates, and a consumer typeche
 ```
 
 - After changing `native/react-native-android/`, run `native/android/gradlew -p scripts/android-sms-harness verify` (JDK 17 and an Android SDK): it builds the module, runs its Kotlin tests and checks the release build holds only the empty stub.
+- After changing how an entry is exported, run `bun run build && (cd examples/expo && npm ci) && bun run check:metro-release`: it release-bundles the Expo example with every entry imported and fails if real code is in it.
 - Tests live next to the code in `__tests__`. Client changes need a test against the fake Metro in `src/cli/client/__tests__/fake-metro.ts`.
 - A new adapter goes in its group under `src/adapters/`, with a production stub next to it (`<name>.noop.ts`, or `noop.ts` for a folder's `index.ts`) and a line in `src/entries.ts`. `bun run generate` writes the `package.json` subpath from that list, and `bun run check:gates` fails if the stub misses an export.
 - Anything users would notice gets a changeset: `bun run changeset`.
