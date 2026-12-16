@@ -1,6 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
 
-import { requires } from '../../core/requires'
 import { settle } from '../../core/screen/settle'
 import type { Tools } from '../../core/types'
 import {
@@ -9,7 +8,6 @@ import {
   type Entry,
   entries,
   entryNamed,
-  hasRegistered,
   isCurrentAllowed,
   allowedOrigins,
   messageById,
@@ -81,7 +79,7 @@ const WHICH =
 
 /** Read and drive the WebViews registered with `useWebViewTools`. */
 export function webviewTools(): Tools {
-  const tools: Tools = {
+  return {
     'webview.list': {
       maxArgs: 0,
       description:
@@ -237,7 +235,4 @@ export function webviewTools(): Tools {
       run: () => restoreAll(),
     },
   }
-  // react-native-webview is native-only: a page never registers one, so the
-  // tools come on by themselves once the app mounts a WebView.
-  return requires('react-native-webview', hasRegistered, 'react-native-webview')(tools)
 }

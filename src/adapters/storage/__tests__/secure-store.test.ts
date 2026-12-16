@@ -214,4 +214,32 @@ describe('secureStoreTools', () => {
       'secureStore.get is not available here: needs expo-secure-store',
     )
   })
+
+  // Expo web: the functions exist, the native module behind them does not.
+  const webStore = () => {
+    const unavailable = async () => {
+      throw Object.assign(new Error('not available on web'), { code: 'ERR_UNAVAILABLE' })
+    }
+    return { getItemAsync: unavailable, setItemAsync: unavailable, deleteItemAsync: unavailable }
+  }
+
+  test('turns expo-secure-store UnavailabilityError into the same clear error', async () => {
+    const tools = secureStoreTools(webStore(), ['token'])
+    await expect(run(tools, 'secureStore.get', 'token') as Promise<unknown>).rejects.toThrow(
+      'secureStore.get is not available here: needs expo-secure-store',
+    )
+    expect(() => run(tools, 'secureStore.list')).toThrow('secureStore.list is not available here')
+    expect(await run(tools, 'secureStore.restore')).toBe(0)
+  })
+
+  test('asks isAvailableAsync when the store has it', async () => {
+    // The real web build has an empty native module: a TypeError, not UnavailabilityError.
+    const broken = async (): Promise<never> => {
+      throw new TypeError('getValueWithKeyAsync is not a function')
+    }
+    const store = { getItemAsync: broken, setItemAsync: broken, deleteItemAsync: broken }
+    const tools = secureStoreTools({ ...store, isAvailableAsync: async () => false })
+    await Promise.resolve()
+    expect(() => run(tools, 'secureStore.get', 'token')).toThrow('secureStore.get is not available here')
+  })
 })

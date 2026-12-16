@@ -2,4 +2,4 @@
 '@avasapp/agent-bridge': minor
 ---
 
-Native-only adapters (device, secure-store, react-native-mmkv, react-native-webview and the NitroUI host) now warn once where the API they need is missing and their tools throw a clear error instead of failing quietly. `requires` is exported from the package root so apps and web-only adapters can guard their own tools the same way.
+The device, secure-store, react-native-mmkv and NitroUI tools now warn once where the API they need is missing, and throw a clear error when called, instead of failing quietly. `*.restore` tools never throw for this. `requires` is exported from the package root so apps can guard their own tools the same way.

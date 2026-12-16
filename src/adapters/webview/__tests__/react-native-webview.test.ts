@@ -92,11 +92,9 @@ afterEach(() => {
   logs.stop()
 })
 
-test('is off until a WebView registers: the tools throw a clear error', () => {
+test('with no WebView mounted yet, webview.list is empty', () => {
   resetWebViews()
-  expect(() => run(tools, 'webview.list')).toThrow(
-    'webview.list is not available here: needs react-native-webview',
-  )
+  expect(run(tools, 'webview.list')).toEqual([])
 })
 
 describe('routing and replies', () => {

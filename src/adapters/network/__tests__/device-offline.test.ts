@@ -10,9 +10,6 @@ const g = globalThis as unknown as Record<string, unknown>
 const saved = { fetch: g.fetch, XMLHttpRequest: g.XMLHttpRequest }
 const savedHandle = server.handle
 
-// device.offline is a React Native area, so the tools need the module the way an app has it.
-const reactNative = { DeviceEventEmitter: { emit: () => {} } }
-
 afterEach(() => {
   server.handle = savedHandle
   resetNetworkState()
@@ -56,7 +53,7 @@ const run = (tools: Tools, name: string, ...args: unknown[]) => {
 
 describe('device.offline on its own', () => {
   afterEach(() => {
-    run(deviceTools({ reactNative: reactNative as never }), 'device.restore')
+    run(deviceTools(), 'device.restore')
   })
 
   beforeEach(() => {
@@ -67,7 +64,7 @@ describe('device.offline on its own', () => {
   })
 
   test('fails a real fetch without networkTools() or a mock', async () => {
-    const tools = deviceTools({ reactNative: reactNative as never })
+    const tools = deviceTools()
     run(tools, 'device.offline', true)
     await expect(fetch('https://api.example/x')).rejects.toThrow('Network request failed')
     expect(server.hits).toEqual([])
@@ -76,7 +73,7 @@ describe('device.offline on its own', () => {
   })
 
   test('logs the failure as device offline, not as a strict-mode block', async () => {
-    const tools = deviceTools({ reactNative: reactNative as never })
+    const tools = deviceTools()
     const net = networkTools()
     run(tools, 'device.offline', true)
     await expect(fetch('https://api.example/x')).rejects.toThrow()
@@ -91,7 +88,7 @@ describe('device.offline on its own', () => {
   })
 
   test('still fails with mocks that match on the body', async () => {
-    const tools = deviceTools({ reactNative: reactNative as never })
+    const tools = deviceTools()
     mock({ url: '/q', body: { a: 1 } }, { json: { ok: true } })
     run(tools, 'device.offline', true)
     await expect(

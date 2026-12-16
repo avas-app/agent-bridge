@@ -206,14 +206,13 @@ export function mmkvTools(instances: Record<string, MMKVLike> = {}): Tools {
       },
     },
   }
-  // react-native-mmkv is native-only: no instances (or instances without its API) means off.
+  // react-native-mmkv has a web build, so only instances without its API mean off.
   return requires(
     'react-native-mmkv',
-    () =>
-      Object.values(instances).length > 0 &&
-      Object.values(instances).every(
-        (m) => typeof m?.getString === 'function' && typeof m?.getAllKeys === 'function' && typeof m?.set === 'function',
-      ),
+    () => {
+      const all = Object.values(instances)
+      return !all.length || all.some((m) => typeof m?.getString === 'function' && typeof m?.getAllKeys === 'function')
+    },
     'react-native-mmkv',
   )(tools)
 }

@@ -101,12 +101,6 @@ export const CALL_TIMEOUT_MS = 10_000
 const registry = new Map<string, Entry>()
 let nextId = 1
 
-// True once any WebView has registered: how `webviewTools` tells an app with
-// react-native-webview from a page that never mounts one.
-let registered = false
-
-export const hasRegistered = (): boolean => registered
-
 export const entries = (): Entry[] => [...registry.values()]
 
 export function entryNamed(name?: string): Entry {
@@ -428,7 +422,6 @@ function onOwnMessage(
  * once.
  */
 export function register(ref: Ref, options: WebViewOptions) {
-  registered = true
   const entry: Entry = {
     options,
     ref,
@@ -638,6 +631,5 @@ export function resetWebViews(): void {
   }
   registry.clear()
   nextId = 1
-  registered = false
   timing.handshakeMs = undefined
 }

@@ -37,7 +37,10 @@ export function deviceTools(options: DeviceToolsOptions = {}): Tools {
   const areas: Area[] = [
     guard(linkArea(rn, options.navigation), (native) => native.Linking?.getInitialURL, "React Native's Linking"),
     guard(appStateArea(rn), (native) => native.AppState, "React Native's AppState"),
-    guard(offlineArea(rn, options.NetInfo), emitter, "React Native's DeviceEventEmitter"),
+    // Only NetInfo needs React Native: fetch and XHR go offline anywhere.
+    options.NetInfo
+      ? guard(offlineArea(rn, options.NetInfo), emitter, "React Native's DeviceEventEmitter")
+      : offlineArea(rn),
   ]
   if (options.Notifications)
     areas.push(
@@ -70,10 +73,5 @@ export function deviceTools(options: DeviceToolsOptions = {}): Tools {
   if (sms?.start)
     for (const name of ['device.sms', 'device.restore'])
       Object.assign(tools[name] as object, { [ON_BRIDGE_START]: sms.start })
-  // Restore is a device tool too: off where the rest of device is.
-  const restore = tools['device.restore']
-  tools['device.restore'] = requires('device', () => Boolean(rn()), 'React Native')({
-    'device.restore': restore,
-  })['device.restore'] as typeof restore
   return tools
 }

@@ -16,6 +16,7 @@ export type SecureStoreLike = {
   getItemAsync: (key: string, options?: SecureStoreOptions) => Promise<string | null>
   setItemAsync: (key: string, value: string, options?: SecureStoreOptions) => Promise<void>
   deleteItemAsync: (key: string, options?: SecureStoreOptions) => Promise<void>
+  isAvailableAsync?: () => Promise<boolean>
 }
 
 /** One options object for every key, or a function that picks them per key. */
@@ -127,6 +128,36 @@ export function secureStoreTools(
         ),
     },
   }
-  // expo-secure-store is native-only: a web store lacks the API, so the tools are off.
-  return requires('secure-store', () => typeof store?.getItemAsync === 'function', 'expo-secure-store')(tools)
+  // On Expo web the functions exist but have no native module behind them.
+  let unavailable = false
+  const guard = requires(
+    'secure-store',
+    () => !unavailable && typeof store?.getItemAsync === 'function',
+    'expo-secure-store',
+  )
+  const wrapped = guard(tools)
+  const off = () => {
+    unavailable = true
+    guard(tools)
+  }
+  store?.isAvailableAsync?.().then(
+    (ok) => {
+      if (!ok) off()
+    },
+    () => {},
+  )
+  for (const [name, tool] of Object.entries(wrapped)) {
+    if (name === 'secureStore.restore' || typeof tool === 'function') continue
+    const run = tool.run as (...args: unknown[]) => unknown
+    tool.run = async (...args: unknown[]) => {
+      try {
+        return await run(...args)
+      } catch (error) {
+        if ((error as { code?: unknown } | null)?.code !== 'ERR_UNAVAILABLE') throw error
+        off()
+        return run(...args)
+      }
+    }
+  }
+  return wrapped
 }

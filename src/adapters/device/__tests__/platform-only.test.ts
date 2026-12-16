@@ -1,5 +1,7 @@
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test'
 
+import { resetRequires } from '../../../core/requires'
+import { restoreTools } from '../../../core/tools/restore'
 import type { ToolFn, Tools } from '../../../core/types'
 import { networkState, resetNetworkState } from '../../network/state'
 import { deviceTools } from '..'
@@ -14,6 +16,7 @@ const warnings: string[] = []
 const realWarn = console.warn
 beforeEach(() => {
   warnings.length = 0
+  resetRequires()
   console.warn = (message?: unknown) => void warnings.push(String(message))
 })
 afterEach(() => {
@@ -42,20 +45,42 @@ function webRN() {
 }
 
 describe('device on a plain web page (no react-native module)', () => {
-  test('loading it warns once and every tool throws a clear error', () => {
+  test('building it warns once per missing API and those tools throw a clear error', () => {
     const tools = deviceTools()
-    expect(() => run(tools, 'device.offline', true)).toThrow(
-      "device.offline is not available here: needs React Native's DeviceEventEmitter",
-    )
+    deviceTools()
+    expect(warnings).toHaveLength(2)
+    expect(warnings[0]).toStartWith("agent-bridge: device needs React Native's Linking; its tools are off here (")
+    expect(warnings[1]).toStartWith("agent-bridge: device needs React Native's AppState; its tools are off here (")
     expect(() => run(tools, 'device.openUrl', 'myapp://x')).toThrow(
       "device.openUrl is not available here: needs React Native's Linking",
     )
     expect(() => run(tools, 'device.appState', 'background')).toThrow('device.appState is not available here')
-    // A tools object rebuilt later does not warn again.
-    expect(() => run(deviceTools(), 'device.restore')).toThrow('device.restore is not available here')
-    expect(warnings).toEqual([
-      "agent-bridge: device needs React Native's DeviceEventEmitter; its tools are off here",
-    ])
+    expect(warnings).toHaveLength(2)
+  })
+
+  test('device.offline needs no React Native without NetInfo', () => {
+    const tools = deviceTools()
+    expect(run(tools, 'device.offline', true)).toEqual({ offline: true })
+    expect(run(tools, 'device.restore')).toMatchObject({ restored: true })
+  })
+
+  test('device.offline with NetInfo needs the event emitter', () => {
+    const tools = deviceTools({ NetInfo: {} })
+    expect(() => run(tools, 'device.offline', true)).toThrow(
+      "device.offline is not available here: needs React Native's DeviceEventEmitter",
+    )
+  })
+
+  test('a faked clock can be undone with device.restore and bridge.restore', async () => {
+    const RealDate = globalThis.Date
+    const tools = deviceTools({ time: true })
+    run(tools, 'device.setTime', '2030-01-01T00:00:00Z')
+    expect(run(tools, 'device.restore')).toMatchObject({ restored: true })
+    expect(globalThis.Date).toBe(RealDate)
+    run(tools, 'device.setTime', '2030-01-01T00:00:00Z')
+    const result = (await run(restoreTools(() => tools), 'bridge.restore')) as Record<string, object>
+    expect(result['device.restore']).toMatchObject({ restored: true })
+    expect(globalThis.Date).toBe(RealDate)
   })
 })
 
