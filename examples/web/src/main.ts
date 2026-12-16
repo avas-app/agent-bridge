@@ -20,7 +20,7 @@ function drawPng(text: string): string {
 const mini = document.getElementById('mini') as HTMLIFrameElement
 const other = location.hostname === 'localhost' ? '127.0.0.1' : 'localhost'
 mini.src = `${location.protocol}//${other}:${location.port}/frame.html`
-registerFrame(mini, { name: 'mini' })
+registerFrame(mini, { name: 'mini', allowedOrigins: [new URL(mini.src).origin] })
 
 startAgentBridge({
   name: 'web example',

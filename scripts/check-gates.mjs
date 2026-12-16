@@ -8,6 +8,8 @@ import { createRequire } from 'node:module'
 
 import { build } from 'esbuild'
 
+import { loadsModule } from './esm-loads.mjs'
+
 const MARKER = '@avasapp/agent-bridge/runtime'
 const DIALS_MARKER = '@avasapp/agent-bridge/dials'
 const require = createRequire(import.meta.url)
@@ -62,7 +64,7 @@ for (const [name, dir, use] of [
     continue
   }
   const noopText = readFileSync(noopEsm, 'utf8')
-  if (/^\s*import[\s{"']/m.test(noopText)) problems.push(`${name}: ${noopEsm} imports another module`)
+  if (loadsModule(noopText)) problems.push(`${name}: ${noopEsm} imports another module`)
   for (const marker of [MARKER, DIALS_MARKER])
     if (noopText.includes(marker)) problems.push(`${name}: ${noopEsm} contains the marker ${marker}`)
   const stubNames = esmExports(noopText)

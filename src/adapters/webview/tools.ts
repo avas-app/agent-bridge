@@ -16,6 +16,7 @@ import {
 } from './host-core'
 
 type Options = { webview?: string; index?: number }
+type SnapshotOptions = { max?: number; viewport?: boolean }
 type ScrollOptions = Options & { dx?: number; dy?: number }
 
 // `[name] <data>`: with one argument it is the data.
@@ -26,7 +27,7 @@ function nameAndData(args: unknown[], tool: string): [Entry, unknown] {
 }
 
 const TARGET_HELP =
-  'target is a ref from webview.snapshot (e12), a string (testID, label, placeholder, text, then role) or an object that must match every key it sets: {testID, label, placeholder, text, role, ref, index}. testID is data-testid, data-test-id or data-cy. Several matches: add an index, in the target or as {index:n}.'
+  'target is a ref from webview.snapshot (e12), a string (testID, label, placeholder, text, then role) or an object that must match every key it sets: {testID, label, placeholder, text, role, ref, selector, index}. selector is a CSS selector. testID is data-testid, data-test-id or data-cy. Several matches: add an index, in the target or as {index:n}.'
 
 const WHICH =
   'Give {webview: name} as the last argument when more than one WebView is registered.'
@@ -50,10 +51,14 @@ export function webviewTools(): Tools {
         })),
     },
     'webview.snapshot': {
-      maxArgs: 1,
+      maxArgs: 2,
       description:
-        'Buttons, links, inputs, text and testID/aria-label elements in a WebView page, in the same shape as screen.snapshot (kind, text, testID, label, placeholder, value, role, checked, disabled, rect). Pierces open shadow roots and same-origin iframes; a cross-origin iframe shows as "iframe (cross-origin, not reachable)". Arguments: [name].',
-      run: (name?: string) => callPage(entryNamed(name), 'snapshot', {}),
+        'Buttons, links, inputs, text and testID/aria-label elements in a WebView page, in the same shape as screen.snapshot (kind, text, testID, label, placeholder, value, role, checked, disabled, rect). Pierces open shadow roots and same-origin iframes; a cross-origin iframe shows as "iframe (cross-origin, not reachable)". Headings and images are listed too. Arguments: [name], {max, viewport}: max caps the list (truncated:true), viewport:true lists only what is on screen.',
+      run: (first?: string | SnapshotOptions, second?: SnapshotOptions) => {
+        const name = typeof first === 'string' ? first : undefined
+        const { max, viewport } = (typeof first === 'string' ? second : (first ?? second)) ?? {}
+        return callPage(entryNamed(name), 'snapshot', { options: { max, viewport } })
+      },
     },
     'webview.press': {
       maxArgs: 2,
@@ -66,16 +71,16 @@ export function webviewTools(): Tools {
     },
     'webview.fill': {
       maxArgs: 3,
-      description: `Set an input's value in a WebView page through the native value setter and dispatch input and change events, so React and Vue inputs pick it up, then wait for the page to settle. Not undone by webview.restore. ${TARGET_HELP} {submit:true} also presses Enter. ${WHICH}`,
+      description: `Set an input's value in a WebView page through the native value setter and dispatch input and change events, so React and Vue inputs pick it up, then wait for the page to settle. Not undone by webview.restore. ${TARGET_HELP} {submit:true} also presses Enter. Hidden or inert elements are refused; {force:true} fills anyway. ${WHICH}`,
       run: (
         target: unknown,
         text: string,
-        options: Options & { submit?: boolean } = {},
+        options: Options & { submit?: boolean; force?: boolean } = {},
       ) =>
         callPage(entryNamed(options.webview), 'fill', {
           target,
           text,
-          options: { submit: options.submit, index: options.index },
+          options: { submit: options.submit, force: options.force, index: options.index },
         }),
     },
     'webview.scroll': {

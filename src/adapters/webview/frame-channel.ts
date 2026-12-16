@@ -1,7 +1,7 @@
 // The iframe channel: the framed page runs exposeFrame (src/dom/expose.ts) and the
 // two talk over postMessage. The browser's event.origin and event.source say who
 // is talking; the token, new for every document, ties a message to that document.
-import { originOf } from '../../shared/origin'
+import { frameOrigins, originOf } from '../../shared/origin'
 import { RUNTIME_MARKER } from '../../shared/protocol'
 import {
   allowedOrigins,
@@ -17,14 +17,18 @@ import {
   safeStringify,
 } from './host-core'
 
-export type FrameOptions = PageOptions
+export type FrameOptions = PageOptions & {
+  /** Origins the framed page may be read and driven on, besides the origin of the iframe's `src`. */
+  allowedOrigins: string[]
+}
 
 /**
  * Registers an iframe so the `webview.*` tools read and drive it. The framed page
- * calls `exposeFrame`. The origin of the iframe's `src` is allowed; list any other
- * in `allowedOrigins`. Returns a function that unregisters it.
+ * calls `exposeFrame`. List its origin in `allowedOrigins`; the origin of the
+ * iframe's `src` is allowed too. Returns a function that unregisters it.
  */
 export function registerFrame(iframe: HTMLIFrameElement, options: FrameOptions): () => void {
+  frameOrigins(options.allowedOrigins, 'registerFrame')
   // A use, so a bundler keeps the marker assert-absent looks for.
   ;(globalThis as Record<symbol, unknown>)[Symbol.for(RUNTIME_MARKER)] = true
   const view = iframe.ownerDocument.defaultView as unknown as Window & typeof globalThis
@@ -41,9 +45,7 @@ export function registerFrame(iframe: HTMLIFrameElement, options: FrameOptions):
       return undefined
     }
   }
-  // An opaque origin can't be named as a target.
-  const post = (message: unknown, origin: string) =>
-    iframe.contentWindow?.postMessage(message, origin === 'null' ? '*' : origin)
+  const post = (message: unknown, origin: string) => iframe.contentWindow?.postMessage(message, origin)
   // Carries nothing, so any origin may have it.
   const probe = () => iframe.contentWindow?.postMessage({ __agentBridge: 1, kind: 'probe' }, '*')
 
@@ -53,7 +55,7 @@ export function registerFrame(iframe: HTMLIFrameElement, options: FrameOptions):
     }
 
     const onMessage = (event: MessageEvent) => {
-      if (!iframe.contentWindow || event.source !== iframe.contentWindow) return
+      if (!iframe.contentWindow || event.source !== iframe.contentWindow || event.origin === 'null') return
       const data = event.data as Record<string, unknown> | null
       if (!data || typeof data !== 'object' || data.__agentBridge !== 1) {
         // webview.receive's own event is already logged.
@@ -66,20 +68,22 @@ export function registerFrame(iframe: HTMLIFrameElement, options: FrameOptions):
       const url =
         typeof data.url === 'string' && originOf(data.url) === event.origin ? data.url : undefined
       if (data.kind === 'hello' && typeof data.doc === 'string') {
+        if (!allowed) {
+          // Only enough to refuse calls: it must not settle or replace the allowed page's state.
+          entry.origin = event.origin
+          entry.handshake = false
+          return
+        }
         if (data.doc !== current) {
-          navigated(entry, url)
+          // The full URL follows in a state message, after init.
+          navigated(entry, event.origin)
           entry.token = randomNonce()
           current = data.doc
         }
         entry.origin = event.origin
-        entry.url = url ?? event.origin
         // Its script is running, whether or not the load event has fired or been seen.
         entry.loaded = true
         entry.nativeLoaded = true
-        if (!allowed) {
-          entry.handshake = false
-          return
-        }
         post({ __agentBridge: 1, kind: 'init', doc: data.doc, t: entry.token }, event.origin)
         checkedIn(entry)
         return
@@ -100,6 +104,12 @@ export function registerFrame(iframe: HTMLIFrameElement, options: FrameOptions):
       probe()
     }
 
+    const target = (): string => {
+      if (!entry.origin || entry.origin === 'null')
+        throw new Error(`WebView "${entry.options.name}": the framed page's origin is unknown, so nothing was sent`)
+      return entry.origin
+    }
+
     return {
       mounted: () => !!iframe.contentWindow,
       attach: () => {
@@ -112,9 +122,9 @@ export function registerFrame(iframe: HTMLIFrameElement, options: FrameOptions):
         iframe.removeEventListener('load', onLoad)
       },
       call: ({ token, allowed: _, ...request }) =>
-        post({ __agentBridge: 1, kind: 'call', t: token, ...request }, entry.origin as string),
+        post({ __agentBridge: 1, kind: 'call', t: token, ...request }, target()),
       send: (data) => {
-        post(data, entry.origin as string)
+        post(data, target())
         return typeof data === 'string' ? data : safeStringify(data)
       },
       reload: () => {
@@ -122,7 +132,7 @@ export function registerFrame(iframe: HTMLIFrameElement, options: FrameOptions):
         if (entry.handshake)
           post(
             { __agentBridge: 1, kind: 'call', t: entry.token, nonce: randomNonce(), op: 'reload' },
-            entry.origin as string,
+            target(),
           )
         else iframe.setAttribute('src', iframe.getAttribute('src') ?? '')
       },

@@ -47,7 +47,7 @@ const isField = (node: unknown): node is HTMLInputElement | HTMLTextAreaElement 
 
 // Like the webview adapter: a password or code never leaves the page, only whether it is set.
 const shown = (field: HTMLInputElement | HTMLTextAreaElement) =>
-  field.value && isSecretField(field, nameOf(field)) ? '[hidden]' : field.value
+  isSecretField(field, nameOf(field)) && field.value ? '[hidden]' : field.value
 
 function submit(node: HTMLInputElement | HTMLTextAreaElement) {
   const form = node.form

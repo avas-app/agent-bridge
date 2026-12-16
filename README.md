@@ -13,6 +13,7 @@ Works on Expo (dev-tools socket) and on bare React Native (CDP over Metro). Noth
 | Package | For |
 |---|---|
 | [`@avasapp/agent-bridge`](https://www.npmjs.com/package/@avasapp/agent-bridge) (npm) | The in-app runtime for React Native, Expo, web pages and NitroUI; [adapters](docs/adapters.md); the CLI, flows, daemon and [MCP server](docs/cli.md#mcp-server) |
+| [`@avasapp/agent-bridge/dom`](docs/webviews.md#iframes) | Iframes: `exposeFrame` in the framed page, `registerFrame` in the parent, and `createDom` |
 | [`@avasapp/agent-bridge-nitro`](packages/nitro) (npm) | Native scroll, swipe and pan for NitroUI apps |
 | [`AgentBridge`](docs/ios.md) (Swift package) | Native UIKit and SwiftUI apps |
 | [`agent-bridge`](native/android/README.md) (Kotlin, JitPack) | Native Android apps, Views and Compose |

@@ -234,3 +234,21 @@ test('one-time codes and PINs are hidden like passwords', async () => {
   expect(snap).not.toContain('271828')
   expect(snap).not.toContain('314159')
 })
+
+function Reveal() {
+  const [shown, setShown] = React.useState(false)
+  return h(
+    'div',
+    null,
+    h('input', { type: shown ? 'text' : 'password', 'aria-label': 'Word', defaultValue: 'hunter2' }),
+    h('button', { onClick: () => setShown(true) }, 'Show'),
+  )
+}
+
+test('a password stays hidden after "show password"', async () => {
+  const { container } = await dom.render(h(Reveal))
+  expect(await text()).not.toContain('hunter2')
+  await call('screen.press', 'Show')
+  expect((container.querySelector('input') as unknown as HTMLInputElement).type).toBe('text')
+  expect(await text()).not.toContain('hunter2')
+})

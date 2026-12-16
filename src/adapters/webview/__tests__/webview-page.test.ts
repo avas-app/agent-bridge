@@ -52,6 +52,10 @@ describe('the injected code', () => {
     expect(typeof bootMain).toBe('function')
   })
 
+  test('parses in an old WebView: no ?. or ??', () => {
+    expect(PAGE_BUNDLE).not.toMatch(/\?\?|\?\.(?!\d)/)
+  })
+
   test('the committed generated file is up to date (run `bun run generate`)', async () => {
     expect(PAGE_BUNDLE).toBe(await bundle())
     expect(render(PAGE_BUNDLE)).toContain('Do not edit')

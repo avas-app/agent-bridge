@@ -337,7 +337,8 @@ export async function callPage(
     }, timeoutMs)
     entry.pending.set(nonce, { op, resolve, reject, timer })
     try {
-      const extra = op === 'snapshot' ? { options: { firstRef: entry.nextRef } } : {}
+      const extra =
+        op === 'snapshot' ? { options: { ...(args.options as object | undefined), firstRef: entry.nextRef } } : {}
       entry.channel.call({ ...args, ...extra, op, nonce, allowed, token: entry.token })
     } catch (error) {
       entry.pending.delete(nonce)

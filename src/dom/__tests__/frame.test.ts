@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test'
 import { Window } from 'happy-dom'
 
-import { resetWebViews, timing } from '../../adapters/webview/host-core'
+import { entryNamed, resetWebViews, timing } from '../../adapters/webview/host-core'
 import { startLogCapture } from '../../core/logs'
 import type { ToolFn, Tools } from '../../core/types'
 import { exposeFrame, registerFrame, webviewTools } from '../index'
@@ -70,7 +70,7 @@ let logs: ReturnType<typeof startLogCapture>
 
 function connect(options: Parameters<typeof frame>[0] = {}, allowedParents = [APP]) {
   const f = frame(options)
-  const unregister = registerFrame(f.iframe, { name: 'mini' })
+  const unregister = registerFrame(f.iframe, { name: 'mini', allowedOrigins: [MINI] })
   const stop = exposeFrame({ allowedOrigins: allowedParents, window: f.child as unknown as globalThis.Window })
   return { ...f, unregister, stop }
 }
@@ -107,7 +107,7 @@ describe('iframe channel', () => {
     const f = frame()
     exposeFrame({ allowedOrigins: [APP], window: f.child as unknown as globalThis.Window })
     await tick()
-    registerFrame(f.iframe, { name: 'mini' })
+    registerFrame(f.iframe, { name: 'mini', allowedOrigins: [MINI] })
     expect((await run('webview.snapshot')).elements[0]).toMatchObject({ testID: 'pay' })
   })
 
@@ -235,6 +235,106 @@ describe('iframe channel', () => {
     expect(await run('webview.press', 'pay')).toMatchObject({ navigated: true })
   })
 
+  const BAD_LISTS: unknown[] = [undefined, [], ['*'], ['null'], ['https://*.example.com'], [APP, 'data:text/html,x'], ['preview.example.com']]
+
+  test('both ends refuse a missing, wildcard or opaque allowedOrigins', () => {
+    const f = frame()
+    const window = f.child as unknown as globalThis.Window
+    for (const list of BAD_LISTS) {
+      expect(() => exposeFrame({ allowedOrigins: list as string[], window })).toThrow(/allowedOrigins/)
+      expect(() => registerFrame(f.iframe, { name: 'mini', allowedOrigins: list as string[] })).toThrow(/allowedOrigins/)
+    }
+    expect(() => exposeFrame({ allowedOrigins: [APP, 'file:///x'], window })).toThrow('"file:///x"')
+  })
+
+  test('a sandboxed parent or frame (origin null) is ignored', async () => {
+    const f = connect()
+    let pressed = 0
+    f.child.document.querySelector('button')!.addEventListener('click', () => pressed++)
+    await run('webview.snapshot')
+    const before = f.sent.length
+    f.parentSays({ __agentBridge: 1, kind: 'probe' }, 'null')
+    f.childSays({ __agentBridge: 1, kind: 'hello', doc: 'x' }, 'null')
+    f.childSays({ type: 'spam' }, 'null')
+    await tick()
+    expect(f.sent.length).toBe(before)
+    expect(await run('webview.messages')).toEqual([])
+    expect((await run('webview.list'))[0]).toMatchObject({ allowed: true, ready: true })
+  })
+
+  test('nothing but the probe is posted to *', async () => {
+    const f = frame()
+    const targets: Array<[string, string]> = []
+    for (const end of [(f.iframe as any).contentWindow, (f.child as any).parent]) {
+      const post = end.postMessage
+      end.postMessage = (data: any, target: string) => {
+        targets.push([data.kind ?? 'send', target])
+        post(data, target)
+      }
+    }
+    registerFrame(f.iframe, { name: 'mini', allowedOrigins: [MINI] })
+    exposeFrame({ allowedOrigins: [APP], window: f.child as unknown as globalThis.Window })
+    await run('webview.snapshot')
+    await run('webview.send', { type: 'theme' })
+    expect(targets.filter(([, target]) => target === '*').every(([kind]) => kind === 'probe')).toBe(true)
+
+    entryNamed('mini').origin = undefined
+    const channel = entryNamed('mini').channel
+    const count = targets.length
+    expect(() => channel.send({ secret: 1 })).toThrow(/origin is unknown/)
+    expect(() => channel.call({ op: 'fill', nonce: 'n', token: 't', allowed: [] })).toThrow(/origin is unknown/)
+    expect(targets.length).toBe(count)
+  })
+
+  test('a hello from a disallowed origin only records that origin', async () => {
+    const f = connect()
+    await run('webview.snapshot')
+    const entry = entryNamed('mini')
+    const { token, url, loaded } = entry
+    const reply = run('webview.waitFor', 'late', { timeoutMs: 1000 })
+    reply.catch(() => {})
+    await Promise.resolve()
+    await Promise.resolve()
+    expect(entry.pending.size).toBe(1)
+
+    f.childSays({ __agentBridge: 1, kind: 'hello', doc: 'evil', url: 'https://evil.example.net/x' }, 'https://evil.example.net')
+    await new Promise((r) => setTimeout(r, 0))
+    await new Promise((r) => setTimeout(r, 0))
+    expect(entry).toMatchObject({ origin: 'https://evil.example.net', handshake: false, token, url, loaded })
+    expect(entry.pending.size).toBe(1)
+  })
+
+  test('the framed URL is sent only after init', async () => {
+    const f = frame()
+    const got: any[] = []
+    f.parent.addEventListener('message', (e: any) => got.push(e.data))
+    exposeFrame({ allowedOrigins: [APP], window: f.child as unknown as globalThis.Window })
+    await tick()
+    expect(got.map((m) => m.kind)).toEqual(['hello'])
+    expect(JSON.stringify(got)).not.toContain(`${MINI}/app`)
+    registerFrame(f.iframe, { name: 'mini', allowedOrigins: [MINI] })
+    await run('webview.snapshot')
+    expect(got.find((m) => m.kind === 'state')).toMatchObject({ url: `${MINI}/app` })
+    expect((await run('webview.url')).url).toBe(`${MINI}/app`)
+  })
+
+  test('a secret filled into the frame is not in the message log', async () => {
+    connect()
+    await run('webview.fill', 'One-time code', 'ZX-90871')
+    expect(JSON.stringify(await run('webview.messages'))).not.toContain('ZX-90871')
+  })
+
+  test('webview.snapshot takes max and viewport, with or without a name', async () => {
+    connect()
+    for (const args of [[{ max: 1 }], ['mini', { max: 1 }]]) {
+      const snapshot = await run('webview.snapshot', ...args)
+      expect(snapshot.elements).toHaveLength(1)
+      expect(snapshot.truncated).toBe(true)
+    }
+    // happy-dom has no layout, so nothing is on screen.
+    expect((await run('webview.snapshot', { viewport: true })).elements).toEqual([])
+  })
+
   test('unregistering removes it', async () => {
     const f = connect()
     f.unregister()
@@ -246,6 +346,6 @@ describe('iframe channel', () => {
 test('the production stub does nothing', async () => {
   expect(noop.webviewTools()).toEqual({})
   expect(noop.exposeFrame({ allowedOrigins: [APP] })()).toBeUndefined()
-  expect(noop.registerFrame({} as HTMLIFrameElement, { name: 'a' })()).toBeUndefined()
+  expect(noop.registerFrame({} as HTMLIFrameElement, { name: 'a', allowedOrigins: [APP] })()).toBeUndefined()
   expect((await noop.createDom().snapshot()).elements).toEqual([])
 })

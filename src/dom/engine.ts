@@ -27,22 +27,40 @@ export type DomElement = {
 type Found = { info: DomElement; el: any; hasText: boolean } // oxlint-disable-line no-explicit-any
 export type DomTarget =
   | string
-  | { testID?: string; label?: string; placeholder?: string; text?: string; role?: string; ref?: string; index?: number }
+  | {
+      testID?: string
+      label?: string
+      placeholder?: string
+      text?: string
+      role?: string
+      ref?: string
+      selector?: string
+      index?: number
+    }
 
 type Info = DomElement
 type Target = DomTarget
 type RefStore = { next: number; byRef: Map<string, any>; byElement: WeakMap<object, string> } // oxlint-disable-line no-explicit-any
 
 export type DomPressOptions = { force?: boolean; index?: number }
-export type DomFillOptions = { submit?: boolean; index?: number }
+export type DomFillOptions = { submit?: boolean; force?: boolean; index?: number }
+export type DomSnapshotOptions = {
+  /** Keeps refs from repeating across documents. */
+  firstRef?: number
+  /** At most this many elements; `truncated` says some were left out. */
+  max?: number
+  /** Only what is on screen now. */
+  viewport?: boolean
+}
 export type DomScrollOptions = { dx?: number; dy?: number; index?: number }
 export type DomWaitOptions = { gone?: boolean; timeoutMs?: number }
 export type DomSettled = { ms: number; capped: boolean }
 
 /** Read and drive one window. Every method rejects with a message written for an agent. */
 export type Dom = {
-  /** `firstRef` keeps refs from repeating across documents. */
-  snapshot: (options?: { firstRef?: number }) => Promise<{ url: string; title: string; elements: DomElement[] }>
+  snapshot: (
+    options?: DomSnapshotOptions,
+  ) => Promise<{ url: string; title: string; elements: DomElement[]; truncated?: true }>
   press: (target: DomTarget, options?: DomPressOptions) => Promise<{ element: DomElement; settled: DomSettled }>
   fill: (
     target: DomTarget,
@@ -67,7 +85,7 @@ export function createDom(
   const BUTTON_ROLES = ['button', 'link', 'menuitem', 'tab', 'checkbox', 'switch', 'radio', 'option', 'menuitemcheckbox', 'menuitemradio']
   const INPUT_ROLES = ['textbox', 'searchbox', 'combobox']
   const PUSH_INPUTS = ['button', 'submit', 'reset', 'image']
-  const TARGET_KEYS = ['testID', 'label', 'placeholder', 'text', 'role', 'ref', 'index']
+  const TARGET_KEYS = ['testID', 'label', 'placeholder', 'text', 'role', 'ref', 'selector', 'index']
 
   const norm = (s: string | null | undefined) => (s || '').replace(/\s+/g, ' ').trim()
   const attr = (el: any, name: string) => el.getAttribute(name) as string | null // oxlint-disable-line no-explicit-any
@@ -80,6 +98,26 @@ export function createDom(
     } catch {
       return false
     }
+  }
+
+  // Why a user couldn't use it, from it or anything around it.
+  const blocked = (el: any): 'hidden' | 'inert' | null => { // oxlint-disable-line no-explicit-any
+    for (let at = el; at; ) {
+      if (isHidden(at)) return 'hidden'
+      if (at.hasAttribute('inert')) return 'inert'
+      at = at.parentElement || at.getRootNode?.().host || at.ownerDocument?.defaultView?.frameElement
+    }
+    return null
+  }
+
+  const onScreen = (el: any): boolean => { // oxlint-disable-line no-explicit-any
+    for (let at = el; at; at = at.ownerDocument?.defaultView?.frameElement) {
+      const view = at.ownerDocument?.defaultView || win
+      const r = at.getBoundingClientRect()
+      if (!(r.width > 0 && r.height > 0 && r.right > 0 && r.bottom > 0 && r.left < view.innerWidth && r.top < view.innerHeight))
+        return false
+    }
+    return true
   }
 
   const testIdOf = (el: any) => { // oxlint-disable-line no-explicit-any
@@ -230,11 +268,11 @@ export function createDom(
 
   // Every element an agent can see or act on, in document order: open shadow
   // roots and same-origin iframes included.
-  const collect = (): Found[] => {
+  const collect = (withHidden = false): Found[] => {
     const out: Found[] = []
-    const visit = (root: any, inButton: boolean, frame?: string) => { // oxlint-disable-line no-explicit-any
+    const visit = (root: any, inButton: boolean, frame?: string, inHeading = false) => { // oxlint-disable-line no-explicit-any
       for (const el of Array.from(root.children as ArrayLike<any>)) { // oxlint-disable-line no-explicit-any
-        if (SKIP.includes(el.tagName) || isHidden(el)) continue
+        if (SKIP.includes(el.tagName) || (!withHidden && isHidden(el))) continue
         const tag = el.tagName as string
         if (tag === 'IFRAME' || tag === 'FRAME') {
           let inner: any = null // oxlint-disable-line no-explicit-any
@@ -257,6 +295,8 @@ export function createDom(
         const kind = kindOf(el)
         const consumedInline = consumed.has(el)
         let pushed = false
+        let heading = false
+        const isHeading = !kind && (/^H[1-6]$/.test(tag) || attr(el, 'role') === 'heading')
         if (kind) {
           const text =
             kind === 'button'
@@ -266,7 +306,18 @@ export function createDom(
               : undefined
           out.push({ info: describeEl(el, kind, text || undefined, frame), el, hasText: !!text })
           pushed = true
-        } else if (!inButton && !consumedInline && ownText(el)) {
+        } else if (tag === 'IMG' && !inButton) {
+          const info = describeEl(el, 'image', undefined, frame)
+          const label = attr(el, 'aria-label') || norm(attr(el, 'alt'))
+          if (label) info.label = label
+          out.push({ info, el, hasText: false })
+          pushed = true
+        } else if (isHeading && !inButton && norm(el.textContent)) {
+          const info = describeEl(el, 'text', norm(el.textContent), frame)
+          info.role = 'heading'
+          out.push({ info, el, hasText: true })
+          pushed = heading = true
+        } else if (!inButton && !inHeading && !consumedInline && ownText(el)) {
           const text = textOf(el, true)
           if (text) {
             out.push({ info: describeEl(el, 'text', text, frame), el, hasText: true })
@@ -279,8 +330,8 @@ export function createDom(
         // A select's options are part of it, not text of their own.
         if (tag === 'SELECT') continue
         const below = inButton || kind === 'button'
-        if (el.shadowRoot) visit(el.shadowRoot, below, frame)
-        visit(el, below, frame)
+        if (el.shadowRoot) visit(el.shadowRoot, below, frame, inHeading || heading)
+        visit(el, below, frame, inHeading || heading)
       }
     }
     visit(doc.documentElement, false)
@@ -336,7 +387,22 @@ export function createDom(
 
   // Same order as screen.*: testID, label, placeholder, text (exact, then
   // substring), then role. A view that is only an aria-label matches last.
-  const match = (found: Found[], target: Target): Found[] => {
+  // Elements a selector names that the list leaves out, such as a plain scroll container.
+  const bySelector = (found: Found[], selector: string, withHidden: boolean): Found[] => {
+    let all: any[] // oxlint-disable-line no-explicit-any
+    try {
+      all = Array.from(doc.querySelectorAll(selector))
+    } catch {
+      throw new Error(`Bad selector: ${JSON.stringify(selector)} is not a CSS selector`)
+    }
+    const listed = found.filter((f) => f.el.matches(selector))
+    if (listed.length) return listed
+    return all
+      .filter((el) => withHidden || blocked(el) !== 'hidden')
+      .map((el) => ({ info: describeEl(el, kindOf(el) || 'view', undefined), el, hasText: false }))
+  }
+
+  const match = (found: Found[], target: Target, withHidden = false): Found[] => {
     if (typeof target !== 'string') {
       if (target === null || typeof target !== 'object' || Array.isArray(target))
         throw new Error(`A target is a string or an object with ${TARGET_KEYS.join(', ')}; got ${JSON.stringify(target)}`)
@@ -349,6 +415,7 @@ export function createDom(
     if (el) return found.filter((f) => f.el === el)
     // A string shaped like a ref may still be a testID or text.
     if (ref !== undefined && typeof target !== 'string') return []
+    const selector = typeof target === 'string' ? undefined : target.selector
     const labelOnly = (f: Found) =>
       f.info.kind === 'view' && !f.info.testID && !f.info.text && !f.info.placeholder
     type Test = (i: Info) => boolean
@@ -375,8 +442,11 @@ export function createDom(
           ? [fields]
           : [(i) => fields(i) && i.text === text, (i) => fields(i) && !!i.text && i.text.includes(text)]
     }
-    const usable = found.filter((f) => f.info.kind !== 'iframe')
-    for (const pool of [usable.filter((f) => !labelOnly(f)), usable.filter(labelOnly)])
+    const usable = (selector === undefined ? found : bySelector(found, selector, withHidden)).filter(
+      (f) => f.info.kind !== 'iframe',
+    )
+    const pools = selector === undefined ? [usable.filter((f) => !labelOnly(f)), usable.filter(labelOnly)] : [usable]
+    for (const pool of pools)
       for (const test of tests) {
         const matches = pool.filter((f) => test(f.info))
         if (matches.length) return matches
@@ -390,9 +460,16 @@ export function createDom(
     return shown.length ? shown.join('; ') : 'nothing'
   }
 
-  const resolve = (target: Target, prefer: (f: Found) => boolean, index: number | undefined): Found => {
+  const resolve = (
+    target: Target,
+    prefer: (f: Found) => boolean,
+    index: number | undefined,
+    force?: boolean,
+  ): Found => {
     const found = collect()
     let matches = match(found, target)
+    // Looked for among the hidden only to say so, or with force.
+    if (!matches.length) matches = match(collect(true), target, true)
     const ref = refIn(target)
     if (!matches.length && ref !== undefined) throw stale(ref)
     if (!matches.length)
@@ -496,13 +573,29 @@ export function createDom(
     } else el.textContent = text
   }
 
+  const refuseBlocked = (found: Found, force: boolean | undefined) => {
+    const why = force ? null : blocked(found.el)
+    if (why) throw new Error(`${describe(found.info)} is ${why}; pass {"force":true} to use it anyway`)
+  }
+
   const snapshot: Dom['snapshot'] = async (options = {}) => {
-    const elements = takeRefs(collect(), options.firstRef)
-    return { url: String(win.location.href), title: String(doc.title || ''), elements }
+    const { max } = options
+    if (max !== undefined && !(Number.isInteger(max) && max > 0)) throw new Error('max is a positive whole number')
+    let found = collect()
+    if (options.viewport) found = found.filter((f) => onScreen(f.el))
+    const truncated = max !== undefined && found.length > max
+    const elements = takeRefs(truncated ? found.slice(0, max) : found, options.firstRef)
+    return {
+      url: String(win.location.href),
+      title: String(doc.title || ''),
+      elements,
+      ...(truncated ? { truncated } : {}),
+    }
   }
 
   const press: Dom['press'] = async (target, options = {}) => {
-    const found = resolve(target, (f) => f.info.kind === 'button', options.index)
+    const found = resolve(target, (f) => f.info.kind === 'button', options.index, options.force)
+    refuseBlocked(found, options.force)
     if (found.info.disabled && !options.force)
       throw new Error(`${describe(found.info)} is disabled; pass {"force":true} to press it anyway`)
     const element = withRef(found)
@@ -512,9 +605,10 @@ export function createDom(
   }
 
   const fill: Dom['fill'] = async (target, value, options = {}) => {
-    const found = resolve(target, (f) => f.info.kind === 'input', options.index)
+    const found = resolve(target, (f) => f.info.kind === 'input', options.index, options.force)
     if (found.info.kind !== 'input')
       throw new Error(`${describe(found.info)} is not an input; webview.press it instead`)
+    refuseBlocked(found, options.force)
     if (found.info.editable === false) throw new Error(`${describe(found.info)} is not editable`)
     let text = String(value)
     const el = found.el
@@ -544,7 +638,7 @@ export function createDom(
       if (!down.defaultPrevented && el.form && typeof el.form.requestSubmit === 'function') el.form.requestSubmit()
     }
     const settled = await settle()
-    const after = collect().find((f) => f.el === el)
+    const after = collect(options.force).find((f) => f.el === el)
     return { filled: secret ? '[redacted]' : text, element: withRef(after || found), settled }
   }
 

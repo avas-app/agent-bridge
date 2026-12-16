@@ -12,6 +12,7 @@ export type {
   DomPressOptions,
   DomScrollOptions,
   DomSettled,
+  DomSnapshotOptions,
   DomTarget,
   DomWaitOptions,
 } from './engine'
