@@ -47,14 +47,13 @@ ${(entry.gateComment ?? [
   .map((line) => `// ${line}`)
   .join('\n')}
 // Reading NODE_ENV throws where nothing defines it or \`process\`. A define leaves a plain string here.
-let unknown = false
+// The value is used, so tree-shaking can't delete the read.
+let unreadable = true
 try {
-  process.env.NODE_ENV
-} catch {
-  unknown = true
-}
+  unreadable = process.env.NODE_ENV === null
+} catch {}
 
-if (unknown) {
+if (unreadable) {
   module.exports = require('../${noopModule(entry.module)}.cjs')
 } else if (process.env.NODE_ENV === 'production') {
   module.exports = require('../${noopModule(entry.module)}.cjs')

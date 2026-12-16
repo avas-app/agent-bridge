@@ -1,4 +1,10 @@
+import commonjs from '@rollup/plugin-commonjs'
 import { expect, test } from 'bun:test'
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { runInNewContext } from 'node:vm'
+import { rollup } from 'rollup'
 
 import { renderGate } from '../../scripts/generate-entries.mjs'
 import { appEntries, noopModule } from '../entries'
@@ -29,4 +35,33 @@ test('a gate keeps the bridge out when nothing defines NODE_ENV or process', () 
 test('a gate follows an inlined NODE_ENV on a page with no process', () => {
   expect(load(inlined('development'), undefined)).toBe(real)
   expect(load(inlined('production'), undefined)).toBe(noop)
+})
+
+/** Runs code where `process` is not declared at all, unlike `load`, where it is an undefined parameter. */
+function loadWithoutProcess(code: string): unknown {
+  const context = { module: { exports: undefined as unknown }, require: (id: string) => id }
+  runInNewContext(code, context)
+  return context.module.exports
+}
+
+test('a gate keeps the bridge out where process is undeclared', () => {
+  expect(loadWithoutProcess(gate)).toBe(noop)
+})
+
+test('a gate survives Rollup smallest tree-shaking with nothing replaced', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'gate-'))
+  try {
+    mkdirSync(join(dir, 'entries'))
+    mkdirSync(join(dir, 'core'))
+    writeFileSync(join(dir, 'entries/gate.cjs'), gate)
+    writeFileSync(join(dir, 'core/noop.cjs'), "module.exports = { is: 'noop' }")
+    writeFileSync(join(dir, 'core/index.cjs'), "module.exports = { is: 'real' }")
+    const build = await rollup({ input: join(dir, 'entries/gate.cjs'), treeshake: 'smallest', plugins: [commonjs()] })
+    const { output } = await build.generate({ format: 'cjs' })
+    const module = { exports: {} as { is?: string } }
+    runInNewContext(output[0].code, { module, exports: module.exports })
+    expect(module.exports.is).toBe('noop')
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
 })
