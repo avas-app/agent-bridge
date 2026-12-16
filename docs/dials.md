@@ -50,7 +50,10 @@ export function AgentBridge() {
 }
 ```
 
-- The outline is drawn as fixed `div`s appended to `document.body`, in CSS pixels; `dial.rects` reports `innerWidth`, `innerHeight` and `devicePixelRatio`.
+- The outline is drawn as fixed `div`s appended to `<html>`, in CSS pixels, on react-native-web too; `dial.rects` reports `innerWidth`, `innerHeight` and `devicePixelRatio`. A transform or `zoom` on `<html>` is corrected for; a rotation or skew there is not.
+- A dial in an iframe is outlined only by a `<DialsOverlay />` in the app running inside that iframe.
+- A commit can change how many hooks a component calls, which Fast Refresh can't survive. The page reloads when that error follows a Fast Refresh within 3 s (or a dial change, on a page without Fast Refresh); any other one shows as usual.
+- With the package linked from a workspace or `file:` path, set Vite's `resolve.dedupe: ['react', 'react-dom']` so it shares the app's React.
 - Vite and Next.js (webpack or Turbopack) need no plugin, Babel step or config. The React Compiler is optional; with it, use the `dial.use*` names. Production builds get the empty stub.
 - In Next.js, render `<AgentBridge />` from a client component (`'use client'`).
 - A page has no built-in screenshot, so give the panel `--screenshot-cmd`.

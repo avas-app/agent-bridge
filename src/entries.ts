@@ -8,8 +8,10 @@ export interface AppEntry {
   module: string
   /** The comment at the top of the gate, where the default one would be wrong. */
   gateComment?: string[]
-  /** Also shipped as ESM, picked by the "production" and "import" export conditions. */
+  /** Also shipped as ESM, with the "production" condition picking the stub. */
   esm?: {
+    // Picks the real ESM build. Metro asserts "import" on Expo web but not "production"; "development" skips Metro.
+    when: 'import' | 'development'
     /** Modules that need a file of their own, so a page that never imports them can drop them. */
     separate: Record<string, string>
   }
@@ -32,7 +34,7 @@ export const appEntries: AppEntry[] = [
       'For a bundler that picks the CommonJS file: a production build gets the',
       'stub. ESM bundlers use the "production" export condition instead.',
     ],
-    esm: { separate: { 'use-bridge': 'core/use-bridge' } },
+    esm: { when: 'import', separate: { 'use-bridge': 'core/use-bridge' } },
   },
   { subpath: 'expo', module: 'hosts/expo/index' },
   { subpath: 'tanstack-query', module: 'adapters/store/tanstack-query' },
@@ -44,7 +46,7 @@ export const appEntries: AppEntry[] = [
   { subpath: 'react-navigation', module: 'adapters/navigation/react-navigation' },
   { subpath: 'react-native-webview', module: 'adapters/webview/react-native-webview' },
   { subpath: 'network', module: 'adapters/network/index' },
-  { subpath: 'dials', module: 'dials/index' },
+  { subpath: 'dials', module: 'dials/index', esm: { when: 'development', separate: {} } },
   { subpath: 'realtime', module: 'adapters/realtime/index' },
   { subpath: 'ably', module: 'adapters/realtime/ably' },
   { subpath: 'socket.io', module: 'adapters/realtime/socket-io' },

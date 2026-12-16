@@ -15,6 +15,15 @@ const keepUseBridgeSeparate: NonNullable<Options['esbuildPlugins']>[number] = {
   },
 }
 
+// A page has no React Native; an empty module keeps esbuild's dynamic-require shim out of the ESM build.
+const noReactNative: NonNullable<Options['esbuildPlugins']>[number] = {
+  name: 'no-react-native',
+  setup(build) {
+    build.onResolve({ filter: /^react-native$/ }, () => ({ path: 'react-native', namespace: 'empty' }))
+    build.onLoad({ filter: /.*/, namespace: 'empty' }, () => ({ contents: 'module.exports = {}' }))
+  },
+}
+
 // dist/ mirrors src/, so an entry's output path is its module path.
 const toEntries = (modules: string[]) => Object.fromEntries(modules.map((m) => [m, `src/${m}.ts`]))
 
@@ -60,7 +69,10 @@ export default defineConfig([
     target: 'es2020',
     platform: 'browser',
     external: ['react'],
-    esbuildPlugins: [keepUseBridgeSeparate],
+    noExternal: ['react-native'],
+    // Shared chunks would make a production stub import one.
+    splitting: false,
+    esbuildPlugins: [keepUseBridgeSeparate, noReactNative],
   },
   // On the agent's machine: the client library and the CLI.
   {

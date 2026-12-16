@@ -1,8 +1,6 @@
 import { defineConfig } from 'vite'
 
-// Only needed because the package is linked from this repo (`file:../..`): an installed copy
-// is pre-bundled and shares the app's React without it.
 export default defineConfig({
+  // The package is linked from this repo (`file:../..`), so it would otherwise load the repo's own React.
   resolve: { dedupe: ['react', 'react-dom'] },
-  optimizeDeps: { include: ['@avasapp/agent-bridge/dials'] },
 })

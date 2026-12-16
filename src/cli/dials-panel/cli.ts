@@ -7,7 +7,8 @@ import WebSocket from 'ws'
 
 import type { AgentBridge } from '../client/index'
 import { metroHost } from '../client/discover'
-import { sessionRequest } from '../session/client'
+import { openSessionLink, sessionRequest } from '../session/client'
+import type { SessionResponse } from '../session/protocol'
 import { startSession } from '../session/cli'
 import { type SessionState, inProject, listSessions, projectRoot } from '../session/state'
 import {
@@ -298,7 +299,7 @@ export async function dialsCommand(
         const sessions = listSessions().filter((s) => inProject(s.project, project))
         // Metro's reload never reaches a web page, so a page is told over the bridge.
         const pages = sessions.filter((s) => s.device.platform === 'web')
-        for (const page of pages) await reloadPage(page)
+        await Promise.all(pages.map(reloadPage))
         const app = sessions.find((s) => s.device.platform !== 'web')
         if (app || !pages.length || flags.metro) {
           const host = metroHost(flags.metro ?? app?.metro)
@@ -357,11 +358,24 @@ export function panelKey(project: string, rotate = false): string {
   return key
 }
 
+const PAGE_RELOAD_MS = 3000
+
 async function reloadPage(session: SessionState): Promise<void> {
-  const res = await sessionRequest(session, { op: 'call', tool: 'app.reload', args: [] }).catch((error: Error) => ({ error: error.message, result: undefined }))
+  const name = session.device.name
+  const link = openSessionLink(session)
+  let timer: ReturnType<typeof setTimeout> | undefined
+  const late = new Promise<SessionResponse>((done) => {
+    timer = setTimeout(() => done({ id: 0, error: `no answer in ${PAGE_RELOAD_MS / 1000} s` }), PAGE_RELOAD_MS)
+  })
+  const reply = link.then((l) => l.request({ op: 'call', tool: 'app.reload', args: [] }))
+  const res = await Promise.race([reply, late]).catch((e: Error): SessionResponse => ({ id: 0, error: e.message }))
+  clearTimeout(timer)
+  link.then((l) => l.close(), () => {})
   const error = res.error ?? (res.result && !res.result.ok ? res.result.error : undefined)
-  if (error) console.error(`Couldn't reload the page "${session.device.name}" (${error}); reload it yourself.`)
-  else console.log(`Reloaded the page "${session.device.name}".`)
+  // A page that dropped the connection by reloading did what was asked; one already gone has nothing to reload.
+  const gone = !!error && (res.linkLost || /is gone|not connected/.test(error))
+  if (!error || (!gone && /reload|disconnected/i.test(error))) console.log(`Reloaded the page "${name}".`)
+  else console.error(`Skipped the page "${name}" (${error}); reload it yourself if it is still open.`)
 }
 
 /** Asks Metro to reload every connected app, like pressing r in its terminal. */

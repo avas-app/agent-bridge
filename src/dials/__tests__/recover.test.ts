@@ -33,7 +33,7 @@ test('a hook-count error through the global handler reloads once and is not pass
   const reload = mock(() => {})
   const { e, calls, handler } = env()
   const c = settled()
-  expect(installRefreshRecovery(e, reload, c.clock)).toBe(true)
+  expect(installRefreshRecovery(e, reload, c.clock)).toBeInstanceOf(Function)
   c.later()
   handler()(hooks, true)
   handler()(hooks, true)
@@ -58,7 +58,7 @@ test('other errors pass through untouched and install is once-only', async () =>
   const reload = mock(() => {})
   const { e, calls, handler } = env()
   installRefreshRecovery(e, reload)
-  expect(installRefreshRecovery(e, reload)).toBe(false)
+  expect(installRefreshRecovery(e, reload)).toBeUndefined()
   const other = new Error('boom')
   handler()(other, false)
   e.console.error(other)
@@ -68,7 +68,7 @@ test('other errors pass through untouched and install is once-only', async () =>
 })
 
 test('does nothing without ErrorUtils', () => {
-  expect(installRefreshRecovery({}, () => {})).toBe(false)
+  expect(installRefreshRecovery({}, () => {})).toBeUndefined()
 })
 
 test('a hook-count error right after start is shown, not reloaded, so a real hook bug cannot loop', async () => {

@@ -47,25 +47,46 @@ for (const gate of readdirSync('dist/entries')) {
   }
 }
 
-// The web entry also ships as ESM, picked by the "production" and "import" export conditions.
-{
+// Entries shipped as ESM too: the stub a production page gets must stand alone and export everything.
+const { loadEntries } = await import('./generate-entries.mjs')
+const { appEntries, noopModule } = await loadEntries()
+for (const { module } of appEntries.filter((e) => e.esm)) {
   const esmExports = (text) => {
     const block = text.match(/export \{([\s\S]*?)\};?\s*$/)
-    return block ? block[1].split(',').map((n) => n.trim()).filter(Boolean) : []
+    return block ? block[1].split(',').map((n) => n.trim().split(/\s+as\s+/).pop()).filter(Boolean) : []
   }
-  const [noopEsm, realEsm] = ['dist/hosts/web/noop.js', 'dist/hosts/web/index.js']
+  const [noopEsm, realEsm] = [`dist/${noopModule(module)}.js`, `dist/${module}.js`]
   if (!existsSync(noopEsm) || !existsSync(realEsm)) {
-    problems.push(`web: ${existsSync(noopEsm) ? realEsm : noopEsm} is missing`)
-  } else {
-    const noopText = readFileSync(noopEsm, 'utf8')
-    if (/^\s*import[\s{"']/m.test(noopText)) problems.push(`web: ${noopEsm} imports another module`)
-    for (const marker of [MARKER, DIALS_MARKER])
-      if (noopText.includes(marker)) problems.push(`web: ${noopEsm} contains the marker ${marker}`)
-    const stubNames = esmExports(noopText)
-    for (const name of esmExports(readFileSync(realEsm, 'utf8')))
-      if (name !== 'RUNTIME_MARKER' && !stubNames.includes(name))
-        problems.push(`web: ${noopEsm} is missing export "${name}"`)
+    problems.push(`${module}: ${existsSync(noopEsm) ? realEsm : noopEsm} is missing`)
+    continue
   }
+  const noopText = readFileSync(noopEsm, 'utf8')
+  if (/^\s*import[\s{"']/m.test(noopText)) problems.push(`${module}: ${noopEsm} imports another module`)
+  for (const marker of [MARKER, DIALS_MARKER])
+    if (noopText.includes(marker)) problems.push(`${module}: ${noopEsm} contains the marker ${marker}`)
+  const stubNames = esmExports(noopText)
+  for (const name of esmExports(readFileSync(realEsm, 'utf8')))
+    if (name !== 'RUNTIME_MARKER' && name !== 'DIALS_MARKER' && !stubNames.includes(name))
+      problems.push(`${module}: ${noopEsm} is missing export "${name}"`)
+}
+
+// A page's bundler tree-shakes the ESM entries; the markers must survive that, or assert-absent passes on a dev bundle.
+for (const [entry, call, marker] of [
+  ['hosts/web/index', 'startAgentBridge', MARKER],
+  ['dials/index', 'dialTools', DIALS_MARKER],
+]) {
+  const pageBundle = await build({
+    stdin: { contents: `import { ${call} } from './dist/${entry}.js'; ${call}()`, resolveDir: process.cwd() },
+    bundle: true,
+    minify: true,
+    write: false,
+    format: 'esm',
+    platform: 'browser',
+    external: ['react', 'react-native'],
+    logLevel: 'silent',
+  })
+  if (!pageBundle.outputFiles[0].text.includes(marker))
+    problems.push(`a minified page bundle of dist/${entry}.js lost the marker ${marker}; assert-absent would pass on it`)
 }
 
 if (!readFileSync('dist/core/index.cjs', 'utf8').includes(MARKER)) {

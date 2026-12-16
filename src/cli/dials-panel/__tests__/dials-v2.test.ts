@@ -5,6 +5,8 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { createInterface } from 'node:readline'
 
+import { WebSocketServer } from 'ws'
+
 import { agentWaiting, markWaiter, readCommit, readDials, writeCommit } from '../../session/dials-store'
 import { encodeLine } from '../../session/protocol'
 import type { SessionRequest } from '../../session/protocol'
@@ -26,12 +28,14 @@ afterEach(async () => {
 const PNG = Buffer.from('fake-png').toString('base64')
 
 /** A session whose app answers the v2 dial tools; `calls` logs every tool call in order. */
-async function fakeSession(options: { capture?: boolean; oversize?: boolean; captureDelayMs?: number } = {}) {
+async function fakeSession(
+  options: { capture?: boolean; oversize?: boolean; captureDelayMs?: number; name?: string; reload?: 'hang' | 'gone' | 'reloading' } = {},
+) {
   const calls: Array<[string, unknown[]]> = []
   const saveFlags: Array<boolean | undefined> = []
   let failSet = false
   let tile = 'roomy'
-  const socket = join(dir, 'app.sock')
+  const socket = join(dir, `${options.name ?? 'app'}.sock`)
   const server: Server = createServer((conn) => {
     conn.on('error', () => {})
     createInterface({ input: conn }).on('line', (line) => {
@@ -67,7 +71,13 @@ async function fakeSession(options: { capture?: boolean; oversize?: boolean; cap
           res = ok({})
           break
         case 'app.reload':
-          res = ok(null)
+          if (options.reload === 'hang') return
+          res =
+            options.reload === 'gone'
+              ? { id: req.id, error: 'The app is gone (Page disconnected from the daemon). Reconnecting failed: no app' }
+              : options.reload === 'reloading'
+                ? { id: req.id, error: 'the app reloaded during app.reload' }
+                : ok(null)
           break
         case 'screen.capture':
           res = options.oversize ? ok({ path: '/data/shot.jpg' }) : options.capture ? ok({ base64: PNG }) : fail('needs react-native-view-shot')
@@ -322,6 +332,55 @@ describe('commit round trip', () => {
     expect(logs.join('\n')).toContain('Reloaded the page')
     expect(logs.join('\n')).not.toContain('Metro')
   })
+
+  test('commit-status done --reload handles stale, gone and reloading pages alongside an app, in parallel', async () => {
+    const metro = new WebSocketServer({ port: 0, host: '127.0.0.1' })
+    await new Promise((r) => metro.once('listening', r))
+    closers.push(() => metro.close())
+    const metroReloads: string[] = []
+    metro.on('connection', (ws) => ws.on('message', (m) => void metroReloads.push(String(m))))
+    const host = `127.0.0.1:${(metro.address() as { port: number }).port}`
+    const sessions = {
+      app: { options: {}, platform: 'ios' },
+      ok: { options: {}, platform: 'web' },
+      reloading: { options: { reload: 'reloading' as const }, platform: 'web' },
+      gone: { options: { reload: 'gone' as const }, platform: 'web' },
+      stale1: { options: { reload: 'hang' as const }, platform: 'web' },
+      stale2: { options: { reload: 'hang' as const }, platform: 'web' },
+    }
+    for (const [name, { options, platform }] of Object.entries(sessions)) {
+      const fake = await fakeSession({ ...options, name })
+      writeFileSync(
+        join(dir, `${name}.json`),
+        JSON.stringify({ ...fake.state, name, metro: host, device: { ...fake.state.device, name, platform } }),
+      )
+    }
+    writeCommit(dir, { id: 'abc123', status: 'taken', createdAt: Date.now(), values: {} } as never)
+    const saved = process.env.AGENT_BRIDGE_STATE_DIR
+    process.env.AGENT_BRIDGE_STATE_DIR = dir
+    const logs: string[] = []
+    const { log, error } = console
+    console.log = console.error = (m: string) => void logs.push(m)
+    const started = Date.now()
+    try {
+      await dialsCommand('commit-status', ['done'], { reload: true }, async () => {}, dir)
+    } finally {
+      Object.assign(console, { log, error })
+      if (saved === undefined) delete process.env.AGENT_BRIDGE_STATE_DIR
+      else process.env.AGENT_BRIDGE_STATE_DIR = saved
+    }
+    // Two pages that never answer cost one short timeout, not one each.
+    expect(Date.now() - started).toBeLessThan(5500)
+    const out = logs.join('\n')
+    expect(out).toContain('Reloaded the page "ok"')
+    expect(out).toContain('Reloaded the page "reloading"')
+    expect(out).toContain('Skipped the page "gone"')
+    expect(out).toContain('Skipped the page "stale1"')
+    expect(out).toContain('Skipped the page "stale2"')
+    expect(out).toContain('Reloaded the app through Metro')
+    await new Promise((r) => setTimeout(r, 100))
+    expect(metroReloads).toHaveLength(1)
+  }, 30_000)
 
   test('commit-status rejects a bad status and a missing commit', async () => {
     await expect(dialsCommand('commit-status', ['nope'], {}, async () => {}, dir)).rejects.toThrow('Usage')
