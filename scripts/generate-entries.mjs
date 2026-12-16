@@ -22,9 +22,12 @@ export function render(pkg, { appEntries, nodeEntries, noopModule, gateName }) {
     const gate = `./dist/entries/${gateName(entry)}.cjs`
     exports[key(entry.subpath)] = {
       types: `./dist/${entry.module}.d.cts`,
-      // A React Native entry also shipped as ESM keeps Metro on the gate.
-      ...(entry.esm?.when === 'development' && { 'react-native': gate }),
-      ...(entry.esm && { production: `./dist/${noopModule(entry.module)}.js`, [entry.esm.when]: `./dist/${entry.module}.js` }),
+      // Metro asserts "import" but never "production", so only "development" may pick the real ESM build.
+      ...(entry.esm && {
+        'react-native': gate,
+        production: `./dist/${noopModule(entry.module)}.js`,
+        development: `./dist/${entry.module}.js`,
+      }),
       default: gate,
     }
   }
@@ -43,7 +46,16 @@ ${(entry.gateComment ?? [
 ])
   .map((line) => `// ${line}`)
   .join('\n')}
-if (process.env.NODE_ENV === 'production') {
+// Reading NODE_ENV throws where nothing defines it or \`process\`. A define leaves a plain string here.
+// The value is used, so tree-shaking can't delete the read.
+let unreadable = true
+try {
+  unreadable = process.env.NODE_ENV === null
+} catch {}
+
+if (unreadable) {
+  module.exports = require('../${noopModule(entry.module)}.cjs')
+} else if (process.env.NODE_ENV === 'production') {
   module.exports = require('../${noopModule(entry.module)}.cjs')
 } else {
   module.exports = require('../${entry.module}.cjs')
