@@ -9,6 +9,9 @@
 | `@avasapp/agent-bridge/react-native-mmkv` | `mmkv.list` `keys` `get` `set` `delete` `restore` | your MMKV instances |
 | `@avasapp/agent-bridge/async-storage` | `asyncStorage.list` `get` `set` `delete` `restore` | your AsyncStorage |
 | `@avasapp/agent-bridge/secure-store` | `secureStore.list` `get` `set` `delete` `restore` | `expo-secure-store` and the keys your app uses |
+| `@avasapp/agent-bridge/web-storage` | `localStorage.list` `get` `set` `delete` `restore`, and the same for `sessionStorage.*` | a page's `localStorage` / `sessionStorage` |
+| `@avasapp/agent-bridge/storage` | `<name>.list` `get` `set` `delete` `restore` | `createStorageTools`, for [your own storage](#your-own-storage-or-store) |
+| `@avasapp/agent-bridge/store` | `<name>.get` `set` `commit` `restore` | `createStoreTools`, for [your own store](#your-own-storage-or-store) |
 | `@avasapp/agent-bridge/expo-router` | `router.navigate` `push` `replace` `back` `dismiss` `dismissAll` `current` | `router` and `useNavigationContainerRef()` from expo-router |
 | `@avasapp/agent-bridge/react-navigation` | `nav.navigate` `push` `replace` `popTo` `back` `popToTop` `current` | your container ref (`createNavigationContainerRef()`), for apps on `@react-navigation/native` without expo-router |
 | `@avasapp/agent-bridge/history-router` | `nav.navigate` `back` `current` | nothing: the History API, see [Web routers](#web-routers) |
@@ -19,8 +22,12 @@
 | `@avasapp/agent-bridge/network` | `net.log` `entry` `waitFor` `mock` `mockFromLog` `mocks` `unmock` `strict` `clear` `restore` | nothing: patches `fetch` and `XMLHttpRequest` in dev |
 | `@avasapp/agent-bridge/ably` | `realtime.channels` `log` `emit` `mute` `unmute` `connection` `restore` | your Ably `Realtime` client, see [Realtime](realtime.md) |
 | `@avasapp/agent-bridge/socket.io` | `realtime.channels` `log` `emit` `mute` `unmute` `connection` `restore` | your socket.io `Socket` |
+| `@avasapp/agent-bridge/websocket` | `realtime.channels` `log` `emit` `mute` `unmute` `connection` `restore` | your `WebSocket`, see [Realtime](realtime.md#websocket-and-eventsource) |
+| `@avasapp/agent-bridge/eventsource` | `realtime.channels` `log` `emit` `mute` `unmute` `connection` `restore` | your `EventSource` |
 | `@avasapp/agent-bridge/device` | `device.openUrl` `appState` `offline` `notification` `setTime` `sms` `restore` | see [Device events](device-events.md) |
 | `@avasapp/agent-bridge/realtime` | `realtime.channels` `log` `emit` `mute` `unmute` `restore` | two lines in your own subscribe function |
+
+<!-- agent:start -->
 
 ## Where each adapter works
 
@@ -35,7 +42,9 @@ its own tools the same way with `requires` from the package root.
 | --- | --- | --- | --- |
 | `tanstack-query`, `zustand`, `redux`, `jotai` | yes | yes | yes |
 | `async-storage` | yes | yes | yes (pass a web storage) |
-| `network`, `realtime`, `ably`, `socket.io` | yes | yes | yes |
+| `storage`, `store` | yes | yes | yes |
+| `web-storage` | no | yes | yes |
+| `network`, `realtime`, `ably`, `socket.io`, `websocket`, `eventsource` | yes | yes | yes |
 | `device.offline`, `device.setTime`, `device.restore` | yes | yes | yes (`offline` with NetInfo needs React Native) |
 | `history-router`, `next-router`, `react-router` | no | yes (not `next-router`) | yes |
 | `device.openUrl`, `device.appState` | yes | yes | no |
@@ -45,6 +54,57 @@ its own tools the same way with `requires` from the package root.
 | `react-native-webview` | yes | no WebViews yet | no WebViews yet |
 | `expo-router` | yes | yes | no |
 | `react-navigation` | yes | yes | no |
+
+## Your own storage or store
+
+`createStorageTools` takes any storage that holds strings under keys. `read`, `write`, `remove` and `keys` may be async.
+
+```ts
+import { createStorageTools } from '@avasapp/agent-bridge/storage'
+
+const cache = new Map<string, string>()
+
+// cache.list, cache.get, cache.set, cache.delete, cache.restore
+const cacheTools = createStorageTools({
+  name: 'cache',
+  keys: () => [...cache.keys()],
+  read: (key) => cache.get(key),
+  write: (key, value) => cache.set(key, value),
+  remove: (key) => cache.delete(key),
+  redact: ['token'],
+})
+
+// in AgentBridge: tools: { ...cacheTools }
+```
+
+`redact` names the keys that hold secrets (a list, a function of the key, or `true` for all): they print as `[redacted, N chars]`, and `get` shows one with `{full:true}`.<!-- agent:skip:start --> Restore works like `asyncStorage.restore` below.<!-- agent:skip:end -->
+
+Give each storage its own name: one name is one backend. Tools rebuilt under a name share its pending changes, and every tool, `restore` included, calls through the functions of the newest build, so a value captured at render is fine. Pass `target` (the object behind `read` and `write`, e.g. an MMKV instance) so a swapped storage is noticed; without it the name is trusted to mean one storage, and two storages under it are not told apart.
+
+A build with another `target` (none counts as one) is taken as is while nothing is pending, e.g. after a Fast Refresh re-runs `new MMKV()`. With changes pending, the name's tools throw `<name> now points at another storage while N change(s) are pending; run <name>.restore or bridge.restore first, or reload`, and nothing is written to the new storage. `restore` then drops the undo and returns `{restored: 0, skipped, reason, dropped: true}`; running it again cannot bring those values back. A key still being written when `restore` runs stays pending: run it again.
+
+`createStoreTools` takes any store with a whole state to read and replace:
+
+```ts
+import { createStoreTools } from '@avasapp/agent-bridge/store'
+
+// cart.get, cart.set, cart.commit, cart.restore
+const cartTools = createStoreTools({
+  name: 'cart',
+  get: () => cartStore.state,
+  set: (state) => cartStore.replace(state),
+  redact: ['token'],
+})
+```
+
+Name each store: `name` defaults to `store`, which is also the zustand adapter's prefix. One name is one backend, and `target` and Fast Refresh work as they do for storage (the dropped result is `{restored: [], skipped, reason, dropped: true}`). `get` and `set` come from the newest build, so a React state store can pass the value from the render. `set` must replace the state, not merge into it, so restore can remove a key the agent added. `cart.set` shallow-merges an object into the state (any other value replaces it), and each key is restored on its own: one the app changed after the agent is left alone and returned as `{restored, skipped}`. Pass `subscribe` for a store that only loads once something subscribes.
+
+## Web storage
+
+`localStorageTools()` and `sessionStorageTools()` from `@avasapp/agent-bridge/web-storage` work on the page's storage; `{ redact: ['token'] }` hides secrets as above. Where reading the storage throws (some privacy modes) they warn once and are off. If access is lost after a change, `restore` drops the undo and returns `{restored: 0, skipped, reason, dropped: true}`.
+
+<!-- agent:skip:start -->
+## Details
 
 **Redux and Jotai.** They have their own prefixes (`redux.*`, `jotai.*`), so mounting them next to `storeTools` never clashes with `store.*`, and each has its own snapshot and `restore`. Both snapshot on the agent's first change (`redux.set`/`redux.dispatch`, `jotai.set`), `bridge.restore` puts it back, `*.commit` drops a snapshot, and `bridge.pending` shows what a restore would change. `redact` is by slice or atom name: `{ auth: ['token', 'user.phone'] }`, `{ session: true }` for a whole slice or atom, or a hook `(name, path, value)` that is also called for the whole value with path `''`.
 
@@ -84,6 +144,8 @@ A pin keeps seeded data in place through refetches until you unpin it. `net.mock
 ```ts
 // in AgentBridge: tools: { ...routerTools(router, { navigation }), 'modal.close': () => modalStore.getState().closeTop() }
 ```
+
+<!-- agent:skip:end -->
 
 ## Web routers
 
@@ -136,3 +198,5 @@ const tools = createNavTools({
   subscribe: (listener) => app.onRouteChange(listener), // returns an unsubscribe
 })
 ```
+
+<!-- agent:end -->

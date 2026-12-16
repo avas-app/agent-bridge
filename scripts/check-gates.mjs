@@ -8,6 +8,8 @@ import { createRequire } from 'node:module'
 
 import { build } from 'esbuild'
 
+import { loadsModule } from './esm-loads.mjs'
+
 const MARKER = '@avasapp/agent-bridge/runtime'
 const DIALS_MARKER = '@avasapp/agent-bridge/dials'
 const require = createRequire(import.meta.url)
@@ -63,7 +65,7 @@ for (const gate of readdirSync('dist/entries')) {
       continue
     }
     const noopText = readFileSync(noopEsm, 'utf8')
-    if (/^\s*import[\s{"']/m.test(noopText)) problems.push(`${name}: ${noopEsm} imports another module`)
+    if (loadsModule(noopText)) problems.push(`${name}: ${noopEsm} imports another module`)
     for (const marker of [MARKER, DIALS_MARKER])
       if (noopText.includes(marker)) problems.push(`${name}: ${noopEsm} contains the marker ${marker}`)
     const stubNames = esmExports(noopText)
@@ -73,29 +75,34 @@ for (const gate of readdirSync('dist/entries')) {
   }
 }
 
-// A page's bundler tree-shakes the ESM entries; the markers must survive that, or assert-absent passes on a dev bundle.
-for (const [entry, call, marker] of [
-  ['hosts/web/index', 'startAgentBridge', MARKER],
-  ['dials/index', 'dialTools', DIALS_MARKER],
-]) {
-  const pageBundle = await build({
-    stdin: { contents: `import { ${call} } from './dist/${entry}.js'; ${call}()`, resolveDir: process.cwd() },
-    bundle: true,
-    minify: true,
-    write: false,
-    format: 'esm',
-    platform: 'browser',
-    external: ['react', 'react-native'],
-    logLevel: 'silent',
-  })
-  if (!pageBundle.outputFiles[0].text.includes(marker))
-    problems.push(`a minified page bundle of dist/${entry}.js lost the marker ${marker}; assert-absent would pass on it`)
-}
-
 if (!readFileSync('dist/core/index.cjs', 'utf8').includes(MARKER)) {
   problems.push(
     'dist/core/index.cjs lost the runtime marker; assert-absent would pass on anything',
   )
+}
+
+// A page's bundler tree-shakes the ESM entries; the markers must survive that, or assert-absent passes on a dev bundle.
+// One call at a time: any of them alone has to keep it.
+for (const [file, use, marker = MARKER] of [
+  ['dist/hosts/web/index.js', ['startAgentBridge()']],
+  ['dist/dials/index.js', ['dialTools()'], DIALS_MARKER],
+  ['dist/dom/index.js', ['exposeFrame({ allowedOrigins: [] })', "registerFrame(document.body, { name: 'a' })", 'createDom()']],
+]) {
+  for (const call of use) {
+    const imported = call.slice(0, call.indexOf('('))
+    const pageBundle = await build({
+      stdin: { contents: `import { ${imported} } from './${file}'; ${call}`, resolveDir: process.cwd() },
+      bundle: true,
+      minify: true,
+      write: false,
+      format: 'esm',
+      platform: 'browser',
+      external: ['react', 'react-native'],
+      logLevel: 'silent',
+    })
+    if (!pageBundle.outputFiles[0].text.includes(marker))
+      problems.push(`a minified page bundle of ${imported} from ${file} lost the marker ${marker}; assert-absent would pass on it`)
+  }
 }
 
 if (!readFileSync('dist/dials/index.cjs', 'utf8').includes(DIALS_MARKER)) {

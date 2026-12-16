@@ -17,7 +17,8 @@ export async function bundle() {
     write: false,
     format: 'iife',
     globalName: '__agentBridgePage',
-    target: 'es2020',
+    // Old Android WebViews don't parse `?.` or `??`.
+    target: 'es2017',
     platform: 'neutral',
     minify: true,
     legalComments: 'none',

@@ -83,6 +83,10 @@ export type DeviceInfo = {
   protocol: number
   /** What the app is built with. Absent over Expo and CDP. */
   runtime?: Runtime
+  /** A web page's `location.origin`, so `--open <url>` can tell which app is its page. */
+  origin?: string
+  /** The one-time id `--open` put in the page's URL. */
+  openId?: string
   /** Same as ResultMessage.loadId. Absent from older runtimes. */
   loadId?: string
   tools: ToolInfo[]

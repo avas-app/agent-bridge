@@ -1,5 +1,7 @@
 # Dials (beta)
 
+<!-- agent:start -->
+
 Dials let you change a screen's values (a colour, a size, a theme token, a whole component) while the app runs, then write the ones you keep into the source. You tune in a web panel; a coding agent does the editing.
 
 ## Set up
@@ -84,10 +86,12 @@ function PlantName({ plant }) {
 
 - They are hooks: call them at the top of a component, not in loops or conditions.
 - Older code may use the short names (`dial.number`, `dial.enum`, ...). They still work, but the React Compiler doesn't see them as hooks and the component crashes with "Rendered fewer hooks than expected". Use the `dial.use*` names.
-- Put a dial in the component that renders the element. That component is what the panel outlines.
+- Put a dial in the component that renders the element. That component is what the panel outlines, so use the smallest one that renders it, and split a component if needed.
 - `group` names the part, `'Plant card / Name'`. The screen is found on its own, so leave it out of the group.
 - `desc: 'Space between cards in the plant list'` is one line shown under the dial's title in the panel, and the filter box matches it. Add it when the label alone doesn't say what the dial changes.
 - Put the alternatives for `dial.useVariant` in a separate file, so the others can be deleted on commit.
+- `dial.useVariant` is for whole components: its options are named with a capital letter, and anything else is treated as a plain value.
+- Values in `StyleSheet.create` move inline while a dial is tuned: `style={[styles.name, { color, fontSize: size }]}`.
 
 ## The panel
 
@@ -125,11 +129,17 @@ A commit reaches the agent one of two ways. Without either, the panel marks it a
 - Variant dials show one thumbnail per option (Capture variants).
 - Reset all, Copy values (to paste into a chat), and Commit.
 
+Run `dials wait` (or `serve --exec`) in the background: without one, a Commit just sits queued, so a tuning round is not done until the commit reaches the agent.
+
 ## Kept as is
 
 A dial you leave alone means its default is fine. A dial is **kept** when its `dial.<type>("id", …)` call is in the project's source, it is still on its default, was never changed (from the panel, `dial.set` or the CLI, and it has no saved pick), and either two newer rounds of dials have arrived since or its call first appeared two hours ago. A round is the dial calls that first appear in source within the same two minutes; opening a screen or another device doesn't start one. A dial whose call isn't found in source is kept only by Keep. The id `~seen` is reserved. Press **Keep** on a dial to keep it by hand, and **Tune again** to bring it back.
 
 Kept dials leave the main list for a collapsed **Kept as is (n)** section below it. Commit includes them: the agent writes the default back as a literal and removes the dial call, the same as for a changed dial. When and where each dial was first seen is saved in `.agent-bridge/dials.json`.
+
+## While the user tunes
+
+Do not edit the files being tuned, unless they ask; adding or removing a dial, or fixing a blocking bug, is fine. Keep about 8 live dials at most: before adding a new batch, if any dials are kept, tell the user they can commit them. Kept dials leave through Commit, so never remove a kept dial yourself.
 
 ## Outline colour
 
@@ -144,7 +154,7 @@ The brackets are `#3D7BFF` by default. The first one that is set wins:
 
 Commit opens a list of the changed and kept dials with the old and new value and the file and line. Tick the ones to keep, add a note, and send. The agent waiting on `dials wait` gets the request and the panel shows each step: sent, taken, writing, done or failed.
 
-The agent writes the ticked values into source (a token dial becomes the token reference, not the hex; a variant dial keeps the chosen component and deletes the others), removes the dial calls, then runs `agent-bridge dials clear <ids>` and `agent-bridge dials check`. `check` lists any `dial.*` call still in source.
+The agent writes the ticked values into source (a token dial becomes the token reference, not the hex; a variant dial keeps the chosen component and deletes the others), removes the dial calls, then runs `agent-bridge dials clear <ids>` and `agent-bridge dials check`. `check` lists any `dial.*` call still in source. Read `note` in the request; if `revertOthers` is true, put the unticked dials back to their original value in source. Remove the `dial.use*` calls (and any older `dial.<type>` calls) and move inline values back into `StyleSheet.create`, then restart `dials wait` if the user may commit again.
 
 ## Commands
 
@@ -152,7 +162,7 @@ The agent writes the ticked values into source (a token dial becomes the token r
 agent-bridge dials list [--json]     # dials in the app and saved picks; kept ones say why (rounds, age, manual)
 agent-bridge dials resume            # put saved picks back after a reload
 agent-bridge dials wait [--timeout <s>] [--json]   # block until Commit; exit 2 on timeout
-agent-bridge dials commit-status <writing|done|failed|cancelled> [<commit id>] [--message <text>] [--reload]   # --reload also reloads the app (through Metro, or over the bridge for a web page)
+agent-bridge dials commit-status <writing|done|failed|cancelled> [<commit id>] [--message <text>] [--reload]   # --reload also reloads the app: through Metro (a second reload can crash Expo Go; pass --metro host:port if no session is running), or over the bridge for a web page
 agent-bridge dials cancel                       # free a stuck commit; the panel has a Cancel button too
 agent-bridge dials clear [ids...]    # drop saved picks (all with no ids)
 agent-bridge dials check [--live]    # dial calls left in source
@@ -166,3 +176,5 @@ agent-bridge dials check [--live]    # dial calls left in source
 - Every link carries a key, and the panel rejects requests without it. Anyone with the link can change dials on your devices and send a commit request, so treat it like a password and do not paste it in public places.
 - The panel only changes values and sends requests. It does not edit files; the agent does.
 - `.agent-bridge/` holds the saved picks and the key. Keep it out of git.
+
+<!-- agent:end -->

@@ -1,3 +1,4 @@
+import { registerFrame, webviewTools } from '@avasapp/agent-bridge/dom'
 import { dialTools } from '@avasapp/agent-bridge/dials'
 import { historyRouterTools } from '@avasapp/agent-bridge/history-router'
 import { startAgentBridge, daemonTransport } from '@avasapp/agent-bridge/web'
@@ -24,11 +25,18 @@ function drawPng(text: string): string {
   return canvas.toDataURL('image/png')
 }
 
+// The same server under its other name is a second origin.
+const mini = document.getElementById('mini') as HTMLIFrameElement
+const other = location.hostname === 'localhost' ? '127.0.0.1' : 'localhost'
+mini.src = `${location.protocol}//${other}:${location.port}/frame.html`
+registerFrame(mini, { name: 'mini', allowedOrigins: [new URL(mini.src).origin] })
+
 startAgentBridge({
   name: 'web example',
   // Only needed when the daemon runs with --token, e.g. for a page on another host.
   transports: [daemonTransport({ token: import.meta.env.VITE_AGENT_BRIDGE_TOKEN || undefined })],
   tools: {
+    ...webviewTools(),
     ...historyRouterTools(),
     // dial.* tools, to tune the card from `agent-bridge dials serve`. An empty object in a release build.
     ...dialTools({ theme }),

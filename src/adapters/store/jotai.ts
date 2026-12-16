@@ -1,5 +1,15 @@
 import type { Tools } from '../../core/types'
-import { type NamedRedact, preview, readState, redactNamed, warnUnknownRedact } from './store-common'
+import {
+  type Entry,
+  type NamedRedact,
+  describeCells,
+  preview,
+  readState,
+  redactNamed,
+  restoreCells,
+  same,
+  warnUnknownRedact,
+} from './store-common'
 
 /** Anything with a Jotai store's shape: getDefaultStore(), createStore(), or the Provider's store. */
 export type JotaiStoreLike = {
@@ -19,21 +29,11 @@ export type JotaiToolsOptions = {
   redact?: NamedRedact
 }
 
-type Entry = { original: unknown; after: unknown }
 // Per store, keyed by atom name (Fast Refresh makes new atom objects), so tools
 // rebuilt on every render still find what the agent changed.
 const snapshots = new WeakMap<JotaiStoreLike, Map<string, Entry>>()
 
 const isWritable = (atom: JotaiAtomLike) => typeof (atom as { write?: unknown }).write === 'function'
-
-const same = (a: unknown, b: unknown) => {
-  if (Object.is(a, b)) return true
-  try {
-    return JSON.stringify(a) === JSON.stringify(b)
-  } catch {
-    return false
-  }
-}
 
 /** Read, set and restore named Jotai atoms. */
 export function jotaiTools(
@@ -137,39 +137,15 @@ export function jotaiTools(
       },
       description:
         'Undo the agent: set each atom changed with jotai.set back to its value at the first set (jotai.commit drops a snapshot), newest first. Returns their names; an atom the app changed after the agent is left alone and returned as { restored, skipped }. If an atom cannot be set back (or the write does not take), the rest are still restored and the error names it; its snapshot stays.',
-      run: async () => {
-        const done: string[] = []
-        const skipped: string[] = []
-        const failed: string[] = []
-        for (const [name, e] of [...entries].reverse()) {
-          const atom = atoms[name]
-          if (!atom) {
-            failed.push(`${name} (no atom has this name now)`)
-            continue
-          }
-          try {
-            if (!same(await store.get(atom), e.after)) {
-              entries.delete(name)
-              skipped.push(name)
-              continue
-            }
-            await store.set(atom, e.original)
-            if (!same(await store.get(atom), e.original)) {
-              failed.push(`${name} (the write did not change it back)`)
-              continue
-            }
-            entries.delete(name)
-            done.push(name)
-          } catch (err) {
-            failed.push(`${name} (${err instanceof Error ? err.message : String(err)})`)
-          }
-        }
-        if (failed.length)
-          throw new Error(
-            `Could not restore ${failed.join(', ')}. Restored: ${done.join(', ') || 'none'}. The snapshots of the failed atoms are kept.`,
-          )
-        return skipped.length ? { restored: done, skipped } : done
-      },
+      run: async () =>
+        describeCells(
+          await restoreCells(entries, (name) => {
+            const atom = atoms[name]
+            if (!atom) return 'no atom has this name now'
+            return { get: () => store.get(atom), set: (value) => store.set(atom, value) }
+          }),
+          'atoms',
+        ),
     },
   }
 }

@@ -27,6 +27,7 @@ import {
   updateCommit,
 } from '../session/dials-store'
 import type { CommitRequest } from '../session/dials-store'
+import { type OpenPage, openPage, pageOrigin } from '../web-page/page'
 import { createDialsServer, tailscaleAddress } from './server'
 
 export type DialsFlags = {
@@ -47,6 +48,8 @@ export type DialsFlags = {
   idle?: string
   'no-session'?: boolean
   exec?: string
+  open?: string
+  headed?: boolean
 }
 
 type WithBridge = (fn: (bridge: AgentBridge) => Promise<void>) => Promise<void>
@@ -115,6 +118,7 @@ export async function dialsCommand(
   withBridge: WithBridge,
   project = projectRoot(),
   start: typeof startSession = startSession,
+  open: typeof openPage = openPage,
 ): Promise<void> {
   switch (sub) {
     case 'list': {
@@ -194,8 +198,54 @@ export async function dialsCommand(
       const port = flags.port === undefined ? undefined : Number(flags.port)
       if (port !== undefined && !(Number.isInteger(port) && port >= 0 && port < 65536))
         throw new Error(`--port must be 0-65535, got "${flags.port}"`)
+      if (flags.open !== undefined) {
+        pageOrigin(flags.open)
+        const clash = (['metro', 'device', 'no-session'] as const).find((f) => flags[f])
+        if (clash) throw new Error(`--open starts its own session on the page; drop --${clash}`)
+        const running = listSessions().find((s) => inProject(s.project, project))
+        if (running)
+          throw new Error(`--open needs its own session, but "${running.name}" is running: agent-bridge session stop --name ${running.name}`)
+      } else if (flags.headed) throw new Error('--headed needs --open <url>')
       if (!agentBridgeIgnored(project))
         console.error('Warning: .agent-bridge/ is not git-ignored, so the panel key could be committed. Add `.agent-bridge/` to .gitignore.')
+      // `on`, not `once`: a second Ctrl-C during the session start must not skip stopping it.
+      let quit = () => {}
+      const stopped = new Promise<void>((resolve) => (quit = resolve))
+      const stopping = new AbortController()
+      const onSignal = () => {
+        stopping.abort()
+        quit()
+      }
+      for (const sig of STOP_SIGNALS) process.on(sig, onSignal)
+      let page: OpenPage | undefined
+      let opened: SessionState | undefined
+      let releasing = false
+      let gone: string | undefined
+      const release = async () => {
+        releasing = true
+        for (const sig of STOP_SIGNALS) process.off(sig, onSignal)
+        await page?.close()
+      }
+      if (flags.open !== undefined) {
+        try {
+          page = await open(flags.open, { headed: flags.headed, signal: stopping.signal })
+          void page.exited?.then((why) => {
+            if (releasing) return
+            gone = `The browser closed: ${why}`
+            onSignal()
+          })
+          opened = await start(
+            { transport: 'daemon', 'app-id': page.app.installId ?? page.app.deviceId, idle: flags.idle ?? '8h' },
+            { cwd: project, base: 'dials' },
+          )
+          console.error(`Opened ${flags.open}; session "${opened.name}" (${opened.device.name}) stops when the panel does.`)
+        } catch (error) {
+          await release()
+          if (gone) throw new Error(gone)
+          if (stopping.signal.aborted) return
+          throw error
+        }
+      }
       const panel = createDialsServer({
         project,
         key: panelKey(project, !!flags['new-key']),
@@ -205,16 +255,15 @@ export async function dialsCommand(
         outline: flags.outline?.trim(),
         exec: flags.exec,
       })
-      const bound = await panel.listen()
+      const bound = await panel.listen().catch(async (error: unknown) => {
+        if (opened) await sessionRequest(opened, { op: 'stop', keep: true }).catch(() => null)
+        await release()
+        throw error
+      })
       console.log(`http://${tail?.name ?? (bound.host === '0.0.0.0' ? 'localhost' : bound.host)}:${bound.port}/?key=${panel.key}`)
       console.error('Dials panel running; Ctrl-C to stop.')
-      // `on`, not `once`: a second Ctrl-C during the session start must not skip stopping it.
-      let quit = () => {}
-      const stopped = new Promise<void>((resolve) => (quit = resolve))
-      const onSignal = () => quit()
-      for (const sig of STOP_SIGNALS) process.on(sig, onSignal)
-      let starting: Promise<SessionState | undefined> = Promise.resolve(undefined)
-      if (!flags['no-session'] && !listSessions().some((s) => inProject(s.project, project)))
+      let starting: Promise<SessionState | undefined> = Promise.resolve(opened)
+      if (!flags.open && !flags['no-session'] && !listSessions().some((s) => inProject(s.project, project)))
         starting = start(
           { metro: flags.metro, device: flags.device, idle: flags.idle ?? '8h' },
           { cwd: project, base: 'dials' },
@@ -241,9 +290,10 @@ export async function dialsCommand(
           if (res && !res.error) console.error(`Stopped session "${own.name}".`)
         }
       } finally {
-        for (const sig of STOP_SIGNALS) process.off(sig, onSignal)
+        await release()
       }
       await panel.close()
+      if (gone) throw new Error(gone)
       return
     }
     case 'wait': {
@@ -323,7 +373,7 @@ export async function dialsCommand(
       return
     }
     default:
-      throw new Error('Usage: agent-bridge dials list [--json] | resume | clear [id...] | check [--live] | serve [--port N] [--tailscale] [--host H] [--screenshot-cmd <cmd>] [--outline <color>] [--new-key] [--metro H] [--device D] [--idle 8h] [--no-session] [--exec <cmd>] | wait [--timeout <s>] [--json] | show [--json] | commit-status <writing|done|failed|cancelled> [<commit id>] [--message <text>] [--reload] | cancel')
+      throw new Error('Usage: agent-bridge dials list [--json] | resume | clear [id...] | check [--live] | serve [--port N] [--tailscale] [--host H] [--screenshot-cmd <cmd>] [--outline <color>] [--new-key] [--metro H] [--device D] [--idle 8h] [--no-session] [--open <url> [--headed]] [--exec <cmd>] | wait [--timeout <s>] [--json] | show [--json] | commit-status <writing|done|failed|cancelled> [<commit id>] [--message <text>] [--reload] | cancel')
   }
 }
 

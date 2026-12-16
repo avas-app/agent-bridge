@@ -1,3 +1,5 @@
+<!-- Generated from docs/agents/large-data.md. Edit that file, not this one; run `bun run generate`. -->
+
 # Big results and big arguments
 
 ## Big results

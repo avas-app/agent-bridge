@@ -36,6 +36,8 @@ export type SessionFlags = {
   'dry-run'?: boolean
   session?: string
   'no-session'?: boolean
+  /** The app to connect to first (`--open`); reconnects follow its pin. */
+  'app-id'?: string
 }
 
 /** The session `call`, `tools`, `repl` and `run` should go through, or null to connect directly. */
@@ -108,6 +110,7 @@ export async function startSession(
   ]
   args.push('--idle', String(parseDuration(flags.idle ?? '15m')))
   if (flags.device) args.push('--device', flags.device)
+  if (flags['app-id']) args.push('--app-id', flags['app-id'])
   if (flags.transport) args.push('--transport', flags.transport)
   if (flags.timeout) args.push('--timeout', flags.timeout)
   const child = spawn(
@@ -274,6 +277,7 @@ export async function daemonMain(flags: SessionFlags) {
       name,
       metro: flags.metro,
       device: flags.device,
+      appId: flags['app-id'],
       transport: flags.transport as 'auto' | TransportName | undefined,
       idleMs: parseDuration(flags.idle ?? '15m'),
       timeoutMs: flags.timeout ? Number(flags.timeout) : undefined,

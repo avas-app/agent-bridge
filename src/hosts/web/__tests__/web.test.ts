@@ -8,7 +8,7 @@ import * as real from '../index'
 import { createWebHost } from '../host'
 
 const fakeWindow = (host = 'buildbox:3018') =>
-  ({ innerWidth: 390, innerHeight: 844, location: { host, reload: () => reloads++ } }) as unknown as Window
+  ({ innerWidth: 390, innerHeight: 844, location: { host, origin: `http://${host}`, reload: () => reloads++ } }) as unknown as Window
 let reloads = 0
 
 class FakeSocket {
@@ -46,11 +46,74 @@ test('the web host reads the page', () => {
   const host = createWebHost(fakeWindow())
   expect(host.platform).toBe('web')
   expect(host.runtime).toBe('web')
+  expect(host.origin?.()).toBe('http://buildbox:3018')
   expect(host.window()).toEqual({ width: 390, height: 844 })
   expect(host.canMeasure?.()).toBe(true)
   expect(host.devServerHost?.()).toBe('buildbox:3018')
   host.reload()
   expect(reloads).toBe(1)
+})
+
+const OPEN_ID = '0123456789abcdef'
+
+function storage(from = new Map<string, string>()) {
+  const stored = new Map(from)
+  return {
+    stored,
+    getItem: (k: string) => stored.get(k) ?? null,
+    setItem: (k: string, v: string) => void stored.set(k, v),
+  }
+}
+
+/** A tab: its `name` and sessionStorage outlive a reload, the host doesn't. */
+function tab(sessionStorage = storage()) {
+  const win = { ...fakeWindow(), name: '', location: { search: '' }, sessionStorage }
+  const load = (search = '') => {
+    win.location.search = search
+    return createWebHost(win as never)
+  }
+  return { win, load }
+}
+
+test('the web host keeps the id --open put in the URL across a reload', () => {
+  const first = tab()
+  expect(first.load().openId?.()).toBeUndefined()
+  expect(first.load().installId?.()).toBeUndefined()
+  expect(first.win.name).toBe('')
+  const opened = first.load(`?a=1&agentBridgeOpen=${OPEN_ID}`)
+  expect(opened.openId?.()).toBe(OPEN_ID)
+  expect(opened.installId?.()).toStartWith(`open-${OPEN_ID}-`)
+  // A router dropped the query, then the page reloaded.
+  const reloaded = first.load()
+  expect(reloaded.openId?.()).toBe(OPEN_ID)
+  expect(reloaded.installId?.()).toBe(opened.installId?.())
+})
+
+test('a duplicated tab is another app: same URL and sessionStorage, its own window.name', () => {
+  const search = `?agentBridgeOpen=${OPEN_ID}`
+  const first = tab()
+  const original = first.load(search)
+  const copy = tab(storage(first.win.sessionStorage.stored)).load(search)
+  expect(copy.openId?.()).toBe(OPEN_ID)
+  expect(copy.installId?.()).not.toBe(original.installId?.())
+})
+
+test('a window.name the app set is left alone', () => {
+  const page = tab()
+  page.win.name = 'checkout'
+  expect(page.load(`?agentBridgeOpen=${OPEN_ID}`).installId?.()).toBe(`open-${OPEN_ID}`)
+  expect(page.win.name).toBe('checkout')
+})
+
+test('only an id the CLI could have made is taken from the page', () => {
+  for (const bad of ['f00', `${OPEN_ID}0`, OPEN_ID.toUpperCase(), 'x'.repeat(16), '<script>']) {
+    const page = tab()
+    const host = page.load(`?agentBridgeOpen=${encodeURIComponent(bad)}`)
+    expect(host.openId?.()).toBeUndefined()
+    expect(host.installId?.()).toBeUndefined()
+    page.win.sessionStorage.setItem('@avasapp/agent-bridge/open-id', bad)
+    expect(page.load().openId?.()).toBeUndefined()
+  }
 })
 
 test('the web host leaves out screen.capture and diag.* but keeps the rest', () => {

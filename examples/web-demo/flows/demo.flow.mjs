@@ -18,6 +18,8 @@ export default async ({ step, call }) => {
   let last = null
   const shown = async (label, tool, ...args) => {
     const hud = call('hud.push', label, last)
+    // Awaited after the step: if both fail, this one must not count as unhandled.
+    hud.catch(() => {})
     const t0 = performance.now()
     const value = await step(label, tool, ...args)
     last = performance.now() - t0
@@ -34,6 +36,8 @@ export default async ({ step, call }) => {
       throw new Error(`onScreen is ${result.onScreen}, wanted ${wanted}`)
   }
 
+  // The page may only just have opened: wait for its first fetch.
+  await call('screen.waitFor', 'Monstera')
   const flags = await call('query.get', ['flags'])
   await call('hud.show', 'agent-bridge · web-demo.flow.mjs')
   if (HOLD_MS) await sleep(HOLD_MS)

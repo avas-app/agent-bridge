@@ -345,6 +345,15 @@ describe('runFlows', () => {
     expect(all.map((r) => r.status)).toEqual(['passed', 'failed', 'passed'])
   })
 
+  test('an aborted signal skips the flows not yet started, with its reason', async () => {
+    const bridge = await app(null)
+    const stop = new AbortController()
+    const entries = [mk('a', async () => stop.abort(new Error('Stopped by SIGINT'))), mk('b', async () => {})]
+    const runs = await runFlows(bridge, entries, { ...quiet(), signal: stop.signal })
+    expect(runs.map((r) => r.status)).toEqual(['passed', 'skipped'])
+    expect(runs[1]!.error).toBe('skipped: Stopped by SIGINT')
+  })
+
   test('reporters', () => {
     const runs = [
       { file: 'a.flow.mjs', name: 'a', status: 'passed', ms: 10, steps: 1, errors: 0, restoreErrors: [], notices: [] },

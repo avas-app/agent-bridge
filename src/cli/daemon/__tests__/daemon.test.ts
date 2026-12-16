@@ -559,3 +559,93 @@ describe('agent-bridge daemon', () => {
     expect(Date.now() - started).toBeLessThan(500)
   })
 })
+
+describe('--open over a reload', () => {
+  const page = (d: AppDaemon) =>
+    fakeApp(d, { platform: 'web', runtime: 'web', installId: 'open-abc', openId: 'abc' })
+
+  test('connects by install id when a reload changed the deviceId, and again after another', async () => {
+    const d = await daemon()
+    const first = page(d)
+    await first.welcomed
+    await first.close()
+    // Gone between check-in and the first connect.
+    let next: ReturnType<typeof page> | undefined
+    setTimeout(() => (next = page(d)), 150)
+    const stop = new AbortController()
+    const b = await bridge({ device: 'open-abc', transport: 'daemon', follow: stop.signal } as never)
+    expect(await b.call<unknown>('who')).toMatchObject({ id: next!.info.deviceId })
+    await next!.close()
+    setTimeout(() => (next = page(d)), 150)
+    await new Promise((r) => setTimeout(r, 30))
+    expect(await b.call<unknown>('who')).toMatchObject({ id: next!.info.deviceId })
+  })
+
+  test('once stopped, calls fail with why instead of waiting', async () => {
+    const d = await daemon()
+    const app = page(d)
+    await app.welcomed
+    const stop = new AbortController()
+    const b = await bridge({ device: 'open-abc', transport: 'daemon', follow: stop.signal } as never)
+    const hung = b.call('hang')
+    const failed = hung.then(String, (error: Error) => error.message)
+    await new Promise((r) => setTimeout(r, 30))
+    await app.close()
+    stop.abort(new Error('The browser closed: it crashed'))
+    expect(await failed).toContain('The browser closed: it crashed')
+    await expect(b.call('who')).rejects.toThrow('The browser closed: it crashed')
+  })
+
+  test('a session for the page starts when the reload changed the deviceId', async () => {
+    const d = await daemon()
+    const first = page(d)
+    await first.welcomed
+    await first.close()
+    let next: ReturnType<typeof page> | undefined
+    setTimeout(() => (next = page(d)), 150)
+    const session = await runSessionDaemon({ name: 'opened', appId: 'open-abc', transport: 'daemon', metro: METRO, idleMs: 0, healthMs: 0 })
+    cleanups.push(() => session.stop())
+    expect(session.state.device.deviceId).toBe(next!.info.deviceId)
+  })
+
+  const tabOf = (d: AppDaemon, installId: string) =>
+    fakeApp(d, { platform: 'web', runtime: 'web', installId, openId: 'abc' })
+
+  async function duplicated(firstId: string, copyId: string) {
+    const d = await daemon()
+    const first = tabOf(d, firstId)
+    await first.welcomed
+    const stop = new AbortController()
+    const b = await bridge({ device: firstId, transport: 'daemon', follow: stop.signal } as never)
+    const copy = tabOf(d, copyId)
+    await copy.welcomed
+    const who = async () => (await b.call<{ id: string }>('who')).id
+    expect(await who()).toBe(first.info.deviceId)
+    await first.close()
+    return { d, who }
+  }
+
+  test('a run stays on its tab when a duplicate appears mid-run', async () => {
+    const { d, who } = await duplicated('open-abc-1', 'open-abc-2')
+    let next: ReturnType<typeof tabOf> | undefined
+    setTimeout(() => (next = tabOf(d, 'open-abc-1')), 150)
+    await new Promise((r) => setTimeout(r, 30))
+    expect(await who()).toBe(next!.info.deviceId)
+  })
+
+  test('a tab that lost its window.name is followed by open id, past the duplicate', async () => {
+    const { d, who } = await duplicated('open-abc-1', 'open-abc-2')
+    let next: ReturnType<typeof tabOf> | undefined
+    setTimeout(() => (next = tabOf(d, 'open-abc-3')), 150)
+    await new Promise((r) => setTimeout(r, 30))
+    expect(await who()).toBe(next!.info.deviceId)
+  })
+
+  test('two tabs that share an install id never fail a run', async () => {
+    const { d, who } = await duplicated('open-abc', 'open-abc')
+    const next = tabOf(d, 'open-abc')
+    await next.welcomed
+    await new Promise((r) => setTimeout(r, 30))
+    expect(await who()).toBe(next.info.deviceId)
+  })
+})

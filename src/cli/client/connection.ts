@@ -16,6 +16,8 @@ export type AppPin = {
   target?: string
   /** Preferred, not required: an app that keeps it only in memory gets a new one on reload. */
   installId?: string
+  /** `--open` pages: the run's open id, which outlives the tab's install id. */
+  openId?: string
 }
 
 export const describePin = (pin: AppPin) =>
@@ -33,6 +35,8 @@ export type Connection = {
     extra?: Pick<CallMessage, 'journalAck' | 'journalKey'>,
   ) => Promise<ResultMessage>
   close: () => void
+  /** The app has gone, so no later call can reach it. Daemon transport only. */
+  lost?: () => boolean
   /** Events the app sent. Only the daemon transport carries them. */
   onEvent?: (listener: (name: string, data: unknown) => void) => void
 }

@@ -41,6 +41,8 @@ import { dialsCommand } from './dials-panel/cli'
 import { appDaemonCommand } from './daemon/cli'
 import { nodeIo, runInit } from './init/index'
 import { mcpMain } from './mcp/run'
+import type { OpenOptions } from './client/open'
+import { withPage } from './web-page/page'
 import { scanBundles } from '../shared/assert-absent'
 import { runMain } from '../shared/run-main'
 
@@ -65,6 +67,9 @@ Usage
                                           its *.flow.mjs. Each flow ends with bridge.restore, even
                                           on failure (--keep skips it); a scenario export is
                                           applied first. Exits 1 if any flow failed
+  agent-bridge run <flow...> --open <url> [--headed]
+                                          Open a web page in a muted headless browser, wait for its
+                                          bridge on the daemon, run the flows, close the browser
   agent-bridge scenarios                  Scenarios the app defines (scenario.apply applies one)
   agent-bridge mcp                        Serve the app's tools as an MCP server on stdio (add to your agent's MCP
                                           config). Uses this project's session, or starts one and
@@ -89,9 +94,10 @@ Dials: tune values live from a web panel (see docs/dials.md)
   agent-bridge dials resume               Apply the saved picks to the app
   agent-bridge dials clear [id...]        Drop saved picks (after the values are committed)
   agent-bridge dials check [--live]       Exit 1 if dial.* calls are left in source (--live: app dials with no source call)
-  agent-bridge dials serve [--port N] [--host H] [--tailscale] [--screenshot-cmd '<cmd {out}>'] [--outline <color>] [--new-key] [--idle 8h] [--no-session] [--exec '<cmd>']
+  agent-bridge dials serve [--port N] [--host H] [--tailscale] [--screenshot-cmd '<cmd {out}>'] [--outline <color>] [--new-key] [--idle 8h] [--no-session] [--open <url> [--headed]] [--exec '<cmd>']
                                           Panel server; prints one URL with a key (kept in .agent-bridge/dials-key; --new-key replaces it).
                                           Starts a session (--metro/--device) if the project has none and stops it on exit; --no-session skips that.
+                                          --open opens a web page (as run --open does) and keeps it open with the panel.
                                           --exec runs <cmd> on each Commit (JSON on stdin, $DIALS_COMMIT_ID), in place of dials wait
   agent-bridge dials wait [--timeout <s>] [--json]   Block until the panel asks for a commit (exit 2 on timeout)
   agent-bridge dials show [--json]                    The current commit request and its status
@@ -115,6 +121,8 @@ Options
   --strict               run: fail a flow if the app logged an error
   --bail                 run: stop at the first failed flow
   --grep <text>          run: only flows whose name or path (relative to here) contains text
+  --open <url>           run, dials serve: open this web page and use it (needs \`agent-bridge daemon\`)
+  --headed               with --open: show the browser window
   --keep                 run: no bridge.restore after each flow (session stop: keep the session)
   --reporter <name>      run: text (default), json or junit; step lines and flow output go to stderr
   --scenario <name>      run: also apply this scenario (repeatable). Options as
@@ -187,6 +195,10 @@ async function main() {
       'screenshot-cmd': { type: 'string' },
       outline: { type: 'string' },
       exec: { type: 'string' },
+      open: { type: 'string' },
+      headed: { type: 'boolean' },
+      // Internal: `dials serve --open` to its session process.
+      'app-id': { type: 'string' },
       yes: { type: 'boolean', short: 'y' },
       help: { type: 'boolean', short: 'h' },
     },
@@ -202,8 +214,12 @@ async function main() {
     transport: values.transport as ConnectOptions['transport'],
     timeoutMs: values.timeout ? Number(values.timeout) : undefined,
   }
-  const withBridge = async (fn: (bridge: AgentBridge) => Promise<void>) => {
-    const session = sessionFor(values)
+  /** `app`: connect to this daemon app directly, whatever session is running. */
+  const withBridge = async (
+    fn: (bridge: AgentBridge) => Promise<void>,
+    app?: { id: string; stop: AbortSignal },
+  ) => {
+    const session = app ? null : sessionFor(values)
     if (session)
       console.error(
         `Using session "${session.name}" (${session.device.name} on ${session.metro})`,
@@ -212,12 +228,15 @@ async function main() {
       session && sessionHookWarning(session, values['on-activity'])
     if (warning) console.error(`warning: ${warning}`)
     const project = projectRoot()
+    const direct: ConnectOptions & Pick<OpenOptions, 'follow'> = app
+      ? { ...options, device: app.id, transport: 'daemon', follow: app.stop }
+      : options
     const opened = session
       ? await connectSession({
           name: session.name,
           timeoutMs: options.timeoutMs,
         })
-      : await connect(options)
+      : await connect(direct)
     const bridge = withActivityHook(
       opened,
       createActivityHook({
@@ -343,6 +362,14 @@ async function main() {
       if (!rest.length)
         throw new Error('Usage: agent-bridge run <flow file | directory | glob>...')
       const machine = checkRunFlags({ reporter: values.reporter, out: values.out })
+      const open = values.open
+      if (values.headed && open === undefined) throw new Error('--headed needs --open <url>')
+      if (open !== undefined) {
+        const clash = (['metro', 'device', 'session'] as const).find((f) => values[f])
+        if (clash) throw new Error(`--open picks the app itself; drop --${clash}`)
+        if (values.transport && values.transport !== 'daemon')
+          throw new Error('--open connects through the daemon; drop --transport')
+      }
       const reporter = values.reporter ?? 'text'
       const files = await resolveFlowFiles(rest)
       const { entries: loaded, failures } = await loadFlows(files)
@@ -376,12 +403,16 @@ async function main() {
         }
         if (failed.length) process.exitCode = 1
       }
+      // Set with --open: aborts on Ctrl-C or when the browser goes away.
+      let stop: AbortSignal | undefined
+      let stoppedBy: number | undefined
       const execute = (bridge: AgentBridge) =>
         runFlows(bridge, entries, {
           scenarios: extra,
           strict: values.strict,
           bail: values.bail,
           keep: values.keep,
+          signal: stop,
           single: entries.length === 1 && !machine,
           print: machine ? (line) => console.error(line) : undefined,
         })
@@ -391,18 +422,31 @@ async function main() {
         try {
           const run = (bridge: AgentBridge) => (machine ? logToStderr(() => execute(bridge)) : execute(bridge))
           let result: FlowRun[] = []
-          await withBridge(async (bridge) => {
+          const connected = async (bridge: AgentBridge) => {
             result = await run(bridge)
-          })
+          }
+          if (open === undefined) await withBridge(connected)
+          else
+            await withPage(
+              open,
+              { headed: values.headed, onStop: (code) => (stoppedBy = code) },
+              (app, signal) => {
+                stop = signal
+                return withBridge(connected, { id: app.installId ?? app.deviceId, stop: signal })
+              },
+            )
           runs = result
         } catch (error) {
           // Connecting failed: nothing ran, but CI still gets a report saying why.
-          if (!machine) throw error
+          if (!machine && !stoppedBy) throw error
           const why = error instanceof Error ? error.message : String(error)
+          if (!machine) console.error(why)
           runs = entries.map((e) => failedRun(e.file, e.name, why))
         }
       }
-      return finish([...failures, ...runs])
+      await finish([...failures, ...runs])
+      if (stoppedBy) process.exitCode = stoppedBy
+      return
     }
     case 'scenarios':
       return withBridge(async (bridge) => {
@@ -432,7 +476,7 @@ async function main() {
           .version,
       )
     case 'dials':
-      return dialsCommand(rest[0], rest.slice(1), values, withBridge)
+      return dialsCommand(rest[0], rest.slice(1), values, (fn) => withBridge(fn))
     case 'session':
       return sessionCommand(rest[0], values)
     case 'daemon':

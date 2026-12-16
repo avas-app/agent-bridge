@@ -9,6 +9,7 @@ import { createActivityHook } from '../client/activity-hook'
 import { callTimeout } from '../client/call-timeout'
 import { metroHost } from '../client/discover'
 import { explainConnectError } from '../client/metro-hint'
+import { awaitDaemonApp } from '../client/daemon'
 import { openConnection } from '../client/open'
 import { createDialsStore, readDials, savedValues } from './dials-store'
 import type { DialInfo } from './dials-store'
@@ -36,6 +37,8 @@ export type DaemonOptions = {
   /** Project the session belongs to. Default: the one at the current directory. */
   project?: string
   device?: string
+  /** The app to connect to first, by installId or deviceId; reconnects follow its pin. */
+  appId?: string
   transport?: 'auto' | TransportName
   /** Tear down after this long without a call. 0 keeps the session forever. */
   idleMs: number
@@ -184,14 +187,16 @@ export async function runSessionDaemon(
   const stopping = new AbortController()
   const cutOff = new AbortController()
   const reach = (signal?: AbortSignal, pin?: AppPin) =>
-    openConnection({
-      metro,
-      device: options.device,
-      pin,
-      transport: options.transport,
-      discoveryMs: options.discoveryMs,
-      ...(signal && { signal, timeoutMs: attemptMs }),
-    })
+    !pin && options.appId
+      ? awaitDaemonApp(options.appId, signal)
+      : openConnection({
+          metro,
+          device: options.device,
+          pin,
+          transport: options.transport,
+          discoveryMs: options.discoveryMs,
+          ...(signal && { signal, timeoutMs: attemptMs }),
+        })
   const claim = (c: Connection) => {
     const owner = listSessions(dir).find(
       (s) =>
