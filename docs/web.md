@@ -92,6 +92,19 @@ The MCP server hands it to the agent as an image. `agent-bridge call` writes it 
 
 `screen.capture` and `diag.*` are left out. Take a screenshot with your browser tool. A page can still add its own tools for what an agent should read or do.
 
+## Network mocking
+
+`@avasapp/agent-bridge/network` works in a page: `networkTools()` patches the page's `fetch` and `XMLHttpRequest`, so `net.mock`, `net.log`, `net.waitFor` and `net.strict` answer and read its requests as they do in an app ([details](adapters.md)).
+
+```ts
+import { networkTools } from '@avasapp/agent-bridge/network'
+import { startAgentBridge } from '@avasapp/agent-bridge/web'
+
+startAgentBridge({ name: 'preview', tools: { ...networkTools() } })
+```
+
+A `WebSocket` or `EventSource` is not covered: see [the websocket and eventsource adapters](realtime.md#websocket-and-eventsource).
+
 ## Release builds
 
 The `/web` entry's `production` export condition (`/dom` works the same way) gives an empty stub and its `development` condition the ESM build. Vite and webpack set one of them by themselves (Next.js too, on either bundler; webpack's `mode: 'none'` counts as `production`). Rollup's node-resolve 16 sets one unless your `exportConditions` already names one: it follows the `NODE_ENV` environment variable and picks `production` when that is unset, so run a dev build with `NODE_ENV=development`.

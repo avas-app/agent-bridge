@@ -132,6 +132,14 @@
       "types": "./dist/adapters/realtime/socket-io.d.cts",
       "default": "./dist/entries/socket.io.cjs"
     },
+    "./websocket": {
+      "types": "./dist/adapters/realtime/websocket.d.cts",
+      "default": "./dist/entries/websocket.cjs"
+    },
+    "./eventsource": {
+      "types": "./dist/adapters/realtime/event-source.d.cts",
+      "default": "./dist/entries/eventsource.cjs"
+    },
     "./async-storage": {
       "types": "./dist/adapters/storage/async-storage.d.cts",
       "default": "./dist/entries/async-storage.cjs"

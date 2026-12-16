@@ -220,6 +220,8 @@ export function realtimeAdapter<C extends object, O extends object>(
 ): (client: C, options?: O) => Tools {
   const taps = new WeakMap<C, Tools>()
   return (client, options = {} as O) => {
+    // Nothing to cache against; the installer reports what's wrong.
+    if (!client) return install(client, options).tools
     let tools = taps.get(client)
     if (!tools) taps.set(client, (tools = install(client, options).tools))
     return tools
