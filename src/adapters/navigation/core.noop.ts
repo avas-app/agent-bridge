@@ -1,1 +1,1 @@
-export const navTools = () => ({})
+export const createNavTools = () => ({})

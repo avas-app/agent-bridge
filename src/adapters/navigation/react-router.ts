@@ -1,9 +1,9 @@
 import { requires } from '../../core/requires'
 import type { Tools } from '../../core/types'
-import { type CurrentRoute, navTools } from './core'
+import { type NavRoute, createNavTools } from './core'
 import { webRoute } from './web-route'
 
-export type { CurrentRoute } from './core'
+export type { NavRoute } from './core'
 
 type RouterState = {
   location: { pathname: string; search: string; hash: string; key: string }
@@ -34,7 +34,7 @@ function canGoBack(router: ReactRouterLike): boolean {
 /** `nav.*` for React Router 6.4+ with a data router, e.g. `createBrowserRouter`. */
 export function reactRouterTools(router: ReactRouterLike): Tools {
   const navigate = router?.navigate as (to: unknown, options?: unknown) => unknown
-  const current = (): CurrentRoute =>
+  const current = (): NavRoute =>
     webRoute(router.state.location, canGoBack(router), router.state.matches.at(-1)?.params)
 
   return requires(
@@ -42,11 +42,13 @@ export function reactRouterTools(router: ReactRouterLike): Tools {
     () => typeof router.navigate === 'function' && typeof router.subscribe === 'function' && !!router.state,
     'a React Router data router (createBrowserRouter, React Router 6.4+)',
   )(
-    navTools(
+    createNavTools(
       {
         current,
         navigate: (to, opts) => navigate.call(router, to, opts),
-        back: () => navigate.call(router, -1),
+        // 6.x resolves navigate(-1) before the popstate, so only an idle router ends the wait.
+        back: () => void navigate.call(router, -1),
+        entry: () => router.state.location.key,
         subscribe: (listener) =>
           router.subscribe(() => {
             if (router.state.navigation.state === 'idle') listener()

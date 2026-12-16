@@ -87,14 +87,14 @@ A pin keeps seeded data in place through refetches until you unpin it. `net.mock
 
 ## Web routers
 
-All three give the same tools and the same route: `pathname`, `href` (with the query and hash), `params` (the query's, plus path params from Next and React Router) and `canGoBack`. `nav.navigate` takes a path and `{replace:true}`, waits for the screen, and adds a `warning` if the app ended somewhere else. `nav.back` returns the route, or `false` when there is nowhere to go.
+All three give the same tools and the same route: `pathname`, `href` (with the query and hash), `params` (the query's, plus path params from Next and React Router) and `canGoBack`. `nav.navigate` takes a path and `{replace:true}`, waits for the screen, and adds a `warning` if the app ended somewhere else. `nav.back` returns the route, or `false` when there is nowhere to go. `canGoBack` comes from the browser's Navigation API. Without it, the History and Next adapters only know about entries the History adapter pushed (React Router keeps its own count), and say `false` when they can't tell.
 
 ```ts
 import { historyRouterTools } from '@avasapp/agent-bridge/history-router'
 startAgentBridge({ tools: historyRouterTools() })
 ```
 
-The History adapter calls `pushState` and then fires `popstate`, so it suits any router that follows the back button.
+The History adapter is for single-page apps with no router library, or with one that listens to `popstate`: it calls `pushState`, then fires `popstate` (and `hashchange` when only the hash differs). For Next and for React Router data routers use their adapters below. In a React app, `nav.navigate` adds a `warning` when the URL changed but nothing rendered.
 
 ```tsx
 'use client'
@@ -124,12 +124,12 @@ startAgentBridge({ tools: reactRouterTools(router) })
 
 ## Your own router
 
-`navTools` makes the same tools from four functions. `subscribe` must call its listener once the route has changed; `current` returns the route above. Add `reset` to get `nav.reset`.
+`createNavTools` makes the same tools from four functions. `subscribe` must call its listener once the route has changed; `current` returns the route above. Add `reset` to get `nav.reset`.
 
 ```ts
-import { navTools } from '@avasapp/agent-bridge/navigation'
+import { createNavTools } from '@avasapp/agent-bridge/navigation'
 
-const tools = navTools({
+const tools = createNavTools({
   current: () => ({ pathname: app.path, href: app.path, params: {}, canGoBack: app.depth > 0 }),
   navigate: (to, options) => app.go(to, options?.replace),
   back: () => app.back(),

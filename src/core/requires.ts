@@ -22,7 +22,12 @@ export const resetRequires = (): void => warned.clear()
  * `AppState` and `Linking`, so a device area that only needs those still works
  * there.
  */
-export function requires(adapter: string, check: () => boolean, needs: string): <T extends Tools>(tools: T) => T {
+export function requires(
+  adapter: string,
+  check: () => boolean,
+  needs: string,
+  checkOnBuild = true,
+): <T extends Tools>(tools: T) => T {
   const available = (): boolean => {
     let why = ''
     try {
@@ -46,7 +51,7 @@ export function requires(adapter: string, check: () => boolean, needs: string): 
     }, run)
 
   return <T extends Tools>(tools: T): T => {
-    available()
+    if (checkOnBuild) available()
     const out: Tools = {}
     for (const [name, definition] of Object.entries(tools))
       out[name] = name.endsWith('.restore')

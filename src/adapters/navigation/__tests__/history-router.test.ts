@@ -80,3 +80,77 @@ describe('historyRouterTools', () => {
     }
   })
 })
+
+describe('canGoBack without the Navigation API', () => {
+  test('false when opened from another site', async () => {
+    const { win, tools } = page()
+    win.history.pushState(null, '', '/x')
+    win.history.pushState(null, '', '/y')
+    expect(win.history.length).toBe(3)
+    expect((await run(tools, 'nav.current')).canGoBack).toBe(false)
+  })
+
+  test('false again after navigating and going back', async () => {
+    const { tools } = page()
+    expect((await run(tools, 'nav.navigate', '/a')).canGoBack).toBe(true)
+    expect((await run(tools, 'nav.back')).canGoBack).toBe(false)
+  })
+
+  test("push counts up and replace keeps the app's state", async () => {
+    const { win, tools } = page()
+    await run(tools, 'nav.navigate', '/a')
+    await run(tools, 'nav.navigate', '/b')
+    expect(win.history.state).toEqual({ __abIdx: 2 })
+    win.history.replaceState({ ...(win.history.state as object), mine: 1 }, '')
+    await run(tools, 'nav.navigate', '/c', { replace: true })
+    expect(win.history.state).toEqual({ __abIdx: 2, mine: 1 })
+  })
+
+  test('back to an entry with the same URL does not warn', async () => {
+    const { tools } = page()
+    await run(tools, 'nav.navigate', '/')
+    expect((await run(tools, 'nav.back')).warning).toBeUndefined()
+  })
+})
+
+// happy-dom fires hashchange from pushState itself, which browsers do not.
+function bareWindow(href: string) {
+  const events: Event[] = []
+  const win = {
+    location: new URL(href),
+    history: {
+      state: null as unknown,
+      pushState(state: unknown, _: string, url: string) {
+        this.state = state
+        win.location = new URL(url)
+      },
+    },
+    PopStateEvent: Event,
+    HashChangeEvent: class extends Event {
+      oldURL: string
+      newURL: string
+      constructor(type: string, init: { oldURL: string; newURL: string }) {
+        super(type)
+        this.oldURL = init.oldURL
+        this.newURL = init.newURL
+      }
+    },
+    addEventListener() {},
+    removeEventListener() {},
+    dispatchEvent: (event: Event) => events.push(event),
+  }
+  return { win, events }
+}
+
+describe('hash-only navigate', () => {
+  test('fires hashchange with the old and new URL', async () => {
+    const { win, events } = bareWindow('http://localhost/docs')
+    const tools = historyRouterTools({ window: win as never })
+    await run(tools, 'nav.navigate', '#part')
+    await run(tools, 'nav.navigate', '/other#part')
+    const hashes = events.filter((event) => event.type === 'hashchange') as HashChangeEvent[]
+    expect(hashes.map(({ oldURL, newURL }) => ({ oldURL, newURL }))).toEqual([
+      { oldURL: 'http://localhost/docs', newURL: 'http://localhost/docs#part' },
+    ])
+  }, 15_000)
+})

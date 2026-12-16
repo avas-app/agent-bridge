@@ -59,3 +59,32 @@ describe('reactRouterTools', () => {
     expect(await run(tools, 'nav.back')).toEqual({ pathname: '/', href: '/', params: {}, canGoBack: false })
   })
 })
+
+// React Router 6.x: navigate(-1) resolves before the popstate that moves the router.
+describe('reactRouterTools on 6.x', () => {
+  test('nav.back waits for the router to be idle, not for navigate(-1)', async () => {
+    const listeners = new Set<() => void>()
+    const at = (pathname: string, key: string) => ({
+      location: { pathname, search: '', hash: '', key },
+      matches: [],
+      navigation: { state: 'idle' },
+    })
+    const router = {
+      state: at('/b', 'k1'),
+      navigate: () => {
+        setTimeout(() => {
+          router.state = at('/', 'default')
+          for (const listener of listeners) listener()
+        }, 30)
+        return Promise.resolve()
+      },
+      subscribe: (listener: () => void) => {
+        listeners.add(listener)
+        return () => void listeners.delete(listener)
+      },
+    }
+    const route = await run(reactRouterTools(router), 'nav.back')
+    expect(route).toMatchObject({ pathname: '/' })
+    expect(route.warning).toBeUndefined()
+  })
+})

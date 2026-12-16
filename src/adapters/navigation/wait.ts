@@ -5,11 +5,16 @@ import { settle as settleScreen } from '../../core/screen/settle'
 export type Subscribe = (done: () => void) => (() => void) | void
 
 /**
- * Runs `go` and resolves at the next change `subscribe` announces, or when a
- * promise `go` returned resolves. Gives up waiting after `ms`, or after a tick
- * when there is nothing to subscribe to.
+ * Runs `go` and resolves at the next change `subscribe` announces, or, with
+ * `awaitResult`, when a promise `go` returned resolves. Gives up waiting after
+ * `ms`, or after a tick when there is nothing to subscribe to.
  */
-export function waitForChange(go: () => unknown, subscribe: Subscribe | undefined, ms: number): Promise<void> {
+export function waitForChange(
+  go: () => unknown,
+  subscribe: Subscribe | undefined,
+  ms: number,
+  awaitResult = false,
+): Promise<void> {
   return new Promise((resolve, reject) => {
     let off: (() => void) | void
     const stop = () => {
@@ -28,7 +33,7 @@ export function waitForChange(go: () => unknown, subscribe: Subscribe | undefine
     off = subscribe?.(done)
     try {
       const result = go()
-      if (typeof (result as PromiseLike<unknown> | undefined)?.then === 'function')
+      if (awaitResult && typeof (result as PromiseLike<unknown> | undefined)?.then === 'function')
         (result as PromiseLike<unknown>).then(done, fail)
     } catch (error) {
       fail(error)
@@ -37,7 +42,12 @@ export function waitForChange(go: () => unknown, subscribe: Subscribe | undefine
 }
 
 /** `waitForChange`, then until React has rendered the new screen. */
-export async function navigated(go: () => unknown, subscribe: Subscribe | undefined, ms: number): Promise<void> {
-  await waitForChange(go, subscribe, ms)
+export async function navigated(
+  go: () => unknown,
+  subscribe: Subscribe | undefined,
+  ms: number,
+  awaitResult?: boolean,
+): Promise<void> {
+  await waitForChange(go, subscribe, ms, awaitResult)
   await settleScreen()
 }

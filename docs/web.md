@@ -22,7 +22,7 @@ The page dials `ws://<page hostname>:8099`. Pass `transports: [daemonTransport({
 
 ## Navigation
 
-`nav.navigate`, `nav.back` and `nav.current` come from a [web router adapter](adapters.md#web-routers): the History API, Next's app router or React Router.
+`nav.navigate`, `nav.back` and `nav.current` come from a [web router adapter](adapters.md#web-routers): the History API, Next's app router or React Router. Use the History API one only without a router library, or with one that listens to `popstate`; Next and React Router have their own.
 
 ```ts
 import { historyRouterTools } from '@avasapp/agent-bridge/history-router'
