@@ -300,5 +300,8 @@
     "tsup": "^8.5.1",
     "typescript": "~6.0.3",
     "zustand": "^5.0.15"
+  },
+  "patchedDependencies": {
+    "tsup@8.5.1": "patches/tsup@8.5.1.patch"
   }
 }
