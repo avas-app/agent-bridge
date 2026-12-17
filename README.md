@@ -14,6 +14,9 @@ Works on Expo (dev-tools socket) and on bare React Native (CDP over Metro). Noth
 |---|---|
 | [`@avasapp/agent-bridge`](https://www.npmjs.com/package/@avasapp/agent-bridge) (npm) | The in-app runtime for React Native, Expo, web pages and NitroUI; [adapters](docs/adapters.md); the CLI, flows, daemon and [MCP server](docs/cli.md#mcp-server) |
 | [`@avasapp/agent-bridge/dom`](docs/webviews.md#iframes) | Iframes: `exposeFrame` in the framed page, `registerFrame` in the parent, and `createDom` |
+| [`/navigation`, `/history-router`, `/next-router`, `/react-router`](docs/adapters.md#web-routers) | `nav.*` for web routers, or for any router you describe |
+| [`/storage`, `/store`, `/web-storage`](docs/adapters.md#your-own-storage-or-store) | Tools for your own storage or store, and `localStorage` and `sessionStorage` |
+| [`/websocket`, `/eventsource`](docs/realtime.md#websocket-and-eventsource) | Realtime tools for an app's own `WebSocket` or `EventSource` |
 | [`@avasapp/agent-bridge-nitro`](packages/nitro) (npm) | Native scroll, swipe and pan for NitroUI apps |
 | [`AgentBridge`](docs/ios.md) (Swift package) | Native UIKit and SwiftUI apps |
 | [`agent-bridge`](native/android/README.md) (Kotlin, JitPack) | Native Android apps, Views and Compose |
@@ -113,7 +116,7 @@ import { queryTools } from '@avasapp/agent-bridge/tanstack-query'
 useAgentBridge({ name: 'my-site', tools: { ...queryTools(queryClient) } })
 ```
 
-Run `agent-bridge daemon` and open the page. The adapters and the `screen.*` tools work on any react-dom page, Next.js and Vite included, and production builds resolve the entry to an empty stub. See [web pages](docs/web.md) for pages on another host or `https://`.
+Run `agent-bridge daemon` and open the page. The adapters and the `screen.*` tools work on any react-dom page, Next.js and Vite included, and production builds resolve the entry to an empty stub. `agent-bridge run flows/ --open <url>` opens the page in a headless browser, runs the flows and closes it. [Dials](docs/dials.md) work on web pages too (`dials serve --open <url>`). Web routers, `localStorage`, `WebSocket` and `EventSource` have [adapters](docs/adapters.md#where-each-adapter-works), and an iframe is reached with [`/dom`](docs/webviews.md#iframes). See [web pages](docs/web.md) for pages on another host or `https://`.
 
 ## From the agent
 
@@ -143,11 +146,11 @@ The screen tools measure with Fabric, so they need React Native's New Architectu
 - [The CLI, flows and the client](docs/cli.md)
 - [Dials](docs/dials.md) (beta): tune values live in a web panel, then write them into source
 - [Scenarios](docs/scenarios.md): signed-in state, strict network, fixtures, gates
-- [Adapters](docs/adapters.md): TanStack Query, Zustand, Redux, Jotai, MMKV, AsyncStorage, SecureStore, Expo Router, React Navigation, network
+- [Adapters](docs/adapters.md): TanStack Query, Zustand, Redux, Jotai, MMKV, AsyncStorage, SecureStore, Expo Router, React Navigation, web routers, web storage, network. An adapter that needs an API the platform lacks warns once and its tools throw a clear error; [where each one works](docs/adapters.md#where-each-adapter-works)
 - [WebViews](docs/webviews.md)
 - [NitroUI](docs/nitro-ui.md): drive a NitroUI dev build through the daemon
 - [Web pages](docs/web.md): Next.js, Vite or any React page: adapters, `screen.*`, images, `https://`
-- [Realtime](docs/realtime.md): Ably, socket.io, any other library
+- [Realtime](docs/realtime.md): Ably, socket.io, `WebSocket`, `EventSource`, any other library
 - [Device events](docs/device-events.md): deep links, app state, offline, push notifications, OTP SMS, the clock
 - [The app ↔ daemon protocol](docs/protocol.md): for a client in another language
 - [Security and release builds](docs/security.md)

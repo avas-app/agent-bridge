@@ -1,5 +1,32 @@
 # @avasapp/agent-bridge
 
+## 0.10.0
+
+### Security
+
+- **Upgrade if you import `@avasapp/agent-bridge/web`.** Before 0.10.0, Metro and Expo release builds that imported the `/web` entry shipped the real bridge instead of the empty stub. `/web` is now left out of release bundles. Run `agent-bridge assert-absent` on your last release build to check it.
+
+### New
+
+- Web routers: `nav.*` for `historyRouterTools` (`/history-router`), `useNextRouterTools` (`/next-router`) and `reactRouterTools` (`/react-router`), built on `createNavTools` (`/navigation`), which takes any router's `current`, `navigate`, `back` and `subscribe`.
+- Your own storage or store: `createStorageTools` (`/storage`) and `createStoreTools` (`/store`). `localStorageTools` and `sessionStorageTools` (`/web-storage`) drive the browser's storage. Existing adapters keep their tool names.
+- Realtime on the web: `webSocketTools` (`/websocket`) and `eventSourceTools` (`/eventsource`) see, fake and drop an app's own `WebSocket` or `EventSource` messages and fake the connection state. `networkTools` now works on a web page.
+- Iframes: `@avasapp/agent-bridge/dom` adds `registerFrame` (parent page) and `exposeFrame` (framed page), so `webview.*` works on an iframe, plus `createDom`.
+- `webview.*`: new `webview.scroll`; snapshot `ref`s work as targets; targets also take a CSS `selector`; `webview.snapshot` takes `max` and `viewport` and lists headings and images.
+- `agent-bridge run --open <url>` and `dials serve --open <url>` open a web page in a muted headless browser (an installed Chrome, or the optional peer `playwright-core`), wait for its bridge and close it afterwards.
+- Dials work on react-dom pages: the outline is drawn, `dial.rects` reports the viewport and pixel ratio, and `dials commit-status --reload` reloads a web page.
+
+### Changed
+
+- The device, secure-store, react-native-mmkv and NitroUI tools warn once where the API they need is missing and throw a clear error when called, instead of failing quietly. `*.restore` tools never throw for this. `requires` is exported from the package root so your own tools can do the same.
+- Received realtime messages are redacted in `realtime.log`, like sent ones, unless you pass `{ full: true }`.
+- The React Native Android module moved from `android/` to `native/react-native-android/`. Autolinking finds it through `react-native.config.js`; only a hand-written path into the package needs updating. No public import path changed.
+
+### Fixed
+
+- `/web` has an ESM build picked by the `development` export condition, and React Native gets the CommonJS gate. A bundler that sets neither `development` nor `production` gets the CommonJS gate, which picks the stub where `process.env.NODE_ENV` is not development.
+- `webview.*` and `screen.*`: one-time codes, PINs, card fields (`cc-number`, `cc-csc`, `cc-exp`), tokens and fields named `pass` or `pwd` are hidden like passwords, and a password stays hidden even if it was shown as text before the first read. `press` and `fill` refuse hidden and inert elements unless `force` is set. The WebView page script now works in older WebViews.
+
 ## 0.9.0
 
 ### Minor Changes

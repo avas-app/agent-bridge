@@ -1,6 +1,6 @@
 {
   "name": "@avasapp/agent-bridge",
-  "version": "0.9.0",
+  "version": "0.10.0",
   "description": "Let coding agents drive a running app directly (React Native, Expo, web pages, NitroUI, native iOS and Android): seed state, flip flags, navigate and check the screen in milliseconds per call, with no taps.",
   "type": "module",
   "workspaces": [
@@ -213,6 +213,11 @@
     "web",
     "nextjs",
     "vite",
+    "iframe",
+    "react-router",
+    "websocket",
+    "eventsource",
+    "localstorage",
     "ios",
     "android",
     "swift",
