@@ -58,7 +58,7 @@ export const appEntries: AppEntry[] = [
   { subpath: 'react-router', module: 'adapters/navigation/react-router', esm: { separate: {} } },
   { subpath: 'react-native-webview', module: 'adapters/webview/react-native-webview' },
   { subpath: 'network', module: 'adapters/network/index' },
-  { subpath: 'dials', module: 'dials/index' },
+  { subpath: 'dials', module: 'dials/index', esm: { separate: {} } },
   { subpath: 'realtime', module: 'adapters/realtime/index' },
   { subpath: 'ably', module: 'adapters/realtime/ably' },
   { subpath: 'socket.io', module: 'adapters/realtime/socket-io' },

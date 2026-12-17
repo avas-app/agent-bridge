@@ -70,7 +70,7 @@ for (const gate of readdirSync('dist/entries')) {
       if (noopText.includes(marker)) problems.push(`${name}: ${noopEsm} contains the marker ${marker}`)
     const stubNames = esmExports(noopText)
     for (const exported of esmExports(readFileSync(realEsm, 'utf8')))
-      if (exported !== 'RUNTIME_MARKER' && !stubNames.includes(exported))
+      if (exported !== 'RUNTIME_MARKER' && exported !== 'DIALS_MARKER' && !stubNames.includes(exported))
         problems.push(`${name}: ${noopEsm} is missing export "${exported}"`)
   }
 }
@@ -81,10 +81,11 @@ if (!readFileSync('dist/core/index.cjs', 'utf8').includes(MARKER)) {
   )
 }
 
-// A page's bundler tree-shakes the ESM entry; the marker must survive that, or assert-absent passes on a dev bundle.
+// A page's bundler tree-shakes the ESM entries; the markers must survive that, or assert-absent passes on a dev bundle.
 // One call at a time: any of them alone has to keep it.
-for (const [file, use] of [
+for (const [file, use, marker = MARKER] of [
   ['dist/hosts/web/index.js', ['startAgentBridge()']],
+  ['dist/dials/index.js', ['dialTools()'], DIALS_MARKER],
   ['dist/dom/index.js', ['exposeFrame({ allowedOrigins: [] })', "registerFrame(document.body, { name: 'a' })", 'createDom()']],
 ]) {
   for (const call of use) {
@@ -96,11 +97,11 @@ for (const [file, use] of [
       write: false,
       format: 'esm',
       platform: 'browser',
-      external: ['react'],
+      external: ['react', 'react-native'],
       logLevel: 'silent',
     })
-    if (!pageBundle.outputFiles[0].text.includes(MARKER))
-      problems.push(`a minified page bundle of ${imported} from ${file} lost the runtime marker; assert-absent would pass on it`)
+    if (!pageBundle.outputFiles[0].text.includes(marker))
+      problems.push(`a minified page bundle of ${imported} from ${file} lost the marker ${marker}; assert-absent would pass on it`)
   }
 }
 

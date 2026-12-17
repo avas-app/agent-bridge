@@ -7,7 +7,7 @@ import { appEntries, gateName, nodeEntries, noopModule } from '../entries'
 test('an ESM entry gives its real build only to "development" bundlers outside React Native', () => {
   const exports = pkg.exports as unknown as Record<string, Record<string, string>>
   const esm = appEntries.filter((e) => e.esm)
-  expect(esm.map((e) => e.subpath)).toEqual(expect.arrayContaining(['web', 'dom']))
+  expect(esm.map((e) => e.subpath)).toEqual(expect.arrayContaining(['web', 'dom', 'dials']))
   for (const entry of esm) {
     const map = exports[`./${entry.subpath}`]!
     expect(Object.keys(map)).toEqual(['types', 'react-native', 'production', 'development', 'default'])

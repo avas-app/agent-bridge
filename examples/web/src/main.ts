@@ -1,6 +1,9 @@
 import { registerFrame, webviewTools } from '@avasapp/agent-bridge/dom'
+import { dialTools } from '@avasapp/agent-bridge/dials'
 import { historyRouterTools } from '@avasapp/agent-bridge/history-router'
 import { startAgentBridge, daemonTransport } from '@avasapp/agent-bridge/web'
+
+import { mountCard, theme } from './card'
 
 const status = document.getElementById('status')!
 
@@ -35,6 +38,8 @@ startAgentBridge({
   tools: {
     ...webviewTools(),
     ...historyRouterTools(),
+    // dial.* tools, to tune the card from `agent-bridge dials serve`. An empty object in a release build.
+    ...dialTools({ theme }),
     'demo.hello': {
       description: 'Says hello and shows the name on the page. Args: [name?]',
       run: (name = 'agent') => {
@@ -48,3 +53,5 @@ startAgentBridge({
     },
   },
 })
+
+mountCard(document.getElementById('card')!)

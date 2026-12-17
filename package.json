@@ -118,6 +118,9 @@
     },
     "./dials": {
       "types": "./dist/dials/index.d.cts",
+      "react-native": "./dist/entries/dials.cjs",
+      "production": "./dist/dials/noop.js",
+      "development": "./dist/dials/index.js",
       "default": "./dist/entries/dials.cjs"
     },
     "./realtime": {

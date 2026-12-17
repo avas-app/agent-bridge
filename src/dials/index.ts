@@ -1,6 +1,7 @@
 import * as React from 'react'
 import { useEffect, useSyncExternalStore } from 'react'
 
+import { ON_BRIDGE_START } from '../core/lifecycle'
 import type { Tools } from '../core/types'
 import { DIALS_MARKER } from '../shared/protocol'
 import {
@@ -23,6 +24,7 @@ import {
   trackScreen,
   type ScreenSource,
   subscribe,
+  subscribeAll,
   tokens,
 } from './registry'
 
@@ -142,9 +144,13 @@ const unwrapRun = (run: (...a: never[]) => unknown) => run as never
 export function dialTools(options: DialsOptions = {}): Tools {
   setTheme(options.theme)
   setOutlineColor(options.outline?.color)
-  installRefreshRecovery()
+  // Read by `assert-absent`; a use, so tree-shaking ESM bundlers keep the string.
+  ;(globalThis as Record<symbol, unknown>)[Symbol.for(DIALS_MARKER)] = true
+  // React Native has no `document`; there it stays for the app's life.
+  const page = typeof document !== 'undefined'
+  if (!page) installRefreshRecovery()
   trackScreen(options.screen)
-  return {
+  const tools: Tools = {
     'dial.list': {
       description: 'Every dial: id, type, value, original, constraints, desc, tokenPath and how often it rendered. With a useDials screen option: screens (where its readers mounted) and onScreen.',
       maxArgs: 0,
@@ -190,6 +196,12 @@ export function dialTools(options: DialsOptions = {}): Tools {
       },
     },
   }
+  // On a page it lasts as long as the bridge does.
+  if (page)
+    Object.assign(tools['dial.list'] as object, {
+      [ON_BRIDGE_START]: () => installRefreshRecovery(undefined, undefined, undefined, subscribeAll) ?? (() => {}),
+    })
+  return tools
 }
 
 /**
