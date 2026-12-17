@@ -24,7 +24,7 @@
 
 ### Fixed
 
-- `/web` has an ESM build picked by the `development` export condition, and React Native gets the CommonJS gate. A bundler that sets neither `development` nor `production` gets the CommonJS gate, which picks the stub where `process.env.NODE_ENV` is not development.
+- `/web` has an ESM build picked by the `development` export condition, and React Native gets the CommonJS gate. A bundler that sets neither `development` nor `production` gets the CommonJS gate, which picks the stub when `process.env.NODE_ENV` is `production` or can't be read.
 - `webview.*` and `screen.*`: one-time codes, PINs, card fields (`cc-number`, `cc-csc`, `cc-exp`), tokens and fields named `pass` or `pwd` are hidden like passwords, and a password stays hidden even if it was shown as text before the first read. `press` and `fill` refuse hidden and inert elements unless `force` is set. The WebView page script now works in older WebViews.
 
 ## 0.9.0
