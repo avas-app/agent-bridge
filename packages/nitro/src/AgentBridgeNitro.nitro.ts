@@ -25,6 +25,9 @@ export declare class AgentBridgeNitro extends HybridObject {
   static scrollState(x: number, y: number): ScrollState
   /** Scrolls it to an offset from its start, clamped to its range. */
   static scrollTo(x: number, y: number, offsetX: number, offsetY: number, animated: boolean): ScrollState
-  /** Drags a finger between two window points over `durationMs`, in `steps` moves. */
-  static swipe(fromX: number, fromY: number, toX: number, toY: number, durationMs: number, steps: number): Promise<void>
+  /**
+   * Drags a finger between two window points over `durationMs`, in `steps` moves. Resolves to false when
+   * iOS lacks the private touch API and the scroll view under the start point was moved instead.
+   */
+  static swipe(fromX: number, fromY: number, toX: number, toY: number, durationMs: number, steps: number): Promise<boolean>
 }

@@ -126,12 +126,12 @@ internal object GestureDriver {
       toY: Double,
       durationMs: Double,
       steps: Double,
-    ): Promise<Unit> {
+    ): Promise<Boolean> {
       val root = activity().window.decorView
       val d = density(root)
       val count = maxOf(1, steps.toInt())
       val interval = maxOf(1L, (durationMs / count).toLong())
-      val promise = Promise<Unit>()
+      val promise = Promise<Boolean>()
       val down = SystemClock.uptimeMillis()
       fun send(action: Int, x: Double, y: Double) {
         val event = MotionEvent.obtain(down, SystemClock.uptimeMillis(), action, (x * d).toFloat(), (y * d).toFloat(), 0)
@@ -151,7 +151,7 @@ internal object GestureDriver {
                 val x = fromX + (toX - fromX) * t
                 val y = fromY + (toY - fromY) * t
                 send(if (i == count) MotionEvent.ACTION_UP else MotionEvent.ACTION_MOVE, x, y)
-                if (i == count) promise.resolve(Unit)
+                if (i == count) promise.resolve(true)
               } catch (error: Throwable) {
                 promise.reject(error)
               }

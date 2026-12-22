@@ -117,7 +117,13 @@ describe('CDP transport', () => {
       cdpTransport().start(appContext('Fake Phone', 'dev-cdp')),
     )
     const dir = mkdtempSync(join(tmpdir(), 'ab-hook-'))
-    cleanups.push(() => rmSync(dir, { recursive: true, force: true }))
+    cleanups.push(() => {
+      try {
+        rmSync(dir, { recursive: true, force: true })
+      } catch {
+        // Windows keeps a folder locked while a command still runs in it.
+      }
+    })
     const bridge = withActivityHook(
       await connect({ metro: metro.metro, transport: 'cdp' }),
       createActivityHook({ command: 'touch ran', cwd: dir, report: () => {} }),
