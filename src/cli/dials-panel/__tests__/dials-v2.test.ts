@@ -178,7 +178,7 @@ describe('highlight and capture', () => {
   test('falls back to the screenshot command and deletes its temp file', async () => {
     const app = await fakeSession()
     const marker = join(dir, 'last-out')
-    const cmd = `printf cmd-png > {out}; printf %s {out} > '${marker}'`
+    const cmd = `node -e "const fs = require('fs'); fs.writeFileSync(process.argv[1], 'cmd-png'); fs.writeFileSync(process.argv[2], process.argv[1])" {out} "${marker}"`
     const { post } = await start(app.state, { screenshotCmd: cmd })
     const body = (await (await post('/api/capture', { id: 'card.accent' })).json()) as {
       results: Array<{ png?: string }>
@@ -395,7 +395,7 @@ describe('panel key', () => {
       const a = panelKey(dir)
       expect(a).toMatch(/^[0-9a-f]{32}$/)
       expect(panelKey(dir)).toBe(a)
-      expect(statSync(join(dir, '.agent-bridge', 'dials-key')).mode & 0o777).toBe(0o600)
+      if (process.platform !== 'win32') expect(statSync(join(dir, '.agent-bridge', 'dials-key')).mode & 0o777).toBe(0o600)
       const b = panelKey(dir, true)
       expect(b).not.toBe(a)
       expect(panelKey(dir)).toBe(b)
@@ -430,7 +430,7 @@ describe('review fixes', () => {
     expect(body.results[0]?.error).toContain('too large')
   })
 
-  test('screenshot command gets the path safely when TMPDIR has a quote', async () => {
+  test.skipIf(process.platform === 'win32')('screenshot command gets the path safely when TMPDIR has a quote', async () => {
     const app = await fakeSession()
     const odd = join(dir, "it's here")
     mkdirSync(odd)
@@ -474,7 +474,7 @@ describe('review fixes', () => {
 })
 
 describe('panel key file', () => {
-  test('an existing world-readable key file is tightened, and a new key replaces it safely', () => {
+  test.skipIf(process.platform === 'win32')('an existing world-readable key file is tightened, and a new key replaces it safely', () => {
     const d = mkdtempSync(join(tmpdir(), 'dials-key-'))
     try {
       mkdirSync(join(d, '.agent-bridge'))
@@ -717,14 +717,17 @@ describe('commit listener', () => {
 })
 
 describe('serve --exec', () => {
+  // The command runs in cmd.exe on Windows, so node and no shell syntax.
+  const node = (js: string) => `node -e "${js}"`
+  const wait = node('setTimeout(() => {}, 30000)')
   const until = async (ok: () => boolean) => {
-    for (let i = 0; i < 100 && !ok(); i++) await new Promise((r) => setTimeout(r, 30))
+    for (let i = 0; i < 200 && !ok(); i++) await new Promise((r) => setTimeout(r, 30))
     expect(ok()).toBe(true)
   }
 
   test('runs the command with the commit on stdin and in the environment, and takes it', async () => {
     const app = await fakeSession()
-    const { post, get } = await start(app.state, { exec: 'cat > got.json; printf %s "$DIALS_COMMIT_ID|$DIALS_NOTE" > env.txt' })
+    const { post, get } = await start(app.state, { exec: node("const fs = require('fs'); fs.writeFileSync('got.json', fs.readFileSync(0)); fs.writeFileSync('env.txt', process.env.DIALS_COMMIT_ID + '|' + process.env.DIALS_NOTE)") })
     expect(((await (await get('/api/dials')).json()) as { waiting: boolean }).waiting).toBe(true)
     const { commit } = (await (await post('/api/commit', { ids: ['card.accent'], note: 'ship it' })).json()) as { commit: { id: string } }
     await until(() => existsSync(join(dir, 'env.txt')))
@@ -735,7 +738,7 @@ describe('serve --exec', () => {
 
   test('a failing command marks the commit failed with its error', async () => {
     const app = await fakeSession()
-    const { post } = await start(app.state, { exec: 'echo no harness here >&2; exit 3' })
+    const { post } = await start(app.state, { exec: node("console.error('no harness here'); process.exit(3)") })
     await post('/api/commit', { ids: ['card.accent'] })
     await until(() => readCommit(dir)?.status === 'failed')
     expect(readCommit(dir)?.message).toBe('--exec failed: no harness here')
@@ -744,23 +747,28 @@ describe('serve --exec', () => {
   test('a commit queued before the panel started is handed over on listen', async () => {
     writeCommit(dir, { id: 'queued-1', ids: ['card.accent'], revertOthers: false, values: {}, status: 'requested', at: Date.now() })
     const app = await fakeSession()
-    await start(app.state, { exec: 'printf %s "$DIALS_COMMIT_ID" > env.txt' })
+    await start(app.state, { exec: node("require('fs').writeFileSync('env.txt', process.env.DIALS_COMMIT_ID)") })
     await until(() => existsSync(join(dir, 'env.txt')))
     expect(readFileSync(join(dir, 'env.txt'), 'utf8')).toBe('queued-1')
   })
 
   test('output does not fail the commit, and a timeout stops what the command started', async () => {
     const app = await fakeSession()
-    const loud = await start(app.state, { exec: 'head -c 3000000 /dev/zero' })
+    const loud = await start(app.state, { exec: node('process.stdout.write(Buffer.alloc(3000000))') })
     await loud.post('/api/commit', { ids: ['card.accent'] })
     await until(() => !loud.panel.running())
     expect(readCommit(dir)?.status).toBe('taken')
     writeCommit(dir, null)
 
-    const slow = await start(app.state, { exec: 'sh -c \'echo $$ > gc.pid; exec sleep 30\' & wait', execTimeoutMs: 300 })
+    // A grandchild of the shell. Node is slow to start on Windows, so it gets longer.
+    const windows = process.platform === 'win32'
+    const exec = windows
+      ? node("require('fs').writeFileSync('gc.pid', String(process.pid)); setTimeout(() => {}, 30000)")
+      : 'sh -c \'echo $$ > gc.pid; exec sleep 30\' & wait'
+    const slow = await start(app.state, { exec, execTimeoutMs: windows ? 2000 : 300 })
     await slow.post('/api/commit', { ids: ['card.accent'] })
     await until(() => readCommit(dir)?.status === 'failed')
-    expect(readCommit(dir)?.message).toBe('--exec failed: timed out after 0 s')
+    expect(readCommit(dir)?.message).toBe(`--exec failed: timed out after ${windows ? 2 : 0} s`)
     const gc = Number(readFileSync(join(dir, 'gc.pid'), 'utf8'))
     await until(() => {
       try {
@@ -774,7 +782,7 @@ describe('serve --exec', () => {
 
   test('closing the panel mid-command puts the commit back in the queue', async () => {
     const app = await fakeSession()
-    const { post, panel } = await start(app.state, { exec: 'sleep 30' })
+    const { post, panel } = await start(app.state, { exec: wait })
     await post('/api/commit', { ids: ['card.accent'] })
     await until(() => readCommit(dir)?.status === 'taken')
     await panel.close()

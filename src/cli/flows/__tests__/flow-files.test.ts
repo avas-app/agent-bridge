@@ -1,19 +1,19 @@
 import { afterAll, expect, test } from 'bun:test'
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { join, sep } from 'node:path'
 
 import { flowName, resolveFlowFiles } from '../flow-files'
 
 // Resolved paths come back, and macOS's temp dir is behind a symlink.
-const dir = realpathSync(mkdtempSync(join(tmpdir(), 'flows-')))
+const dir = realpathSync.native(mkdtempSync(join(tmpdir(), 'flows-')))
 afterAll(() => rmSync(dir, { recursive: true, force: true }))
 mkdirSync(join(dir, 'flows/sub'), { recursive: true })
 for (const f of ['b.flow.mjs', 'a.flow.mjs', 'x.txt', 'sub/c.flow.mjs'])
   writeFileSync(join(dir, 'flows', f), '')
 
 test('a directory means its *.flow.mjs, sorted; a file and a glob work; typos throw', async () => {
-  const names = (files: string[]) => files.map((f) => f.slice(dir.length + 1))
+  const names = (files: string[]) => files.map((f) => f.slice(dir.length + 1).split(sep).join('/'))
   expect(names(await resolveFlowFiles(['flows'], dir))).toEqual([
     'flows/a.flow.mjs',
     'flows/b.flow.mjs',
@@ -33,7 +33,7 @@ test('flowName', () => {
 })
 
 test('globs only match *.flow.mjs, and a trailing ** matches files', async () => {
-  const rel = (files: string[]) => files.map((f) => f.slice(dir.length + 1))
+  const rel = (files: string[]) => files.map((f) => f.slice(dir.length + 1).split(sep).join('/'))
   writeFileSync(join(dir, 'flows/demo.mjs'), '')
   expect(rel(await resolveFlowFiles(['flows/**/*'], dir))).toEqual([
     'flows/a.flow.mjs',

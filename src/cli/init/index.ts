@@ -7,11 +7,11 @@ import {
   readFileSync,
   writeFileSync,
 } from 'node:fs'
-import { dirname, relative, resolve, sep } from 'node:path'
+import { dirname, relative, resolve } from 'node:path'
 import { createInterface } from 'node:readline/promises'
 
 import { version } from '../../../package.json'
-import { type Detection, type ReadFs, detect } from './detect'
+import { type Detection, type ReadFs, detect, posix } from './detect'
 import { detectNative, formatNativeReport, nativeReport } from './native'
 import { type Action, type InitOptions, type InitReport, bridgePath, plan } from './plan'
 import { DOCS, NETWORK_PROMPT } from './render'
@@ -19,7 +19,6 @@ import { scan } from './scan'
 
 const INSTALL_TIMEOUT_MS = 5 * 60_000
 const SKILL_TIMEOUT_MS = 2 * 60_000
-const posix = (p: string) => p.split(sep).join('/')
 
 export type InitArgs = {
   dir?: string
@@ -93,10 +92,12 @@ export function nodeIo(): InitIo {
     exec: (command, cwd, interactive, timeoutMs) =>
       new Promise((done) => {
         const [cmd, ...args] = command
-        const child = spawn(cmd!, args, {
+        const windows = process.platform === 'win32'
+        // cmd.exe drops an unquoted ^, which would pin `pkg@^1.0.0` to 1.0.0.
+        const child = spawn(cmd!, windows ? args.map((a) => (a.includes('^') ? `"${a}"` : a)) : args, {
           cwd,
           stdio: [interactive ? 'inherit' : 'ignore', 2, 2],
-          shell: process.platform === 'win32',
+          shell: windows,
         })
         const timer = setTimeout(() => {
           child.kill('SIGTERM')
@@ -176,7 +177,7 @@ export async function apply(
 }
 
 const describe = (a: Action, dir: string): string => {
-  const rel = (p: string) => relative(dir, p) || '.'
+  const rel = (p: string) => posix(relative(dir, p)) || '.'
   switch (a.kind) {
     case 'install':
       return `install   ${a.command.join(' ')}`
@@ -204,7 +205,7 @@ export function formatReport(r: InitReport, actions: Action[]): string {
     L.push('Would run:', ...actions.map((a) => `  ${describe(a, r.app.dir)}`), '')
     for (const a of actions)
       if (a.kind === 'write')
-        L.push(`--- ${relative(r.app.dir, a.path)}`, a.content.trimEnd(), '')
+        L.push(`--- ${posix(relative(r.app.dir, a.path))}`, a.content.trimEnd(), '')
   }
   L.push('Files')
   for (const f of r.files)
@@ -289,7 +290,7 @@ export async function runInit(args: InitArgs, io: InitIo): Promise<number> {
     report.dryRun = true
     if (args.json) {
       const contents = Object.fromEntries(
-        actions.flatMap((a) => (a.kind === 'write' ? [[relative(dir, a.path), a.content]] : [])),
+        actions.flatMap((a) => (a.kind === 'write' ? [[posix(relative(dir, a.path)), a.content]] : [])),
       )
       io.print(JSON.stringify({ ...report, contents }, null, 2))
     } else io.print(formatReport(report, actions))

@@ -1,7 +1,7 @@
 import { join, relative } from 'node:path'
 
 import { escapeRegex } from '../../shared/escape-regex'
-import type { ReadFs } from './detect'
+import { type ReadFs, posix } from './detect'
 
 /** A variable the scan found, and the file (relative to the app) that creates it. */
 export type Found = { name: string; file: string }
@@ -53,7 +53,7 @@ export function scan(
       const path = join(d, e.name)
       if (e.dir) {
         if (deep) walk(path, true)
-      } else if (CODE.test(e.name) && !TESTS.test(relative(dir, path))) {
+      } else if (CODE.test(e.name) && !TESTS.test(posix(relative(dir, path)))) {
         files.push(path)
       }
     }
@@ -66,11 +66,11 @@ export function scan(
     const text = fs.read(path)
     if (!text || text.length > maxBytes) continue
     if (/\buseAgentBridge\s*\(|(from\s+|require\(\s*)['"]@avasapp\/agent-bridge['"]/.test(text))
-      result.bridgeUsers.push(relative(dir, path))
+      result.bridgeUsers.push(posix(relative(dir, path)))
     for (const [key, module, re] of PATTERNS) {
       if (!imports(text, module)) continue
       for (const m of text.matchAll(re))
-        result[key].push({ name: m[1]!, file: relative(dir, path) })
+        result[key].push({ name: m[1]!, file: posix(relative(dir, path)) })
     }
   }
   return result

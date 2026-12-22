@@ -6,7 +6,7 @@ import { join } from 'node:path'
 import { checkRunFlags, loadFlows, logToStderr, selectFlows, writeReport } from '../flow-cli'
 
 // The CLI passes resolved paths, and macOS's temp dir is behind a symlink.
-const dir = realpathSync(mkdtempSync(join(tmpdir(), 'flow-cli-')))
+const dir = realpathSync.native(mkdtempSync(join(tmpdir(), 'flow-cli-')))
 afterAll(() => rmSync(dir, { recursive: true, force: true }))
 const put = (name: string, body: string) => {
   mkdirSync(join(dir, 'f'), { recursive: true })

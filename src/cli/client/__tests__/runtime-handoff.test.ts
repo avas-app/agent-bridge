@@ -2,6 +2,9 @@ import { expect, test } from 'bun:test'
 
 import { bunToRunOn, type HandoffEnv, leanNodeArgs, MIN_BUN, olderThan } from '../runtime-handoff'
 
+// Unix PATHs, and the handoff never runs on Windows.
+const unix = test.skipIf(process.platform === 'win32')
+
 const base = (over: Partial<HandoffEnv> = {}): HandoffEnv => ({
   env: { PATH: '/usr/bin:/home/me/.bun/bin' },
   platform: 'linux',
@@ -12,7 +15,7 @@ const base = (over: Partial<HandoffEnv> = {}): HandoffEnv => ({
   ...over,
 })
 
-test('finds bun on PATH', () => {
+unix('finds bun on PATH', () => {
   expect(bunToRunOn(base())).toBe('/home/me/.bun/bin/bun')
 })
 
@@ -35,13 +38,13 @@ test('keeps Node when it was started with Node flags', () => {
   expect(bunToRunOn(base({ execArgv: ['--inspect'] }))).toBeNull()
 })
 
-test('skips empty PATH entries', () => {
+unix('skips empty PATH entries', () => {
   const seen: string[] = []
   bunToRunOn(base({ env: { PATH: ':/x:' }, isExecutable: (p) => (seen.push(p), false) }))
   expect(seen).toEqual(['/x/bun'])
 })
 
-test('never runs a bun from a relative PATH entry or a package bin folder', () => {
+unix('never runs a bun from a relative PATH entry or a package bin folder', () => {
   const seen: string[] = []
   const found = bunToRunOn(
     base({
@@ -53,7 +56,7 @@ test('never runs a bun from a relative PATH entry or a package bin folder', () =
   expect(seen).toEqual(['/home/me/.bun/bin/bun'])
 })
 
-test('keeps Node when NODE_OPTIONS is set', () => {
+unix('keeps Node when NODE_OPTIONS is set', () => {
   expect(bunToRunOn(base({ env: { PATH: '/home/me/.bun/bin', NODE_OPTIONS: '--require ./proxy.cjs' } }))).toBeNull()
   expect(bunToRunOn(base({ env: { PATH: '/home/me/.bun/bin', NODE_OPTIONS: ' ' } }))).toBe('/home/me/.bun/bin/bun')
 })
