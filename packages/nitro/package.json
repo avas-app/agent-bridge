@@ -1,6 +1,6 @@
 {
   "name": "@avasapp/agent-bridge-nitro",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Native scroll and swipe support for @avasapp/agent-bridge on NitroUI. Does nothing in release builds.",
   "keywords": [
     "nitro-ui",
