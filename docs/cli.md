@@ -84,9 +84,12 @@ On an error it prints `{ ok: false, error, workspaces? }` and exits 1. With `--d
 agent-bridge doctor                    # read-only checks of the setup
 agent-bridge doctor --json             # one JSON object
 agent-bridge doctor --dir apps/mobile  # from a monorepo root
+agent-bridge doctor --device Pixel     # when several apps are connected
 ```
 
-It checks Node, the package, the bridge file, Metro, the daemon, sessions and the app, and changes nothing: it never starts a session or calls a tool. It exits 1 only when a check failed. Each check is `ok`, `warn` or `fail`, and carries a `fix` line unless it is `ok`.
+It checks Node, the package, the bridge file, Metro, the daemon, sessions and the app. It never starts a session or calls a tool. It exits 1 only when a check failed.
+
+What it can't be sure of is a `warn` that says why, such as `not checked`: several apps on one Metro, a session that may hold the debugger, or an app on the daemon that may be another project's. Before React Native 0.85, checking an app over Metro's debugger can disconnect React Native DevTools from it. Each check is `ok`, `warn` or `fail`, and carries a `fix` line unless it is `ok`.
 
 With `--json` it prints `{ ok, checks }` instead of the table. `--metro` and `--device` apply here too. See [troubleshooting](troubleshooting.md).
 

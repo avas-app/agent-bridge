@@ -1,6 +1,6 @@
 # Troubleshooting
 
-Run `agent-bridge doctor` first. It checks Node, the package, the bridge file, Metro, the daemon, sessions and the app, changes nothing, and exits 1 on a failed check; each `fail` or `warn` carries a fix. The entries below are the messages and symptoms the CLI and the daemon report.
+Run `agent-bridge doctor` first. It checks the whole setup without calling a tool, and each `fail` or `warn` comes with a fix. The entries below are the messages and symptoms the CLI and the daemon report.
 
 ## `Nothing is listening on localhost:8081. Metro is running on localhost:8131 (app: …).`
 
@@ -25,6 +25,16 @@ Open the app (or reload it) with the bridge mounted, or fix `--device`.
 Metro sees a debugger target but the bridge doesn't answer: the hook isn't mounted, or the build is a release build (every entry compiles to an empty stub).
 
 Mount `useAgentBridge` in a dev-only component and reload. A `tools` call fails with "agent-bridge isn't running" for the same reason.
+
+## `Metro sees <app>; <app>: not checked (…)`
+
+`doctor` found apps on Metro but didn't open a debugger to ask them: there are several, or a session may be using it.
+
+Pass `--device <text>` to pick one, or run `agent-bridge tools`.
+
+## `--timeout must be a positive number of milliseconds` / an unknown `--transport`
+
+`--timeout` takes milliseconds without a unit: `5000`, not `5s`. Only `dials wait --timeout` is in seconds. `--transport` is `auto`, `daemon`, `expo` or `cdp`.
 
 ## `<app> is not connected; connected: …`
 
