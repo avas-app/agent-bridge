@@ -2,7 +2,7 @@
 
 <!-- agent:start -->
 
-`@avasapp/agent-bridge/web` exposes tools from a page in a browser: a Next.js or Vite app, or a dev tool such as a preview that frames another app. The page dials out to [`agent-bridge daemon`](cli.md#daemon), and agents call its tools through the CLI, flows or the MCP server as usual. It imports no React Native, and React only for `useAgentBridge`.
+`@avasapp/agent-bridge/web` exposes tools from a page in a browser: a Next.js or Vite app, or a dev tool such as a preview that frames another app. The page dials out to [`agent-bridge daemon`](daemon.md), and agents call its tools through the CLI, flows or the MCP server as usual. It imports no React Native, and React only for `useAgentBridge`.
 
 ## Setup
 
@@ -96,7 +96,7 @@ The MCP server hands it to the agent as an image. `agent-bridge call` writes it 
 
 ## Flows on a web page
 
-`run --open <url>` opens the page in a headless browser, waits for its bridge to check in with the daemon, runs the [flows](cli.md#flows) against it and closes the browser. The daemon and your dev server need to be running:
+`run --open <url>` opens the page in a headless browser, waits for its bridge to check in with the daemon, runs the [flows](flows.md) against it and closes the browser. The daemon and your dev server need to be running:
 
 ```sh
 agent-bridge daemon &

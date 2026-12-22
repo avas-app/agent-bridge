@@ -78,6 +78,29 @@ A second run skips files that exist and reports libraries added since then, and 
 
 On an error it prints `{ ok: false, error, workspaces? }` and exits 1. With `--dry-run` it adds `contents`: each file it would write.
 
+## doctor
+
+```sh
+agent-bridge doctor                    # read-only checks of the setup
+agent-bridge doctor --json             # one JSON object
+agent-bridge doctor --dir apps/mobile  # from a monorepo root
+agent-bridge doctor --device Pixel     # when several apps are connected
+```
+
+It checks Node, the package, the bridge file, Metro, the daemon, sessions and the app. It never starts a session or calls a tool. It exits 1 only when a check failed.
+
+What it can't be sure of is a `warn` that says why, such as `not checked`: several apps on one Metro, a session that may hold the debugger, or an app on the daemon that may be another project's. Before React Native 0.85, checking an app over Metro's debugger can disconnect React Native DevTools from it. Each check is `ok`, `warn` or `fail`, and carries a `fix` line unless it is `ok`.
+
+With `--json` it prints `{ ok, checks }` instead of the table. `--metro` and `--device` apply here too. See [troubleshooting](troubleshooting.md).
+
+## --version
+
+`agent-bridge --version` (or `-v`) prints the package version.
+
+## help <command>
+
+`agent-bridge help` prints the full help, and `agent-bridge help <command>` one command's (the same as `<command> --help`). An unknown command is an error that lists the commands.
+
 ## Big results and arguments
 
 `call screen.snapshot` prints one line per element (`button #save "Save plant" disabled`) instead of JSON with a rect for each, to keep the output short. `--json` (or `'{"format":"json"}'`, or `--out`) gives the JSON back; `{"kinds":["button"]}` and `{"within":"card"}` narrow it. `connect()` and flows still get the JSON, and so do `call --batch` and the REPL. `--out file` with `'{"format":"text"}'` writes the text; `--json` with `{"format":"text"}` is an error. Text over 32 KB is summarised like JSON (`--full` prints it).
@@ -92,17 +115,7 @@ Commands connect to `--metro host:port`, else `$AGENT_BRIDGE_METRO`, else `local
 
 ## Daemon
 
-Apps with no Metro or debugger (NitroUI, native) dial out to a daemon instead; a React Native app can too, with `transports: [daemonTransport()]`.
-
-```sh
-agent-bridge daemon                                    # apps connect to ws://127.0.0.1:8099
-agent-bridge daemon --host 0.0.0.0 --token "$SECRET"   # other machines; apps pass daemonTransport({ token })
-agent-bridge daemon --host 0.0.0.0 --token auto        # makes a token and prints the line for the app
-```
-
-It runs until Ctrl-C or SIGTERM; `--port` changes the port. A token must be at least 16 characters. While it runs, every command, flow and the MCP server list its apps first, then Expo's, then CDP's (`--transport daemon` skips Metro). An app keeps its place across reloads and restarts by its name, platform and runtime, so give apps that run side by side different names.
-
-The CLI and MCP reach it only through a unix socket with mode 0600, never TCP: `apps@daemon.sock` in the state directory (`$AGENT_BRIDGE_STATE_DIR`, else `$XDG_RUNTIME_DIR/agent-bridge`, else `<tmp>/agent-bridge-<uid>`; a path too long for a socket moves to `/tmp/agent-bridge-<uid>/`). Start it and the client with the same environment. The app side is in [protocol.md](protocol.md).
+Apps with no Metro or debugger (NitroUI, native) dial out to a daemon instead; a React Native app can too, with `transports: [daemonTransport()]`. See [the daemon](daemon.md).
 
 ## Batch and REPL
 
@@ -126,31 +139,11 @@ Through a session, the variable is read where `session start` runs and the sessi
 
 ## Sessions
 
-A session stops itself, restore included, after 15 minutes without calls (`--idle`), and reconnects if the app reloads. It only reconnects to the app it started on (same name and platform; its deviceId changes on every reload): with that app gone, calls fail with `<app> is not connected; connected: …` rather than going to another app on the same Metro. After a reload the old runtime's undo state is gone, except what lives in storage: the session keeps a journal in its own memory (never in a file or the log) of string `mmkv.set`/`mmkv.delete` changes and of persisted zustand stores, and hands it to the new runtime, which then undoes them on `bridge.restore` as before. The next call's output says `app reloaded; kept N undos across the reload (...)`, and names keys the app changed since your write (left alone) or already back to the original, store keys that are not plain JSON or are hidden by `redact` (`not kept across reload`) and MMKV entries for a different instance id. For the rest it warns `app reloaded; N pending restores lost: query` (the areas that had something to undo), in the next call's output, failed or not, and in `session stop`. `session stop` right after a reload hands the journal over first (up to three tries if a store is still hydrating), so the restore still undoes it, and so does a mid-session `bridge.restore`, and a restore whose reply is lost is run again only if `bridge.pending` still shows something. One-off calls without a session have no journal and lose everything on a reload, as before. Every step of a reconnect is time-bounded (12 s per transport: daemon, Expo, then CDP), so a Metro that stops answering can't wedge the session: calls fail with `app not connected; reconnecting` or `The app is gone (...)` instead of hanging, the daemon's health check (every 5 s) and the next call each try again until the idle timeout, and `session stop` and SIGTERM always finish (a stop still tries one reconnect so `bridge.restore` can run). If the connection drops while a call is running, the session runs it again on the new connection only when it is read-only (`screen.snapshot`, `screen.findText`, `screen.waitFor`, `store.get`, `query.get`, `mmkv.get`, `net.log` without `clear`, and similar; a `screen.waitFor` repeat gets the time left, and a `{gone: true}` wait is not repeated after a reload). Any other tool, `bridge.restore` included, fails with `the app reloaded during <tool>; it may or may not have run` (`the app disconnected` or `the connection dropped` when no reload is known; a failed reconnect adds its reason), with the reload warning attached, so a press or submit never runs twice. The health check doesn't take the app's logged errors: they arrive with the next real call.
-
-A `timeoutMs` in the options of `screen.waitFor` or `webview.waitFor`, longer than the call timeout (`--timeout`, default 10 s), such as `screen.waitFor '["Done", {"timeoutMs": 15000}]'`, stretches the call timeout to that plus 2 s (7 s for `webview.waitFor`, at most 10 minutes), so the app's own timeout error arrives instead of the client's. Other tools' arguments never change it. This applies to the CLI, sessions and `connect()`.
+A session holds one connection for all of an agent's calls, and reconnects if the app reloads. `call`, `tools`, `repl` and `run` reuse the project's running session. See [sessions](sessions.md).
 
 ## MCP server
 
-`agent-bridge mcp` serves the connected app's tools to an agent that prefers MCP tools over a shell. It speaks MCP over stdio (protocol 2025-06-18 and 2024-11-05; no batches) and writes nothing else to stdout. Connect failures go to stderr, once per distinct message.
-
-```sh
-claude mcp add agent-bridge -- ./node_modules/.bin/agent-bridge mcp   # Claude Code
-codex mcp add agent-bridge -- ./node_modules/.bin/agent-bridge mcp    # Codex
-```
-
-Cursor, in `.cursor/mcp.json` (Codex also reads `[mcp_servers.agent-bridge]` with `command` and `args` in `~/.codex/config.toml`):
-
-```json
-{ "mcpServers": { "agent-bridge": { "command": "./node_modules/.bin/agent-bridge", "args": ["mcp"] } } }
-```
-
-Add `"--metro", "host:port"` to the args when Metro isn't on `localhost:8081`, and start the server in the app's project directory: the directory picks the session. Use the installed binary rather than `npx`, which can fetch a newer release than the one in the app (if you must, `npx -y @avasapp/agent-bridge@<the app's version> mcp`). It takes the same `--metro`, `--device`, `--transport`, `--timeout`, `--session` and `--no-session` options as the other commands.
-
-- **Session.** It uses the project's running session, like `call`, and stays on that one by name once attached, even if another session starts. It never attaches to another server's `mcp-*` session. With none running it starts its own and, when the server exits, runs `bridge.restore` (`--keep` leaves the app as it is). Reload notices, pending restores and the lost-reply rules are the session's. Servers attached to one session share it: stopping it (`session stop`, or its 15-minute idle time running out) runs `bridge.restore` for all of them, and only the first call to see a reload gets its notice. If the session a server was using stops, its next call fails once with a message saying so, and the call after that uses a new session.
-- **Tools.** Each app tool is an MCP tool with a dot-free name: `screen.snapshot` is `screen_snapshot` (the tool's `title` keeps the real name; a clash gets `_2`). Every tool takes `args`, an array of its arguments in order, and `full`. `screen_snapshot` returns one line per element; pass `args: [{"format": "json"}]` for JSON with rects. Whenever the list a client last received differs from the current one (the app reloaded, a different app connected, or an app connected whose tools differ from the list shown before), the server sends `notifications/tools/list_changed`. With no app connected the list is the built-in tools (`screen_*`, `app_*`, `bridge_*`, and `scenario_*`, which only an app that defines scenarios has), with their real descriptions, so a client that never re-reads the list still sees them; calling one then fails with `Not connected to the app` and the reason. Once an app connects the list is that app's own tools: built-ins it doesn't have (`scenario_*` when it defines no scenarios) drop out, and calling one anyway returns an error result saying the app has no such tool. `screen_capture` stays listed and errors without `react-native-view-shot`. Its adapter tools (`query_*`, `store_*`, `net_*`, ...) appear. `agent_bridge_status` is always listed, even with no app: it returns whether the server is connected, the app, the session and the last connect error.
-- **Results.** The value as JSON text. A result over 32 KB is a summary of its size and shape unless the call passes `full: true`. `screen.capture` with `{base64: true}` comes back as an image, typed by its content (PNG, JPEG, WebP or GIF); no other tool's output becomes an image. App errors logged during the call and the session's reload notice are added as extra text.
-- **Errors.** A failed call is a result with `isError` and the app's or session's own error text, such as `may or may not have run`, unchanged. Only when the socket to the session closes mid-call does the server say the connection was lost and that the call may not have run; it reconnects on the next call. A client's `notifications/cancelled` stops the wait and drops the reply, but a call already sent to the app still runs.
+`agent-bridge mcp` serves the connected app's tools to an agent that prefers MCP tools over a shell. It speaks MCP over stdio and writes nothing else to stdout. See [the MCP server](mcp.md).
 
 ## Runtime
 
@@ -173,50 +166,8 @@ await app.call('screen.press', 'save-plant')
 
 ## Flows
 
-A flow is a module the CLI runs without a model in the loop. `step(label, tool, ...args)` takes the arguments spread, or one array as the whole list, as `call` does:
-
-```js
-export const scenario = 'signedIn'   // optional: see scenarios.md
-
-export default async ({ step, expect }) => {
-  await step('flag: beta off', 'query.pin', ['features'], { beta: false })
-  await step('save empty form', 'screen.press', 'save-plant')
-  await expect.text('Name is required')
-}
-```
-
-`run` takes several files, directories (their `*.flow.mjs`, recursively) and globs, and runs them in order on one connection: `agent-bridge run flows/` or `run 'flows/**/*.flow.mjs'`. It prints a line per flow and a summary (`3 passed, 1 failed`) and exits 1 if any flow failed. A flow is named by its file (`add-plant.flow.mjs` is `add-plant`) or an `export const name = '…'`.
-
-- `--bail` stops at the first failed flow; the rest show as skipped. `--grep <text>` runs only flows whose name, or path relative to the folder you ran from, contains the text (case-insensitive). `--strict` fails a flow when the app logged an error.
-- **Every flow ends with `bridge.restore`**, pass or fail, not only flows that declare a scenario, so one flow can't leave the app dirty for the next. `bridge.restore` is global: through a session it also undoes what you set up by hand before `run`. `--keep` skips it, to leave the state for debugging (scenarios from a kept flow stay active, and a reload may be reported on the next flow). A flow doesn't need its own `step('undo', 'bridge.restore')` any more. If the app stops answering (a timeout or closed connection), `run` prints the error at once, skips the snapshot and restore, and skips the remaining flows with that reason instead of each waiting out a timeout; if the app reloaded, `run` says the changes made before the reload could not be undone.
-- When a flow fails, `run` prints what was on screen: the `screen.snapshot` elements (up to 40, one line each) and `router.current` if the app has it.
-- `--reporter json|junit` prints a report for CI; step lines, the summary and a flow's own `console.log` go to stderr then, so `> report.xml` stays clean (output written straight to `process.stdout` is not redirected). `--out <file>` writes the report to a file instead: it needs `--reporter`, creates the folder, and writes the file whole or not at all. A flow file that won't load, a connect failure or a `--grep` with no match is a failed testcase in the report, not a crash. JUnit has one testcase per flow (the classname is its folder, `file` is relative to where you ran), with the failure and screen state in the failure body.
-- One flow in text mode prints just its steps, and on failure the reason on stderr. Globs only match `*.flow.mjs`; a file you name must `export default` a function.
-
-`expect` is the second argument's helper for checks that throw a readable message, each shown as a step: `expect.text('Saved')` (waits for it on screen, `{ timeoutMs }`, default 5000), `expect.gone('Loading')`, `expect.route('/plants')` (needs `router.current`; polls up to 2 s, shown as one step), and `expect.result('query.get', [['plants']], { length: 2 })` (calls the tool and checks its result contains the object given: objects by the keys you list, arrays and values exactly, a `RegExp` against a string; a `Date`, `Map` or other class instance is an error).
-
-For a web page, `run <flows> --open <url>` opens it in a muted headless browser, waits up to 30 s for its bridge on the daemon, runs the flows and closes the browser, also on a failure. Ctrl-C, or the browser dying, fails the run with that reason, skips the flows not yet started and still writes the report (Ctrl-C again exits at once). `--headed` shows the window. It connects to that page only, so it takes no `--metro`, `--device` or `--session`. `dials serve --open <url>` gives the panel a session on the page the same way, and needs no other session running in the project. See [web pages](web.md#flows-on-a-web-page).
-
-To run flows from your own script or CI job, import them and pass them to `runFlow`. It applies declared [scenarios](scenarios.md), restores afterwards (`{ keep: true }` skips that), and throws what the flow threw:
-
-```ts
-import { connect, runFlow } from '@avasapp/agent-bridge/client'
-import * as mainTabs from './flows/main-tabs.flow.mjs'
-
-const app = await connect({ metro: 'localhost:8081' })
-const { errors, restoreErrors } = await runFlow(app, mainTabs, { scenarios: [{ name: 'signedIn' }] })
-app.close()
-if (errors || restoreErrors.length) process.exit(1)
-```
+A flow is a module the CLI runs without a model in the loop: `agent-bridge run` takes flow files, directories and globs, and runs them in order on one connection, restoring after each. See [flows](flows.md).
 
 ## Flows: where they go
 
-Put flows in `<app>/flows/<name>.flow.mjs`, as plain ES modules (`.mjs` is what `run` supports). Keep them out of `app/` (expo-router makes every file there a route) and don't name them `*.test.*` (test runners would pick them up). Exclude `**/*.flow.*` from tsconfig and lint configs; `init` does this for you. For editor hints, type the default export:
-
-```js
-/** @type {import('@avasapp/agent-bridge/client').FlowModule['default']} */
-const flow = async ({ step }) => { /* ... */ }
-export default flow
-```
-
-No device tool is needed. Pair one (such as agent-device) with the bridge for what it can't reach: system alerts, permission prompts, the keyboard, screenshots, and one real tap per flow.
+Put flows in `<app>/flows/<name>.flow.mjs`, out of `app/` and test globs, and exclude `**/*.flow.*` from tsconfig and lint configs. See [flows: where they go](flows.md#flows-where-they-go).

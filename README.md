@@ -1,6 +1,6 @@
 # @avasapp/agent-bridge
 
-Let coding agents drive a running app directly: Expo or React Native, a React web page, NitroUI, or a native iOS or Android app. Seed data, flip flags, fake realtime messages, navigate and check the screen in **milliseconds**, without tapping through the app. It works alongside device tools such as [agent-device](https://github.com/callstack/agent-device) and [Argent](https://github.com/software-mansion/argent): they open the app and handle native UI, and agent-bridge handles everything inside the app. Use it from a shell, from [flows](docs/cli.md) or as an [MCP server](docs/cli.md#mcp-server).
+Let coding agents drive a running app directly: Expo or React Native, a React web page, NitroUI, or a native iOS or Android app. Seed data, flip flags, fake realtime messages, navigate and check the screen in **milliseconds**, without tapping through the app. It works alongside device tools such as [agent-device](https://github.com/callstack/agent-device) and [Argent](https://github.com/software-mansion/argent): they open the app and handle native UI, and agent-bridge handles everything inside the app. Use it from a shell, from [flows](docs/flows.md) or as an [MCP server](docs/mcp.md).
 
 ![The same checks with agent-device alone (22.4 s) and with agent-bridge (1.4 s): hide a tab, turn on dark mode, fill in a form, seed data, fake a live message and undo it all](examples/expo/media/demo.gif)
 
@@ -12,7 +12,7 @@ Works on Expo (dev-tools socket) and on bare React Native (CDP over Metro). Noth
 
 | Package | For |
 |---|---|
-| [`@avasapp/agent-bridge`](https://www.npmjs.com/package/@avasapp/agent-bridge) (npm) | The in-app runtime for React Native, Expo, web pages and NitroUI; [adapters](docs/adapters.md); the CLI, flows, daemon and [MCP server](docs/cli.md#mcp-server) |
+| [`@avasapp/agent-bridge`](https://www.npmjs.com/package/@avasapp/agent-bridge) (npm) | The in-app runtime for React Native, Expo, web pages and NitroUI; [adapters](docs/adapters.md); the CLI, flows, daemon and [MCP server](docs/mcp.md) |
 | [`@avasapp/agent-bridge/dom`](docs/webviews.md#iframes) | Iframes: `exposeFrame` in the framed page, `registerFrame` in the parent, and `createDom` |
 | [`/navigation`, `/history-router`, `/next-router`, `/react-router`](docs/adapters.md#web-routers) | `nav.*` for web routers, or for any router you describe |
 | [`/storage`, `/store`, `/web-storage`](docs/adapters.md#your-own-storage-or-store) | Tools for your own storage or store, and `localStorage` and `sessionStorage` |
@@ -105,7 +105,7 @@ Every app also gets `screen.snapshot` (one short line per element), `screen.pres
 
 Most flows need the app in a known state first, such as a user signed in locally with every request mocked. Define that once as a [scenario](docs/scenarios.md).
 
-Apps reach the agent over one of three transports: `expoTransport()` (Expo's dev server), `cdpTransport()` (Metro's debugger, the default) or `daemonTransport()`, which dials out to [`agent-bridge daemon`](docs/cli.md#daemon) and needs neither.
+Apps reach the agent over one of three transports: `expoTransport()` (Expo's dev server), `cdpTransport()` (Metro's debugger, the default) or `daemonTransport()`, which dials out to [`agent-bridge daemon`](docs/daemon.md) and needs neither.
 
 ## On a web page
 
@@ -132,7 +132,7 @@ npx @avasapp/agent-bridge run flows/ --bail                        # every *.flo
 npx @avasapp/agent-bridge session stop             # runs bridge.restore, then disconnects
 ```
 
-Agents should run `./node_modules/.bin/agent-bridge` rather than `npx`, which is slower and can print npm warnings into their output. See [the CLI](docs/cli.md) for flows, batch mode, the REPL, sessions and the `connect()` client. Agents that prefer MCP tools to a shell can run `agent-bridge mcp`; see [the MCP server](docs/cli.md#mcp-server).
+Agents should run `./node_modules/.bin/agent-bridge` rather than `npx`, which is slower and can print npm warnings into their output. See [the CLI](docs/cli.md) for flows, batch mode, the REPL, sessions and the `connect()` client. Agents that prefer MCP tools to a shell can run `agent-bridge mcp`; see [the MCP server](docs/mcp.md).
 
 No device tool is needed. Pair one (such as agent-device or Argent) with the bridge for what it can't reach: system alerts, permission prompts, the keyboard, screenshots, and one real tap per flow. Argent's tap, swipe, screenshot and UI tree tools work next to the bridge as they are. Its debugger tools do too on Expo apps (the bridge uses the dev-tools socket) and on React Native 0.85 and later, which let several debuggers attach. Before 0.85, Metro's debugger socket takes one client at a time, so a bare React Native app on `--transport cdp` and a tool that holds the debugger open (Argent's debugger tools, React Native DevTools) can take it from each other.
 
@@ -143,7 +143,12 @@ The screen tools measure with Fabric, so they need React Native's New Architectu
 - [Built-in tools and restore](docs/built-in-tools.md)
 - [Native iOS apps](docs/ios.md): the `AgentBridge` Swift package
 - [Native Android apps](native/android/README.md): the `agent-bridge` Kotlin library, and [what its screen tools reach](docs/android.md)
-- [The CLI, flows and the client](docs/cli.md)
+- [The CLI and the client](docs/cli.md): init, doctor, arguments, batch and REPL, the activity hook, the runtime and `connect()`
+- [Sessions](docs/sessions.md): one connection for all of an agent's calls, and what survives a reload
+- [Flows](docs/flows.md): run checks without a model in the loop, and where flows go
+- [MCP server](docs/mcp.md): serve the app's tools as MCP tools
+- [Daemon](docs/daemon.md): for apps with no Metro or debugger
+- [Troubleshooting](docs/troubleshooting.md): the messages the CLI and daemon report, and their fixes
 - [Dials](docs/dials.md) (beta): tune values live in a web panel, then write them into source
 - [Scenarios](docs/scenarios.md): signed-in state, strict network, fixtures, gates
 - [Adapters](docs/adapters.md): TanStack Query, Zustand, Redux, Jotai, MMKV, AsyncStorage, SecureStore, Expo Router, React Navigation, web routers, web storage, network. An adapter that needs an API the platform lacks warns once and its tools throw a clear error; [where each one works](docs/adapters.md#where-each-adapter-works)
