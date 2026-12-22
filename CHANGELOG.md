@@ -1,5 +1,29 @@
 # @avasapp/agent-bridge
 
+## 0.11.0
+
+### Security
+
+- `ws` is now 8.23.0 or later, which fixes [a memory exhaustion bug](https://github.com/advisories/GHSA-37g9-w4hg-h9qr) that a client could trigger on `agent-bridge daemon`.
+
+### New
+
+- `agent-bridge doctor` checks the setup (Node, package, bridge file, Metro, daemon, sessions, app) without calling a tool, and says how to fix what is wrong. `--json` prints one object.
+- `wrapFetch` (`/network`) covers a fetch the bridge can't patch, such as react-native-nitro-fetch's: wrapped requests show up in `net.log` and can be mocked or blocked by strict mode. `init` reports a TODO for apps that use nitro-fetch.
+- NitroUI on iOS: `screen.swipe`, and `screen.pan` on a view with no pan recognizer, drag with real touch events. A drag reaches any view, fires real recognizers and flings; it used to move the scroll view under the start point and fail anywhere else. Needs `@avasapp/agent-bridge-nitro` 0.2.0 and an app rebuild.
+- The Swift package and the Android library can be installed by version, starting with 0.10.0, and `init` prints that version for them.
+- Each command has its own help (`agent-bridge call --help`), and `--version` / `-v` prints the version.
+
+### Changed
+
+- A bad `--timeout` or `--transport`, or a bad `timeoutMs` or `transport` passed to `connect()`, fails with a message naming it instead of a connection error. An empty `--timeout=` or `--transport=` means the flag was not given.
+- An unknown command prints a short list instead of the full help.
+
+### Fixed
+
+- `createStorageTools` and `localStorageTools` / `sessionStorageTools` used under the same name on a web page share one undo record, so `bridge.restore` puts back changes made through either.
+- Windows: `dials serve --exec` and the dials screenshot command run in the Windows shell instead of failing for lack of `/bin/sh`; `init` keeps the `^` in the version range it installs; `init` and `dials check` print and write paths with forward slashes; and a `--on-activity` command that runs too long is reported as stopped.
+
 ## 0.10.0
 
 ### Security
