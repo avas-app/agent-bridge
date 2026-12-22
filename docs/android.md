@@ -1,6 +1,6 @@
 # Android
 
-`agent-bridge` (Kotlin) drives a native Android debug build through [`agent-bridge daemon`](cli.md#daemon). Setup and the Gradle coordinates are in [native/android](../native/android/README.md). This page covers what the screen and network tools can reach.
+`agent-bridge` (Kotlin) drives a native Android debug build through [`agent-bridge daemon`](daemon.md). Setup and the Gradle coordinates are in [native/android](../native/android/README.md). This page covers what the screen and network tools can reach.
 
 ## Views
 

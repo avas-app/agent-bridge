@@ -1,6 +1,6 @@
 # NitroUI
 
-`@avasapp/agent-bridge/nitro-ui` drives a [NitroUI](https://github.com/margelo/nitro-ui) dev build. NitroUI has no Metro or debugger, so the app dials out to [`agent-bridge daemon`](cli.md#daemon). Written against NitroUI 0.3.
+`@avasapp/agent-bridge/nitro-ui` drives a [NitroUI](https://github.com/margelo/nitro-ui) dev build. NitroUI has no Metro or debugger, so the app dials out to [`agent-bridge daemon`](daemon.md). Written against NitroUI 0.3.
 
 ## Setup
 
