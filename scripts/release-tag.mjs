@@ -14,7 +14,7 @@ export function versionOf(tag) {
 
 /** The body of a version's section in CHANGELOG.md. */
 export function notesFor(changelog, version) {
-  const lines = changelog.split('\n')
+  const lines = changelog.split(/\r?\n/)
   const from = lines.indexOf(`## ${version}`)
   if (from === -1) throw new Error(`CHANGELOG.md has no "## ${version}" section`)
   const next = lines.findIndex((line, i) => i > from && line.startsWith('## '))
