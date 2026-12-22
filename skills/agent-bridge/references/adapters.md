@@ -39,7 +39,7 @@ import { wrapFetch } from '@avasapp/agent-bridge/network'
 export const apiFetch = wrapFetch(nitroFetch)
 ```
 
-Arguments, `init` options such as `stream` included, reach nitro-fetch as they are. Release builds return `nitroFetch` itself. Wrap the library's `fetch`, not your own helper that awaits something and then calls the global one, or each request is logged twice.
+Arguments, `init` options such as `stream` included, reach nitro-fetch as they are. Release builds return `nitroFetch` itself. Wrap the library's own `fetch`, not a helper around it: a helper that builds the URL or awaits something first is logged and matched as two requests, the helper's arguments and the real one. In dev builds, calling `wrapFetch` also starts logging global `fetch` and `XMLHttpRequest`.
 
 - Only `fetch` is covered. `prefetch`, `prefetchOnAppStart`, `nitroFetchOnWorklet` and nitro-fetch's `XMLHttpRequest` are not logged, mocked or blocked.
 - A `stream: true` response body is not logged.

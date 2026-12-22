@@ -155,6 +155,49 @@ export const apiFetch = wrapFetch(nitroFetch)
   expect(wrapped.report!.todos.join()).not.toContain('nitro')
 })
 
+test('a second run does not take its own commented-out lines for wiring', async () => {
+  const pkg = JSON.parse(EXPO_ROUTER_FULL['package.json']!)
+  pkg.dependencies['react-native-nitro-fetch'] = '1.11.0'
+  const first = await initIn(
+    { ...EXPO_ROUTER_FULL, 'package.json': JSON.stringify(pkg) },
+    { skill: false, network: true },
+  )
+  const bridge = first.files['src/dev/agent-bridge.tsx']!
+  for (const force of [false, true]) {
+    const io = testIo(first.root)
+    await runInit({ json: true, dir: '.', skill: false, network: true, force }, io)
+    const file = readTree(first.root)['src/dev/agent-bridge.tsx']!
+    expect(file).toBe(bridge)
+    expect(file).toContain('TODO react-native-nitro-fetch')
+    expect(file).toContain('TODO socket.io')
+    const { todos } = JSON.parse(io.out.join('\n')) as InitReport
+    // Without --force the file is left alone, so there is nothing new to report.
+    expect(todos).toEqual(force ? first.report!.todos : [])
+  }
+})
+
+test('commented-out wiring does not count as wiring', async () => {
+  const pkg = JSON.parse(EXPO_ROUTER_FULL['package.json']!)
+  pkg.dependencies['react-native-nitro-fetch'] = '1.11.0'
+  const { files, report } = await initIn(
+    {
+      ...EXPO_ROUTER_FULL,
+      'package.json': JSON.stringify(pkg),
+      'src/lib/api.ts': `import { wrapFetch } from '@avasapp/agent-bridge/network'
+import { socketIoTools } from '@avasapp/agent-bridge/socket.io'
+// export const apiFetch = wrapFetch(nitroFetch)
+/*
+export const realtimeDevTools = socketIoTools(socket)
+*/
+`,
+    },
+    { skill: false, network: true },
+  )
+  expect(files['src/dev/agent-bridge.tsx']).not.toContain("from '../lib/api'")
+  expect(report!.todos.join()).toContain('nitro')
+  expect(report!.todos.join()).toContain('socket.io')
+})
+
 describe('side files', () => {
   test('patches tsconfig, eslint, package.json and AGENTS.md', async () => {
     const { files, report } = await initIn(EXPO_ROUTER_FULL, { skill: false })

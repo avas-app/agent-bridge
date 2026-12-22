@@ -19,6 +19,7 @@ import { createStorageTools } from '@avasapp/agent-bridge/storage'
 import { localStorageTools, sessionStorageTools } from '@avasapp/agent-bridge/web-storage'
 import { createStoreTools } from '@avasapp/agent-bridge/store'
 import { dial, DialsOverlay, useDials } from '@avasapp/agent-bridge/dials'
+import { wrapFetch } from '@avasapp/agent-bridge/network'
 
 queryTools(new QueryClient())
 ablyTools(new Ably.Realtime({ key: 'app.key:secret', autoConnect: false }))
@@ -51,6 +52,10 @@ export const size2: number = dial.useNumber('size2', 4, { min: 0 })
 export const mode: 'a' | 'b' = dial.useEnum('mode', 'a', ['a', 'b'])
 export const on: boolean = dial.useBoolean('on', true)
 export const label: string = dial.useText('label', 'x') + dial.useColor('tint', '#000')
+
+export const apiFetch: (url: string) => Promise<Response> = wrapFetch(
+  (url: string, _init?: { stream?: boolean }) => fetch(url),
+)
 
 // @ts-expect-error not a QueryClient
 queryTools({})

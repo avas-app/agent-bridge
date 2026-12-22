@@ -7,11 +7,13 @@ import {
   contentTypeOf,
   finishEntry,
   isOffline,
+  isSending,
   isSkipped,
   matchingMocks,
   mockRequest,
   type NetworkState,
   OFFLINE_MESSAGE,
+  type RequestLine,
   responseParts,
   sleep,
   markResponse,
@@ -80,31 +82,49 @@ function abortError(): Error {
 // Global, so a second copy of this module still knows a wrapped function.
 const WRAPPED = Symbol.for('@avasapp/agent-bridge/fetch')
 
-// On React Native the original fetch opens an XHR synchronously; the XHR
-// patch sees `insideFetch` and leaves it alone, so nothing is logged twice.
-function send(state: NetworkState, fetch: FetchFn, input: unknown, init?: RequestInit) {
-  state.insideFetch += 1
-  try {
-    return fetch.call(globalThis, input, init)
-  } finally {
-    state.insideFetch -= 1
+const requestOf = (input: unknown) =>
+  (typeof input === 'object' && input ? input : {}) as RequestLike
+
+function requestLine(input: unknown, init?: RequestInit): RequestLine {
+  const req = requestOf(input)
+  return {
+    method: String(init?.method ?? req.method ?? 'GET').toUpperCase(),
+    url: typeof input === 'string' ? input : (req.url ?? String(input)),
   }
 }
 
-/** Logs a request and answers it from mocks; `callOriginal` makes the real one. */
+// An original fetch opens its XHR, or calls another fetch, synchronously: `sending`
+// tells those apart from new requests, so nothing is logged twice.
+function send(
+  state: NetworkState,
+  sending: NonNullable<NetworkState['sending']>,
+  fetch: FetchFn,
+  input: unknown,
+  init?: RequestInit,
+) {
+  const outer = state.sending
+  state.sending = sending
+  try {
+    return fetch.call(globalThis, input, init)
+  } finally {
+    state.sending = outer
+  }
+}
+
+/** Logs a request and answers it from mocks; `fetch` makes the real one. */
 function intercept(
   state: NetworkState,
-  callOriginal: FetchFn,
+  fetch: FetchFn,
+  wrapped: boolean,
   input: unknown,
   init?: RequestInit,
   streamed = false,
 ): Promise<Response> {
-  const req = (typeof input === 'object' && input ? input : {}) as RequestLike
-  const url =
-    typeof input === 'string' ? input : (req.url ?? String(input))
+  const req = requestOf(input)
+  const { method, url } = requestLine(input, init)
+  const callOriginal: FetchFn = (i, o) => send(state, { method, url, wrapped }, fetch, i, o)
   if (isSkipped(state, url)) return callOriginal(input, init)
 
-  const method = String(init?.method ?? req.method ?? 'GET').toUpperCase()
   let requestBody = bodyText(init?.body)
   const entry = startEntry(state, {
     method,
@@ -219,11 +239,12 @@ export function patchFetch(state: NetworkState): (() => void) | null {
   const original = g.fetch
   if (typeof original !== 'function') return null
 
-  const callOriginal: FetchFn = (input, init) => send(state, original, input, init)
   const wrapped = mark(function fetch(input, init) {
-    // Called by a `wrapFetch` function, which has already logged it.
-    if (state.insideWrapped) return callOriginal(input, init)
-    return intercept(state, callOriginal, input, init)
+    const line = requestLine(input, init)
+    // A `wrapFetch` function sending the request it has already logged.
+    if (state.sending?.wrapped && isSending(state, line))
+      return send(state, { ...line, wrapped: false }, original, input, init)
+    return intercept(state, original, false, input, init)
   })
 
   g.fetch = wrapped
@@ -237,16 +258,11 @@ export function wrapOwnFetch(fetch: FetchFn): FetchFn {
   if ((fetch as { [WRAPPED]?: boolean })[WRAPPED]) return fetch
   return mark((input, init) => {
     const state = networkState()
-    const callOriginal: FetchFn = (i, o) => {
-      state.insideWrapped += 1
-      try {
-        return send(state, fetch, i, o)
-      } finally {
-        state.insideWrapped -= 1
-      }
-    }
+    const line = requestLine(input, init)
+    // Another wrapper, or global fetch, has already logged this request.
+    if (isSending(state, line)) return send(state, { ...line, wrapped: true }, fetch, input, init)
     // `stream` is nitro-fetch's flag; its `clone()` loses a streamed body.
     const streamed = (init as { stream?: boolean } | undefined)?.stream === true
-    return intercept(state, callOriginal, input, init, streamed)
+    return intercept(state, fetch, true, input, init, streamed)
   })
 }

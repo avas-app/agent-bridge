@@ -49,9 +49,13 @@ export function installNetwork(): void {
  * use the returned function and its requests are logged, mocked and held to
  * strict mode like global fetch's.
  */
-export function wrapFetch<T extends (input: never, init?: never) => Promise<Response>>(fetch: T): T {
+export function wrapFetch<T extends (input: never, init?: never) => Promise<Response>>(
+  fetch: T,
+): (...args: Parameters<T>) => Promise<Response> {
   installNetwork()
-  return wrapOwnFetch(fetch as unknown as Parameters<typeof wrapOwnFetch>[0]) as unknown as T
+  return wrapOwnFetch(fetch as unknown as Parameters<typeof wrapOwnFetch>[0]) as unknown as (
+    ...args: Parameters<T>
+  ) => Promise<Response>
 }
 
 /**

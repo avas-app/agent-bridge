@@ -8,6 +8,7 @@ import {
   markResponse,
   finishEntry,
   isOffline,
+  isSending,
   isSkipped,
   matchingMocks,
   mockRequest,
@@ -144,11 +145,12 @@ export function patchXhr(state: NetworkState): (() => void) | null {
   const { open, send, setRequestHeader, abort } = proto
 
   proto.open = function (this: Tagged, method: string, url: string | URL, ...rest: unknown[]) {
+    const line = { method: String(method).toUpperCase(), url: String(url) }
     this[META] = {
-      method: String(method).toUpperCase(),
-      url: String(url),
-      // Opened by the patched fetch's own original: fetch logs it already.
-      internal: state.insideFetch > 0,
+      ...line,
+      // The XHR a fetch sends itself with is already logged. React Native's may spell
+      // the URL differently; a wrapped function can make other requests, so compare those.
+      internal: state.sending?.wrapped === false || isSending(state, line),
       headers: {},
     }
     return (open as (...a: unknown[]) => void).call(this, method, url, ...rest)

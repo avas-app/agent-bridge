@@ -98,8 +98,76 @@ for (const kind of ['web', 'rn'] as const) {
       await fetch(`${API}/flags`)
       expect(log().map((e) => e.url)).toEqual([`${API}/flags`, `${API}/plants`])
     })
+
+    test('logs once when one wrapped function calls another', async () => {
+      const api = wrapFetch(nativeClient)
+      const authed = wrapFetch((url: string, init?: RequestInit) =>
+        api(url, { ...init, headers: { authorization: 'x' } }),
+      )
+      await authed(`${API}/plants`)
+      expect(calls).toHaveLength(1)
+      expect(log().map((e) => e.url)).toEqual([`${API}/plants`])
+    })
+
+    test('checks a fetch or XHR for another request made while wrapped', async () => {
+      const api = wrapFetch((url: string) => {
+        void fetch('https://telemetry.example/fetch')
+        const xhr = new XMLHttpRequest()
+        xhr.open('POST', 'https://telemetry.example/xhr')
+        xhr.send()
+        return nativeClient(url)
+      })
+      const error = spyOn(console, 'error').mockImplementation(() => {})
+      strictNetwork({ allow: [API] })
+      await api(`${API}/a`)
+      await tick()
+      error.mockRestore()
+      expect(server.hits).toEqual([])
+      expect(log().map((e) => `${e.method} ${e.url} ${e.status}`).sort()).toEqual([
+        `GET ${API}/a 200`,
+        'GET https://telemetry.example/fetch 501',
+        'POST https://telemetry.example/xhr 501',
+      ])
+    })
+
+    test('checks the full URL a base-URL helper asks for, even from a skipped one', async () => {
+      const api = wrapFetch((path: string) => fetch(`${API}/v1${path}`))
+      mock(`${API}/v1/plants`, { json: 'mocked' })
+      expect(await (await api('/plants')).json()).toBe('mocked')
+      const error = spyOn(console, 'error').mockImplementation(() => {})
+      strictNetwork()
+      // `/status` is Metro's, so the wrapped call itself is not logged.
+      expect((await api('/status')).status).toBe(501)
+      error.mockRestore()
+      expect(server.hits).toEqual([])
+    })
+
+    test('logs once when the wrapped function sends the same request by XHR', async () => {
+      const api = wrapFetch((url: string) => xhrFetch(url))
+      await api(`${API}/plants`)
+      expect(log().map((e) => e.url)).toEqual([`${API}/plants`])
+    })
+
+    test('logs once when the global fetch under it is a wrapped function', async () => {
+      g.fetch = wrapFetch(nativeClient)
+      await wrapFetch((url: string) => fetch(url))(`${API}/g`)
+      expect(log().map((e) => e.url)).toEqual([`${API}/g`])
+    })
   })
 }
+
+test('the wrapped function promises only the call, not extra properties', () => {
+  g.XMLHttpRequest = class extends FakeXHR {}
+  g.fetch = nativeFetch
+  const client = Object.assign((url: string, _init?: { stream?: boolean }) => nativeClient(url), {
+    get: () => 1,
+  })
+  const api = wrapFetch(client)
+  const typed: (url: string, init?: { stream?: boolean }) => Promise<Response> = api
+  expect(typeof typed).toBe('function')
+  // @ts-expect-error: `get` stays on the original
+  expect(api.get).toBeUndefined()
+})
 
 test('the release stub returns the function it was given', () => {
   expect(noop.wrapFetch(nativeClient)).toBe(nativeClient)

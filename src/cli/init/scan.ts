@@ -38,6 +38,9 @@ const PATTERNS: Array<[Exclude<keyof ScanResult, 'bridgeUsers'>, string, RegExp]
   ['wrapFetch', '@avasapp/agent-bridge', /\b(wrapFetch)\s*\(/g],
 ]
 
+// The bridge file init writes shows its TODOs as commented-out code.
+const COMMENTED = /^\s*(\/\/.*$|\/\*[\s\S]*?\*\/)/gm
+
 /**
  * Finds zustand stores, MMKV instances and realtime clients with regexes, in
  * src/, app/, lib/ and the app's top-level files. A miss only costs a comment.
@@ -66,8 +69,9 @@ export function scan(
 
   const result: ScanResult = { stores: [], mmkv: [], socketIo: [], ably: [], realtimeTools: [], wrapFetch: [], bridgeUsers: [] }
   for (const path of files) {
-    const text = fs.read(path)
-    if (!text || text.length > maxBytes) continue
+    const source = fs.read(path)
+    if (!source || source.length > maxBytes) continue
+    const text = source.replace(COMMENTED, '')
     if (/\buseAgentBridge\s*\(|(from\s+|require\(\s*)['"]@avasapp\/agent-bridge['"]/.test(text))
       result.bridgeUsers.push(relative(dir, path))
     for (const [key, module, re] of PATTERNS) {
