@@ -24,7 +24,7 @@ class HybridAgentBridgeNitro : HybridAgentBridgeNitroSpec() {
       toY: Double,
       durationMs: Double,
       steps: Double,
-    ): Promise<Unit> {
+    ): Promise<Boolean> {
       Gate.require()
       return GestureDriver.swipe(fromX, fromY, toX, toY, durationMs, steps)
     }
