@@ -9,6 +9,9 @@ updates:
         patterns: ['*']
         # A major bump gets its own PR, so it can't hold up the rest.
         update-types: [minor, patch]
+    ignore:
+      # Must be the exact version NitroUI pins, or an app gets two copies.
+      - dependency-name: nitro-core
   - package-ecosystem: github-actions
     directory: /
     schedule:
