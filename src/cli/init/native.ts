@@ -76,7 +76,7 @@ const ADD: Record<PackageManager, string> = {
 
 const RUN: Record<PackageManager, string> = { bun: 'bun run', pnpm: 'pnpm run', yarn: 'yarn', npm: 'npm run' }
 
-function platformSteps(platform: Platform, p: NativeProject): NativeStep[] {
+function platformSteps(platform: Platform, p: NativeProject, version: string): NativeStep[] {
   if (platform === 'nitro-ui') {
     const missing = [PACKAGE, 'nitro-ui-core', 'nitro-ui-dev', 'nitro-networking', 'nitro-ui-renderer'].filter(
       (d) => !p.deps.includes(d),
@@ -98,7 +98,7 @@ function platformSteps(platform: Platform, p: NativeProject): NativeStep[] {
   if (platform === 'ios')
     return [
       {
-        step: 'Add the Swift package and link the AgentBridge product (iOS 15+)',
+        step: `Add the Swift package, version ${version}, and link the AgentBridge product (iOS 15+)`,
         code: 'https://github.com/avas-app/agent-bridge',
       },
       {
@@ -113,8 +113,8 @@ function platformSteps(platform: Platform, p: NativeProject): NativeStep[] {
       code: 'dependencyResolutionManagement { repositories { maven("https://jitpack.io") } }',
     },
     {
-      step: 'Add the library (app/build.gradle.kts), with a release tag for <tag>. If the group does not resolve, use com.github.avas-app.agent-bridge',
-      code: 'debugImplementation("dev.avas.agent-bridge:agent-bridge:<tag>")\nreleaseImplementation("dev.avas.agent-bridge:agent-bridge-noop:<tag>")',
+      step: 'Add the library (app/build.gradle.kts), from JitPack; the first sync can take several minutes. If the group does not resolve, use com.github.avas-app.agent-bridge',
+      code: `debugImplementation("dev.avas.agent-bridge:agent-bridge:${version}")\nreleaseImplementation("dev.avas.agent-bridge:agent-bridge-noop:${version}")`,
     },
     { step: 'Start it in Application.onCreate', code: 'AgentBridge.start(this)' },
     { step: 'Allow cleartext sockets to the dev machine in src/debug/AndroidManifest.xml (see the page above)' },
@@ -148,7 +148,7 @@ export function nativeReport(p: NativeProject, version: string): NativeReport {
     platforms: p.platforms.map((platform) => ({
       platform,
       docs: PAGE[platform],
-      steps: [...platformSteps(platform, p), run],
+      steps: [...platformSteps(platform, p, version), run],
     })),
   }
 }

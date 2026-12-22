@@ -10,6 +10,7 @@ bun run check   # typecheck, tests, build, release gates, and a consumer typeche
 - Tests live next to the code in `__tests__`. Client changes need a test against the fake Metro in `src/cli/client/__tests__/fake-metro.ts`.
 - A new adapter goes in its group under `src/adapters/`, with a production stub next to it (`<name>.noop.ts`, or `noop.ts` for a folder's `index.ts`) and a line in `src/entries.ts`. `bun run generate` writes the `package.json` subpath from that list, and `bun run check:gates` fails if the stub misses an export.
 - Anything users would notice gets a changeset: `bun run changeset`.
+- To release: merge a `Release X` PR made with `bunx changeset version`, publish to npm from `main`, then push the tag `@avasapp/agent-bridge@X`. A workflow adds the plain `X` tag that SwiftPM and JitPack install by, and the GitHub release.
 - Open an issue before a large change so we can agree on the shape first.
 
 ## Using AI tools

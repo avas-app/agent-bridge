@@ -115,11 +115,13 @@ describe('init on a project without React Native', () => {
 
   test('Android: JitPack, debug and no-op artifacts, start', async () => {
     const report = JSON.parse(await run({ 'app/build.gradle.kts': GRADLE_APP }, true))
+    const { version } = report
+    expect(version).toMatch(/^\d+\.\d+\.\d+/)
     expect(report.platforms[0].platform).toBe('android')
     const code = report.platforms[0].steps.map((s: { code?: string }) => s.code).join('\n')
     expect(code).toContain('maven("https://jitpack.io")')
-    expect(code).toContain('debugImplementation("dev.avas.agent-bridge:agent-bridge:<tag>")')
-    expect(code).toContain('releaseImplementation("dev.avas.agent-bridge:agent-bridge-noop:<tag>")')
+    expect(code).toContain(`debugImplementation("dev.avas.agent-bridge:agent-bridge:${version}")`)
+    expect(code).toContain(`releaseImplementation("dev.avas.agent-bridge:agent-bridge-noop:${version}")`)
     expect(code).toContain('AgentBridge.start(this)')
   })
 })
