@@ -12,6 +12,9 @@ updates:
     ignore:
       # Must be the exact version NitroUI pins, or an app gets two copies.
       - dependency-name: nitro-core
+      # tsup can't build types with TypeScript 7 yet (egoist/tsup#1405).
+      - dependency-name: typescript
+        update-types: ['version-update:semver-major']
   - package-ecosystem: github-actions
     directory: /
     schedule:

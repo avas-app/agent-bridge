@@ -5,7 +5,7 @@ bun install
 bun run check   # typecheck, tests, build, release gates, and a consumer typecheck
 ```
 
-Building needs Node 22.18 or later.
+Building and checking needs Node 22.22 or later.
 
 - After changing `native/react-native-android/`, run `native/android/gradlew -p scripts/android-sms-harness verify` (JDK 17 and an Android SDK): it builds the module, runs its Kotlin tests and checks the release build holds only the empty stub.
 - After changing how an entry is exported, run `bun run build && (cd examples/expo && npm ci) && bun run check:metro-release`: it release-bundles the Expo example with every entry imported and fails if real code is in it.
