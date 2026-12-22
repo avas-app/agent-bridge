@@ -311,11 +311,11 @@
     "redux-persist": "^6.0.0",
     "rollup": "^4.63.4",
     "socket.io-client": "^4.8.4",
-    "tsup": "^8.5.1",
+    "tsup": "^9.0.0",
     "typescript": "~6.0.3",
     "zustand": "^5.0.15"
   },
   "patchedDependencies": {
-    "tsup@8.5.1": "patches/tsup@8.5.1.patch"
+    "tsup@9.0.0": "patches/tsup@9.0.0.patch"
   }
 }
