@@ -1,9 +1,9 @@
 #!/usr/bin/env node
-import { createRequire } from 'node:module'
 import { mkdir, writeFile } from 'node:fs/promises'
 import { dirname, resolve } from 'node:path'
 import { parseArgs } from 'node:util'
 
+import { version } from '../../package.json'
 import {
   type AgentBridge,
   AgentBridgeCallError,
@@ -15,6 +15,8 @@ import {
 import { type FlowRun, parseScenarioFlag, runFlows } from './flows/flow'
 import { checkRunFlags, failedRun, loadFlows, logToStderr, selectFlows, writeReport } from './flows/flow-cli'
 import { resolveFlowFiles } from './flows/flow-files'
+import { timeoutFlag, transportFlag } from './flags'
+import { HELP, commandHelp, isCommand, unknownCommand } from './help'
 import { renderJson, renderJunit } from './flows/flow-report'
 import { parseCallArgv, readArgFile, runBatch } from './client/batch'
 import { daemonStatus } from './client/daemon'
@@ -38,6 +40,7 @@ import {
 import { hookMarker, projectRoot } from './session/state'
 import { connectSession } from './session/client'
 import { dialsCommand } from './dials-panel/cli'
+import { doctorCommand } from './doctor/doctor'
 import { appDaemonCommand } from './daemon/cli'
 import { nodeIo, runInit } from './init/index'
 import { mcpMain } from './mcp/run'
@@ -45,102 +48,6 @@ import type { OpenOptions } from './client/open'
 import { withPage } from './web-page/page'
 import { scanBundles } from '../shared/assert-absent'
 import { runMain } from '../shared/run-main'
-
-const HELP = `agent-bridge: drive a running React Native app from an agent
-
-Usage
-  agent-bridge init                       Set up this app: install, write the dev-only bridge
-                                          file and a smoke flow, print the line to mount it. In a NitroUI
-                                          or native iOS/Android project it only prints the steps
-  agent-bridge devices                    Apps connected to the daemon or to Metro
-  agent-bridge tools                      Tools the app exposes
-  agent-bridge call <tool> [args]         Call a tool. args: a JSON array, or one JSON value
-  agent-bridge call <tool> @args.json     Same, read from a file (@- is stdin): no argv size limit
-  agent-bridge call <tool> '"/feed"' @feed.json
-                                          With several words each is one argument; @file is
-                                          that file's JSON. A string starting with @: '"@user"'
-  agent-bridge call --batch               Read \`tool args\` lines from stdin (args may be @file); one JSON line per call, one connection
-  agent-bridge repl                       Interactive prompt (history, tab completion, .help). With
-                                          stdin not a terminal it behaves like call --batch
-  agent-bridge run <flow|dir|glob>...     Run flows in order on one connection: export default
-                                          async ({ step, call, expect }) => {}. A directory means
-                                          its *.flow.mjs. Each flow ends with bridge.restore, even
-                                          on failure (--keep skips it); a scenario export is
-                                          applied first. Exits 1 if any flow failed
-  agent-bridge run <flow...> --open <url> [--headed]
-                                          Open a web page in a muted headless browser, wait for its
-                                          bridge on the daemon, run the flows, close the browser
-  agent-bridge scenarios                  Scenarios the app defines (scenario.apply applies one)
-  agent-bridge mcp                        Serve the app's tools as an MCP server on stdio (add to your agent's MCP
-                                          config). Uses this project's session, or starts one and
-                                          runs bridge.restore on exit (--keep: don't)
-  agent-bridge daemon [--host <addr>] [--port <n>] [--token <secret>|auto]
-                                          For apps that dial out with daemonTransport() (see docs/protocol.md).
-                                          Listens on 127.0.0.1:8099; any other --host needs --token
-                                          (16+ characters, or auto to make one)
-  agent-bridge assert-absent <files...>   Fail if a release build contains the bridge: JS bundles,
-                                          .apk, .aab, .ipa, .app, .xcarchive
-
-Sessions: one connection for all of an agent's calls
-  agent-bridge session start [--name n] [--idle 15m]   Connect once in the background
-  agent-bridge session stop [--name n] [--keep]        bridge.restore (unless --keep), then end
-  agent-bridge session stop --dry-run                  List what bridge.restore would undo; keep running
-  agent-bridge session list | status [--name n]
-  call, tools, repl and run use this project's running session (the only one, or the one
-  matching --metro/--device), and print its name. With several, pass --session <name>.
-
-Dials: tune values live from a web panel (see docs/dials.md)
-  agent-bridge dials list [--json]        App dials merged with the saved picks
-  agent-bridge dials resume               Apply the saved picks to the app
-  agent-bridge dials clear [id...]        Drop saved picks (after the values are committed)
-  agent-bridge dials check [--live]       Exit 1 if dial.* calls are left in source (--live: app dials with no source call)
-  agent-bridge dials serve [--port N] [--host H] [--tailscale] [--screenshot-cmd '<cmd {out}>'] [--outline <color>] [--new-key] [--idle 8h] [--no-session] [--open <url> [--headed]] [--exec '<cmd>']
-                                          Panel server; prints one URL with a key (kept in .agent-bridge/dials-key; --new-key replaces it).
-                                          Starts a session (--metro/--device) if the project has none and stops it on exit; --no-session skips that.
-                                          --open opens a web page (as run --open does) and keeps it open with the panel.
-                                          --exec runs <cmd> on each Commit (JSON on stdin, $DIALS_COMMIT_ID), in place of dials wait
-  agent-bridge dials wait [--timeout <s>] [--json]   Block until the panel asks for a commit (exit 2 on timeout)
-  agent-bridge dials show [--json]                    The current commit request and its status
-  agent-bridge dials commit-status <writing|done|failed|cancelled> [<id>] [--message <text>] [--reload]
-  agent-bridge dials cancel                            Cancel a commit that is stuck
-
-Options
-  --metro <host:port>    Metro dev server (env AGENT_BRIDGE_METRO, default localhost:8081)
-  --device <text>        Pick an app when several are connected
-  --transport <name>     auto (default), daemon, expo or cdp
-  --timeout <ms>         Per-call timeout (default 10000)
-  --on-activity <cmd>    Shell command run after a call, at most once a minute (env AGENT_BRIDGE_ON_ACTIVITY)
-  --out <file>           call: write the result to a file and print its size and shape
-                         (--batch: a directory, one <n>-<tool>.json per call)
-                         run: the report file (with --reporter json|junit)
-                         a result with an \`image\` data URL is saved to a file and printed as { path, mimeType, bytes }
-  --stop-on-error        call --batch: stop after the first failed call
-  --full                 call: print results over 32 KB instead of a summary
-  --json                 call screen.snapshot: print JSON with rects, not one line per element (call --batch and repl stay JSON)
-                         (--out also writes JSON)
-  --strict               run: fail a flow if the app logged an error
-  --bail                 run: stop at the first failed flow
-  --grep <text>          run: only flows whose name or path (relative to here) contains text
-  --open <url>           run, dials serve: open this web page and use it (needs \`agent-bridge daemon\`)
-  --headed               with --open: show the browser window
-  --keep                 run: no bridge.restore after each flow (session stop: keep the session)
-  --reporter <name>      run: text (default), json or junit; step lines and flow output go to stderr
-  --scenario <name>      run: also apply this scenario (repeatable). Options as
-                         JSON after "=": --scenario 'signedIn={"user":{"name":"Ada"}}'
-  --session <name>       Use this session (env AGENT_BRIDGE_SESSION)
-  --no-session           Connect directly even if a session is running
-
-init options
-  --dir <path>           The app (default: the current directory)
-  --out <file>           Bridge file path, inside the app (default src/dev/agent-bridge.tsx, or dev/)
-  --dry-run              Print what it would do and the files; change nothing
-  --force                Regenerate files init wrote that are still unedited (edited ones get a .new copy)
-  --no-install           Print the install command instead of running it
-  --no-skill             Don't run \`npx skills add avas-app/agent-bridge\`
-  --network, --no-network  Wire networkTools into a new bridge file (asked in a terminal; off otherwise)
-  --json                 Machine-readable report on stdout; never prompts
-  --yes, -y              Never prompt
-`
 
 /** Errors a failed call brought back, for printing before the failure. */
 const failedLogs = (error: unknown): LogEntry[] =>
@@ -201,18 +108,34 @@ async function main() {
       'app-id': { type: 'string' },
       yes: { type: 'boolean', short: 'y' },
       help: { type: 'boolean', short: 'h' },
+      version: { type: 'boolean', short: 'v' },
     },
   })
   const [command, ...rest] = positionals
-  if (!command || values.help) {
+  if (values.version) {
+    console.log(version)
+    return
+  }
+  const about = command === 'help' ? rest[0] : values.help ? command : undefined
+  if (about !== undefined && about !== DAEMON_COMMAND) {
+    if (!isCommand(about)) throw new Error(unknownCommand(about))
+    process.stdout.write(commandHelp(about))
+    return
+  }
+  if (!command || command === 'help' || values.help) {
     process.stdout.write(HELP)
     return
   }
+  if (!isCommand(command) && command !== DAEMON_COMMAND) throw new Error(unknownCommand(command))
+  // `dials wait --timeout` is in seconds and checks itself.
+  const dialsWait = command === 'dials' && rest[0] === 'wait'
+  // `doctor` and `devices` don't check flags they have no use for.
+  const usesTimeout = !dialsWait && command !== 'doctor' && command !== 'devices'
   const options: ConnectOptions = {
     metro: values.metro,
     device: values.device,
-    transport: values.transport as ConnectOptions['transport'],
-    timeoutMs: values.timeout ? Number(values.timeout) : undefined,
+    transport: command === 'doctor' ? undefined : transportFlag(values.transport),
+    timeoutMs: usesTimeout ? timeoutFlag(values.timeout) : undefined,
   }
   /** `app`: connect to this daemon app directly, whatever session is running. */
   const withBridge = async (
@@ -281,6 +204,9 @@ async function main() {
         },
         nodeIo(),
       )
+      return
+    case 'doctor':
+      process.exitCode = await doctorCommand(values)
       return
     case 'devices': {
       const devices = await listDevices(options)
@@ -469,12 +395,7 @@ async function main() {
         }
       })
     case 'mcp':
-      return mcpMain(
-        values,
-        options,
-        (createRequire(import.meta.url)('@avasapp/agent-bridge/package.json') as { version: string })
-          .version,
-      )
+      return mcpMain(values, options, version)
     case 'dials':
       return dialsCommand(rest[0], rest.slice(1), values, (fn) => withBridge(fn))
     case 'session':
@@ -500,8 +421,6 @@ async function main() {
       }
       return
     }
-    default:
-      throw new Error(`Unknown command "${command}".\n\n${HELP}`)
   }
 }
 

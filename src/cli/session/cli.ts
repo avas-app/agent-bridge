@@ -4,9 +4,9 @@ import { existsSync, readFileSync, rmSync } from 'node:fs'
 import { resolve } from 'node:path'
 
 import type { ResultMessage } from '../../shared/protocol'
-import type { TransportName } from '../client/connection'
 import { ACTIVITY_ENV } from '../client/activity-hook'
 import { explicitMetro, metroHost } from '../client/discover'
+import { timeoutFlag, transportFlag } from '../flags'
 import { sessionRequest } from './client'
 import { runSessionDaemon } from './daemon'
 import {
@@ -278,9 +278,9 @@ export async function daemonMain(flags: SessionFlags) {
       metro: flags.metro,
       device: flags.device,
       appId: flags['app-id'],
-      transport: flags.transport as 'auto' | TransportName | undefined,
+      transport: transportFlag(flags.transport),
       idleMs: parseDuration(flags.idle ?? '15m'),
-      timeoutMs: flags.timeout ? Number(flags.timeout) : undefined,
+      timeoutMs: timeoutFlag(flags.timeout),
     })
   } catch (error) {
     writePrivate(

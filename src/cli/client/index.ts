@@ -1,5 +1,6 @@
 import type { DeviceInfo, LogEntry, ToolInfo } from '../../shared/protocol'
 import type { TransportName } from './connection'
+import { checkTimeoutMs, checkTransport } from '../flags'
 import { callTimeout } from './call-timeout'
 import { daemonAppName, daemonStatus } from './daemon'
 import { listCdpTargets, metroHost } from './discover'
@@ -59,7 +60,8 @@ export type AgentBridge = {
 export async function connect(
   options: ConnectOptions = {},
 ): Promise<AgentBridge> {
-  const timeoutMs = options.timeoutMs ?? 10_000
+  const timeoutMs = checkTimeoutMs(options.timeoutMs ?? 10_000)
+  if (options.transport !== undefined) checkTransport(options.transport)
   const conn = await openConnection(options).catch(async (error: unknown) => {
     throw await explainConnectError(error, metroHost(options.metro), options.device)
   })
