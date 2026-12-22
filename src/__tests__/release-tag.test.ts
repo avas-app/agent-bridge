@@ -14,6 +14,7 @@ test('release notes are that version alone', () => {
   const text = '# x\n\n## 0.10.0\n\n### New\n\n- a\n\n## 0.1.0\n\n- b\n'
   expect(notesFor(text, '0.10.0')).toBe('### New\n\n- a')
   expect(notesFor(text, '0.1.0')).toBe('- b')
+  expect(notesFor(text.replaceAll('\n', '\r\n'), '0.10.0')).toBe('### New\n\n- a')
   expect(() => notesFor(text, '0.1')).toThrow('no "## 0.1" section')
 })
 

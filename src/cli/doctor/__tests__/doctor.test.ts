@@ -388,7 +388,8 @@ describe('doctor', () => {
     expect(fake.opened.count).toBe(0)
   })
 
-  test("under Bun the Node check reports the user's Node", async () => {
+  // bin.js never hands over to Bun on Windows.
+  test.skipIf(process.platform === 'win32')("under Bun the Node check reports the user's Node", async () => {
     const node = join(tmp, 'node')
     writeFileSync(node, '#!/bin/sh\necho v18.19.0\n', { mode: 0o755 })
     process.env.AGENT_BRIDGE_NODE = node
