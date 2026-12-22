@@ -9,9 +9,25 @@ import { createActivityHook, sessionHookWarning } from '../activity-hook'
 
 let dir: string
 beforeEach(() => {
-  dir = realpathSync(mkdtempSync(join(tmpdir(), 'ab-hook-')))
+  dir = realpathSync.native(mkdtempSync(join(tmpdir(), 'ab-hook-')))
 })
-afterEach(() => rmSync(dir, { recursive: true, force: true }))
+afterEach(() => {
+  try {
+    rmSync(dir, { recursive: true, force: true })
+  } catch {
+    // Windows keeps a folder locked while a command still runs in it.
+  }
+})
+
+// Commands run in cmd.exe on Windows, so these use node and no shell syntax.
+const node = (js: string) => `node -e "${js}"`
+const sleep = (ms: number) => node(`setTimeout(() => {}, ${ms})`)
+const failLater = node('setTimeout(() => process.exit(3), 300)')
+// The command and what it starts must both end; Windows always has cmd.exe above node.
+const survivor =
+  process.platform === 'win32'
+    ? node("setTimeout(() => require('fs').writeFileSync('survived', ''), 1000)")
+    : '(sleep 1; touch survived) & wait'
 
 const until = async (ok: () => boolean) => {
   for (let i = 0; i < 100 && !ok(); i++) await new Promise((r) => setTimeout(r, 20))
@@ -37,7 +53,7 @@ describe('activity hook', () => {
   test('runs in the project dir, once per minute, never for bridge.ping', async () => {
     let t = 1_000_000
     const hook = createActivityHook({
-      command: 'pwd >> out.txt',
+      command: node("require('fs').appendFileSync('out.txt', process.cwd() + String.fromCharCode(10))"),
       cwd: dir,
       report: () => {},
       now: () => t,
@@ -75,7 +91,7 @@ describe('activity hook', () => {
     expect(reports).toEqual(['on-activity command "exit 3" exited with code 3'])
 
     const slow = createActivityHook({
-      command: 'sleep 30',
+      command: sleep(1000),
       cwd: dir,
       report: () => {},
     })!
@@ -98,7 +114,7 @@ describe('activity hook', () => {
 
   test('the 30 s stop ends the whole process group, not just the shell', async () => {
     const hook = createActivityHook({
-      command: '(sleep 1; touch survived) & wait',
+      command: survivor,
       cwd: dir,
       report: () => {},
       killAfterMs: 250,
@@ -113,7 +129,7 @@ describe('activity hook', () => {
     writeFileSync(
       script,
       `import { createActivityHook } from ${JSON.stringify(join(import.meta.dir, '../activity-hook'))}
-createActivityHook({ command: '(sleep 1; touch survived) & wait', cwd: ${JSON.stringify(dir)}, report: () => {}, killAfterMs: 250 })!.ran('store.get')`,
+createActivityHook({ command: ${JSON.stringify(survivor)}, cwd: ${JSON.stringify(dir)}, report: () => {}, killAfterMs: 250 })!.ran('store.get')`,
     )
     expect(spawnSync(process.execPath, [script]).status).toBe(0)
     await new Promise((r) => setTimeout(r, 1600))
@@ -123,7 +139,7 @@ createActivityHook({ command: '(sleep 1; touch survived) & wait', cwd: ${JSON.st
   test('a stop is reported as a stop', async () => {
     const reports: string[] = []
     const hook = createActivityHook({
-      command: 'sleep 5',
+      command: sleep(5000),
       cwd: dir,
       report: (text) => reports.push(text),
       killAfterMs: 200,
@@ -139,7 +155,7 @@ createActivityHook({ command: '(sleep 1; touch survived) & wait', cwd: ${JSON.st
     writeFileSync(
       script,
       `import { createActivityHook } from ${JSON.stringify(join(import.meta.dir, '../activity-hook'))}
-createActivityHook({ command: 'sleep 0.3; exit 3', cwd: process.argv[2]!, report: () => {}, marker: process.argv[3] })!.ran('store.get')`,
+createActivityHook({ command: ${JSON.stringify(failLater)}, cwd: process.argv[2]!, report: () => {}, marker: process.argv[3] })!.ran('store.get')`,
     )
     expect(spawnSync(process.execPath, [script, dir, marker]).status).toBe(0)
     await until(() => existsSync(marker))

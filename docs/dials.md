@@ -107,7 +107,7 @@ The panel reads the app through a bridge session. `serve` uses the project's run
 A commit reaches the agent one of two ways. Without either, the panel marks it as queued and `dials list` shows it.
 
 - `agent-bridge dials wait --json`, run in the background: it exits with the commit, which wakes an agent whose harness re-invokes it when a background task ends.
-- `dials serve --exec '<cmd>'`: `serve` takes each commit and runs the command, with the commit as JSON on stdin and `DIALS_COMMIT_ID`, `DIALS_NOTE` and `DIALS_PROJECT` in its environment. The command should only tell the agent and return (it is stopped after 60 s); if it fails, the commit is marked failed with its error. The agent reads the commit with `agent-bridge dials show --json`.
+- `dials serve --exec '<cmd>'`: `serve` takes each commit and runs the command, with the commit as JSON on stdin and `DIALS_COMMIT_ID`, `DIALS_NOTE` and `DIALS_PROJECT` in its environment. The command should only tell the agent and return (it is stopped after 60 s); if it fails, the commit is marked failed with its error. The agent reads the commit with `agent-bridge dials show --json`. On Windows the command (and `--screenshot-cmd`) runs in `cmd.exe`, so write variables as `%DIALS_COMMIT_ID%`.
 
 `--exec` recipes:
 

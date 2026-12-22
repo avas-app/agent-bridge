@@ -1,4 +1,4 @@
-import { dirname, join, relative } from 'node:path'
+import { dirname, join, relative, sep } from 'node:path'
 
 import {
   type PackageManager,
@@ -150,6 +150,8 @@ export function expandWorkspaces(
   return [...found].sort()
 }
 
+export const posix = (p: string) => p.split(sep).join('/')
+
 const firstExisting = (dir: string, fs: ReadFs, candidates: string[]) =>
   candidates.find((c) => fs.exists(join(dir, c)))
 
@@ -168,7 +170,7 @@ export function detect(
     if (isWorkspaceRoot(dir, fs)) {
       const apps = expandWorkspaces(dir, workspacePatterns(dir, fs), fs)
         .filter((d) => isApp(d, fs))
-        .map((d) => relative(dir, d))
+        .map((d) => posix(relative(dir, d)))
       return {
         error: apps.length
           ? `${dir} is a monorepo root. Rerun with --dir pointing at the app: ${apps.map((a) => `--dir ${a}`).join(', ')}`

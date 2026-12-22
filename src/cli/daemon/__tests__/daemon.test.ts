@@ -328,13 +328,13 @@ describe('agent-bridge daemon', () => {
 
   test('the socket is 0600, one daemon runs at a time, and stop removes it', async () => {
     const d = await daemon()
-    expect(statSync(d.socket).mode & 0o777).toBe(0o600)
+    if (process.platform !== 'win32') expect(statSync(d.socket).mode & 0o777).toBe(0o600)
     await expect(runAppDaemon({ port: 0 })).rejects.toThrow('already running')
     await d.stop()
     expect(existsSync(d.socket)).toBe(false)
   })
 
-  test('the command removes its socket on SIGINT and SIGTERM', async () => {
+  test.skipIf(process.platform === 'win32')('the command removes its socket on SIGINT and SIGTERM', async () => {
     for (const signal of ['SIGINT', 'SIGTERM'] as const) {
       const child = spawn(process.execPath, [join(import.meta.dir, '../../cli.ts'), 'daemon', '--port', '0'], {
         env: { ...process.env, AGENT_BRIDGE_STATE_DIR: stateDir },

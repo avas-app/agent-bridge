@@ -244,9 +244,11 @@ describe('session daemon', () => {
     cleanups.push(() => daemon.stop(true))
 
     const files = sessionFiles('one', dir)
-    expect(statSync(dir).mode & 0o777).toBe(0o700)
-    expect(statSync(files.state).mode & 0o777).toBe(0o600)
-    expect(statSync(files.socket).mode & 0o777).toBe(0o600)
+    if (process.platform !== 'win32') {
+      expect(statSync(dir).mode & 0o777).toBe(0o700)
+      expect(statSync(files.state).mode & 0o777).toBe(0o600)
+      expect(statSync(files.socket).mode & 0o777).toBe(0o600)
+    }
     expect(listSessions().map((s) => s.name)).toEqual(['one'])
 
     const bridge = await connectSession({ metro })
@@ -299,7 +301,8 @@ describe('session daemon', () => {
       idleMs: 0,
       healthMs: 20,
       project: dir,
-      onActivity: `echo "$PWD" >> '${marks}'; exit 2`,
+      // Runs in cmd.exe on Windows, so node and not shell syntax.
+      onActivity: `node -e "require('fs').appendFileSync('marks', process.cwd() + String.fromCharCode(10)); process.exit(2)"`,
     })
     cleanups.push(() => daemon.stop(true))
     const exists = () => {
@@ -319,7 +322,9 @@ describe('session daemon', () => {
     for (let i = 0; i < 100 && !exists(); i++)
       await new Promise((r) => setTimeout(r, 20))
     await new Promise((r) => setTimeout(r, 100))
-    expect(exists()).toBe(`${realpathSync(dir)}\n`)
+    // Once, in the project dir; Windows may spell the temp dir in 8.3 short form.
+    const ran = exists().split('\n').filter(Boolean)
+    expect(ran.map((p) => realpathSync.native(p))).toEqual([realpathSync.native(dir)])
     const log = readFileSync(sessionFiles('hooked', dir).log, 'utf8')
     expect(log.match(/exited with code 2/g)).toHaveLength(1)
   })

@@ -1,7 +1,7 @@
 // `agent-bridge dials list|resume|clear|check|serve|wait|show|commit-status|cancel`
 import { randomBytes } from 'node:crypto'
 import { chmodSync, existsSync, mkdirSync, readFileSync, readdirSync, renameSync, statSync, writeFileSync } from 'node:fs'
-import { dirname, join, relative, resolve } from 'node:path'
+import { dirname, join, relative, resolve, sep } from 'node:path'
 
 import WebSocket from 'ws'
 
@@ -79,7 +79,7 @@ export function scanDialCalls(root: string): DialCall[] {
         const text = readFileSync(path, 'utf8')
         for (const m of text.matchAll(CALL)) {
           const line = text.slice(0, m.index).split('\n').length
-          found.push({ file: relative(root, path), line, type: (m[1] as string).replace(/^use/, '').toLowerCase(), id: m[3] as string })
+          found.push({ file: relative(root, path).split(sep).join('/'), line, type: (m[1] as string).replace(/^use/, '').toLowerCase(), id: m[3] as string })
         }
       }
     }

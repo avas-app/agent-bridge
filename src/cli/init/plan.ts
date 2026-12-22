@@ -1,6 +1,6 @@
-import { dirname, isAbsolute, join, relative, sep } from 'node:path'
+import { dirname, isAbsolute, join, relative } from 'node:path'
 
-import { type Detection, type ReadFs, PACKAGE } from './detect'
+import { type Detection, type ReadFs, PACKAGE, posix } from './detect'
 import { parseJsonc } from './jsonc'
 import { binFallback, installCommand } from './package-manager'
 import {
@@ -115,8 +115,6 @@ const MARKERS: Array<[keyof Detection['has'], RegExp, string]> = [
   ['socketIo', /realtimeDevTools|socketIoTools|realtime/i, 'socket.io-client'],
   ['ably', /realtimeDevTools|ablyTools|realtime/i, 'ably'],
 ]
-
-const posix = (p: string) => p.split(sep).join('/')
 
 /** `../stores/auth` from one file to another, without the extension. */
 export function importPath(fromFile: string, toFile: string): string {

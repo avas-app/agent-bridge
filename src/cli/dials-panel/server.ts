@@ -1,5 +1,5 @@
 // The local web panel's server: one key, every route, fans out to the project's live sessions.
-import { type ChildProcess, execFileSync, execFile, spawn } from 'node:child_process'
+import { type ChildProcess, execFileSync, execFile, spawn, spawnSync } from 'node:child_process'
 import { randomBytes, randomUUID, timingSafeEqual } from 'node:crypto'
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -131,10 +131,11 @@ function runScreenshotCmd(cmd: string): Promise<string> {
   const dir = mkdtempSync(join(tmpdir(), 'dials-shot-'))
   const out = join(dir, 'shot.png')
   return new Promise<string>((resolve, reject) => {
+    const windows = process.platform === 'win32'
     execFile(
-      '/bin/sh',
-      ['-c', cmd.replaceAll('{out}', '"$1"'), 'sh', out],
-      { timeout: 30_000 },
+      windows ? cmd.replaceAll('{out}', `"${out}"`) : '/bin/sh',
+      windows ? [] : ['-c', cmd.replaceAll('{out}', '"$1"'), 'sh', out],
+      { timeout: 30_000, shell: windows, windowsHide: true },
       (error, _stdout, stderr) => {
         try {
           if (error) throw new Error(`screenshot command failed: ${stderr.trim() || error.message}`)
@@ -340,10 +341,14 @@ export function createDialsServer(options: DialsServerOptions = {}) {
   let closing = false
   const failCommit = (id: string, message: string) =>
     updateCommit(project, (c) => (c?.id === id && c.status === 'taken' ? { ...c, status: 'failed', message } : undefined))
+  const windows = process.platform === 'win32'
   // Its own process group, so a timeout or close stops whatever the command started too.
   const killGroup = (child: ChildProcess) => {
     try {
-      if (child.pid) process.kill(-child.pid, 'SIGKILL')
+      if (!child.pid) return
+      // Windows has no process groups; taskkill walks the tree instead.
+      if (windows) spawnSync('taskkill', ['/pid', String(child.pid), '/T', '/F'], { stdio: 'ignore', windowsHide: true })
+      else process.kill(-child.pid, 'SIGKILL')
     } catch {}
   }
   function deliver(): Promise<void> {
@@ -351,9 +356,11 @@ export function createDialsServer(options: DialsServerOptions = {}) {
     const commit = cmd && !closing ? takeCommit(project) : null
     if (!cmd || !commit) return Promise.resolve()
     return new Promise<void>((resolve) => {
-      const child = spawn('/bin/sh', ['-c', cmd], {
+      const child = spawn(windows ? cmd : '/bin/sh', windows ? [] : ['-c', cmd], {
         cwd: project,
-        detached: true,
+        shell: windows,
+        detached: !windows,
+        windowsHide: true,
         stdio: ['pipe', 'ignore', 'pipe'],
         env: { ...process.env, DIALS_COMMIT_ID: commit.id, DIALS_NOTE: commit.note ?? '', DIALS_PROJECT: project },
       })

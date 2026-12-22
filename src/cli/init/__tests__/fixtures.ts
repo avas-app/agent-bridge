@@ -31,7 +31,7 @@ export function readTree(root: string): Tree {
       if (e.name === '.git') continue
       const p = join(d, e.name)
       if (e.isDirectory()) walk(p)
-      else out[relative(root, p)] = readFileSync(p, 'utf8')
+      else out[relative(root, p).replaceAll('\\', '/')] = readFileSync(p, 'utf8')
     }
   }
   walk(root)

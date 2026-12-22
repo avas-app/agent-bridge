@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 
 import { version } from '../../../../package.json'
-import { runInit } from '../index'
+import { nodeIo, runInit } from '../index'
 import type { InitReport } from '../plan'
 import {
   BARE_JS,
@@ -583,4 +583,10 @@ describe('errors and the report', () => {
     expect(report.choices.network.open).toBe(true)
     expect(readTree(root)).toEqual(before)
   })
+})
+
+test('the install command keeps a ^ range in the package spec', async () => {
+  const root = fixture({ 'argv.js': "require('fs').writeFileSync('argv.txt', process.argv[2])" })
+  expect(await nodeIo().exec(['node', 'argv.js', SPEC], root, false, 10_000)).toBe(0)
+  expect(readTree(root)['argv.txt']).toBe(SPEC)
 })

@@ -20,8 +20,11 @@ const note = (why) => {
 const child = spawn(e.AB_HOOK_COMMAND, { shell: true, cwd: e.AB_HOOK_CWD, stdio: 'ignore', windowsHide: true })
 const timer = setTimeout(() => {
   note('ran longer than ' + e.AB_HOOK_MS / 1000 + ' s and was stopped')
-  if (process.platform === 'win32') spawnSync('taskkill', ['/pid', String(process.pid), '/T', '/F'], { stdio: 'ignore' })
-  else process.kill(-process.pid, 'SIGKILL')
+  if (process.platform === 'win32') {
+    // Not our own pid: the caller would see taskkill's exit code 1, not a timeout.
+    spawnSync('taskkill', ['/pid', String(child.pid), '/T', '/F'], { stdio: 'ignore', windowsHide: true })
+    process.exit(137)
+  } else process.kill(-process.pid, 'SIGKILL')
 }, Number(e.AB_HOOK_MS))
 child.on('error', (error) => { note('failed: ' + error.message); process.exit(127) })
 child.on('exit', (code, signal) => {
