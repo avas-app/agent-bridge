@@ -12,6 +12,7 @@ export type NativeGestures = {
   enabled: boolean
   scrollState: (x: number, y: number) => ScrollState
   scrollTo: (x: number, y: number, offsetX: number, offsetY: number, animated: boolean) => ScrollState
+  /** Whether touches were sent; false when iOS moved the scroll view instead. Version 0.1.0 resolves to undefined. */
   swipe: (
     fromX: number,
     fromY: number,
@@ -19,7 +20,7 @@ export type NativeGestures = {
     toY: number,
     durationMs: number,
     steps: number,
-  ) => Promise<void>
+  ) => Promise<boolean | undefined>
 }
 
 type Proxy = { getHybridClass?: (name: string) => NativeGestures }

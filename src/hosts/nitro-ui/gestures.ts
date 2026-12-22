@@ -223,6 +223,11 @@ export function gestureTools(native: () => NativeGestures | null, platform: () =
     if (!module) throw new Error(MISSING(tool))
     return module
   }
+  const drag = async (module: NativeGestures, p: Plan) => {
+    const touched = await module.swipe(p.from.x, p.from.y, p.to.x, p.to.y, p.duration, p.steps)
+    await wait(50)
+    return result(p, (touched ?? platform() !== 'ios') ? 'touch' : 'scroll')
+  }
   const result = (p: Plan, via: string) => ({
     from: [round2(p.from.x), round2(p.from.y)],
     to: [round2(p.to.x), round2(p.to.y)],
@@ -233,13 +238,10 @@ export function gestureTools(native: () => NativeGestures | null, platform: () =
   return {
     'screen.swipe': {
       description:
-        'A quick finger swipe that flings lists and flips pages: "up" | "down" | "left" | "right" (the way the finger moves) or {from: [x,y] | target, to: [x,y] | by: [dx,dy] | direction, distance}; then {duration (ms, 250), steps}. Without from it is centred on the screen; distance defaults to 60% of the screen (or of the from element). On NitroUI it needs @avasapp/agent-bridge-nitro; Android sends touch events, iOS steps the scroll view under the start point (no fling).',
+        'A quick finger swipe that flings lists and flips pages: "up" | "down" | "left" | "right" (the way the finger moves) or {from: [x,y] | target, to: [x,y] | by: [dx,dy] | direction, distance}; then {duration (ms, 250), steps}. Without from it is centred on the screen; distance defaults to 60% of the screen (or of the from element). On NitroUI it needs @avasapp/agent-bridge-nitro, which sends real touch events.',
       run: async (...args: unknown[]) => {
         const module = need('screen.swipe')
-        const p = plan('screen.swipe', args, SWIPE_MS)
-        await module.swipe(p.from.x, p.from.y, p.to.x, p.to.y, p.duration, p.steps)
-        await wait(50)
-        return result(p, platform() === 'ios' ? 'scroll' : 'touch')
+        return drag(module, plan('screen.swipe', args, SWIPE_MS))
       },
     },
     'screen.pan': {
@@ -253,10 +255,7 @@ export function gestureTools(native: () => NativeGestures | null, platform: () =
           await wait(50)
           return result(p, 'recognizer')
         }
-        const module = need('screen.pan')
-        await module.swipe(p.from.x, p.from.y, p.to.x, p.to.y, p.duration, p.steps)
-        await wait(50)
-        return result(p, platform() === 'ios' ? 'scroll' : 'touch')
+        return drag(need('screen.pan'), p)
       },
     },
   }
