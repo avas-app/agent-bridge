@@ -13,6 +13,8 @@ export type ScanResult = {
   ably: Found[]
   /** Realtime tools the app already exports from where its client is created. */
   realtimeTools: Found[]
+  /** Calls to `wrapFetch`: the app already routes its own fetch through the bridge. */
+  wrapFetch: Found[]
   /** Files that call useAgentBridge or import the package root: the app may mount the bridge already. */
   bridgeUsers: string[]
 }
@@ -33,7 +35,11 @@ const PATTERNS: Array<[Exclude<keyof ScanResult, 'bridgeUsers'>, string, RegExp]
   ['socketIo', 'socket.io-client', new RegExp(`(?:const|let)\\s+(\\w+)${TYPED}\\s*=\\s*io\\s*\\(`, 'g')],
   ['ably', 'ably', new RegExp(`(?:const|let)\\s+(\\w+)${TYPED}\\s*=\\s*new\\s+(?:Ably\\.)?Realtime(?:\\.Promise)?\\s*\\(`, 'g')],
   ['realtimeTools', '@avasapp/agent-bridge', /export\s+const\s+(\w+)\s*=\s*(?:socketIoTools|ablyTools)\s*\(/g],
+  ['wrapFetch', '@avasapp/agent-bridge', /\b(wrapFetch)\s*\(/g],
 ]
+
+// The bridge file init writes shows its TODOs as commented-out code.
+const COMMENTED = /^\s*(\/\/.*$|\/\*[\s\S]*?\*\/)/gm
 
 /**
  * Finds zustand stores, MMKV instances and realtime clients with regexes, in
@@ -61,10 +67,11 @@ export function scan(
   walk(dir, false)
   for (const sub of ['src', 'app', 'lib']) walk(join(dir, sub), true)
 
-  const result: ScanResult = { stores: [], mmkv: [], socketIo: [], ably: [], realtimeTools: [], bridgeUsers: [] }
+  const result: ScanResult = { stores: [], mmkv: [], socketIo: [], ably: [], realtimeTools: [], wrapFetch: [], bridgeUsers: [] }
   for (const path of files) {
-    const text = fs.read(path)
-    if (!text || text.length > maxBytes) continue
+    const source = fs.read(path)
+    if (!source || source.length > maxBytes) continue
+    const text = source.replace(COMMENTED, '')
     if (/\buseAgentBridge\s*\(|(from\s+|require\(\s*)['"]@avasapp\/agent-bridge['"]/.test(text))
       result.bridgeUsers.push(posix(relative(dir, path)))
     for (const [key, module, re] of PATTERNS) {

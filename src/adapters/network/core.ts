@@ -3,7 +3,7 @@ import { escapeRegex } from '../../shared/escape-regex'
 import { signalMocksRemoved } from '../../shared/mock-signal'
 import { type ApiRoutes, apiRoutes, type MockApiOptions } from './api'
 import { truncateBody } from './body'
-import { patchFetch } from './fetch'
+import { patchFetch, wrapOwnFetch } from './fetch'
 import { compileMatch, operationName } from './match'
 import {
   addMock,
@@ -42,6 +42,20 @@ export function installNetwork(): void {
   state.devHost = deriveDevHost()
   for (const undo of [patchXhr(state), patchFetch(state)])
     if (undo) state.uninstall.push(undo)
+}
+
+/**
+ * For a fetch that isn't the global one, such as react-native-nitro-fetch's:
+ * use the returned function and its requests are logged, mocked and held to
+ * strict mode like global fetch's.
+ */
+export function wrapFetch<T extends (input: never, init?: never) => Promise<Response>>(
+  fetch: T,
+): (...args: Parameters<T>) => Promise<Response> {
+  installNetwork()
+  return wrapOwnFetch(fetch as unknown as Parameters<typeof wrapOwnFetch>[0]) as unknown as (
+    ...args: Parameters<T>
+  ) => Promise<Response>
 }
 
 /**

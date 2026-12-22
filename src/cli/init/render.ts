@@ -37,6 +37,8 @@ export type BridgeFileInput = {
   redux?: boolean
   jotai?: boolean
   realtime: RealtimeTodo[]
+  /** react-native-nitro-fetch is a dependency and nothing wraps it yet. */
+  nitroFetch?: boolean
   /** Realtime tools the app already exports, wired live. */
   realtimeTools?: Imported[]
 }
@@ -60,6 +62,11 @@ export const JOTAI_WHY =
   'atoms often hold tokens: list only the atoms you want the agent to read and set, and add `redact` for secret ones'
 export const REALTIME_WHY =
   'the adapter must wrap the client where it is created, before the app subscribes'
+export const NITRO_FETCH_WHY =
+  'net.* never sees react-native-nitro-fetch requests unless the app wraps its fetch'
+export const NITRO_FETCH_LINE = 'export const apiFetch = wrapFetch(nitroFetch)'
+export const NITRO_FETCH_TODO =
+  `Where the app imports fetch from react-native-nitro-fetch (as nitroFetch), add \`${NITRO_FETCH_LINE}\` (import { wrapFetch } from '@avasapp/agent-bridge/network') and use apiFetch for requests`
 export const NETWORK_PROMPT =
   'Wire network tools? In dev builds they patch fetch and XMLHttpRequest so the agent can log and mock requests.'
 export const NETWORK_WHY =
@@ -180,6 +187,16 @@ export function renderBridgeFile(o: BridgeFileInput): string {
       `// import { jotaiTools } from '@avasapp/agent-bridge/jotai'`,
       `// import { getDefaultStore } from 'jotai'`,
       `// import { userAtom } from '../atoms'`,
+    )
+  if (o.nitroFetch)
+    L.push(
+      '',
+      `// TODO react-native-nitro-fetch: ${NITRO_FETCH_WHY}`,
+      `// (${DOCS}/adapters.md). Where you import it, add:`,
+      `//   import { fetch as nitroFetch } from 'react-native-nitro-fetch'`,
+      `//   import { wrapFetch } from '@avasapp/agent-bridge/network'`,
+      `//   ${NITRO_FETCH_LINE}`,
+      '// and use apiFetch for requests.',
     )
   for (const todo of o.realtime) {
     const r = REALTIME[todo.kind]

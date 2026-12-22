@@ -32,6 +32,7 @@ export const LIBRARIES = {
   secureStore: 'expo-secure-store',
   ably: 'ably',
   socketIo: 'socket.io-client',
+  nitroFetch: 'react-native-nitro-fetch',
   reactNavigation: '@react-navigation/native',
   typescript: 'typescript',
 } as const

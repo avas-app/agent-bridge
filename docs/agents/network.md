@@ -46,6 +46,19 @@ Add a mock for it (`net.mock`), don't turn strict mode off.
 `npx @avasapp/agent-bridge call net.strict` lists what it blocked. Strict mode
 sees JS `fetch`/XHR only, not images, WebSockets or native SDKs.
 
+## Requests missing from the log
+
+Only global `fetch` and `XMLHttpRequest` are seen. An app using
+`react-native-nitro-fetch` has to wrap its fetch, or `net.log` misses those
+requests and mocks and strict mode don't apply to them:
+
+```ts
+import { wrapFetch } from '@avasapp/agent-bridge/network'
+export const apiFetch = wrapFetch(nitroFetch) // use apiFetch for requests
+```
+
+nitro-fetch's `prefetch` and worklet fetch stay uncovered.
+
 ## Mocks and cached queries
 
 `bridge.restore` removes agent mocks and resets queries that hold data a mock

@@ -47,8 +47,8 @@ export type NetworkState = {
   logSize: number
   mocks: Mock[]
   nextSeq: number
-  /** Above zero while the patched fetch calls the original, which on React Native builds an XHR. */
-  insideFetch: number
+  /** The request an original fetch is running for right now; `wrapped` when it came from `wrapFetch`. */
+  sending: (RequestLine & { wrapped: boolean }) | null
   /** host:port of Metro, when the app can tell. */
   devHost: string | null
   skip: Array<string | RegExp>
@@ -62,6 +62,11 @@ export type NetworkState = {
   /** From `device.offline`: every request fails like offline, mocks included. */
   deviceOffline?: boolean
 }
+
+export type RequestLine = { method: string; url: string }
+
+export const isSending = (state: NetworkState, { method, url }: RequestLine): boolean =>
+  state.sending?.method === method && state.sending.url === url
 
 export type StrictRule = {
   allow: Array<(url: string) => boolean>
@@ -84,7 +89,7 @@ export function networkState(): NetworkState {
     logSize: LOG_SIZE,
     mocks: [],
     nextSeq: 1,
-    insideFetch: 0,
+    sending: null,
     devHost: null,
     skip: [],
     uninstall: [],
