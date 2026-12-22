@@ -17,9 +17,11 @@ export function checkTransport(value: string, name = 'transport'): 'auto' | Tran
   throw new Error(`${name} must be ${TRANSPORTS.slice(0, -1).join(', ')} or ${TRANSPORTS.at(-1)}, got ${JSON.stringify(value)}`)
 }
 
+// Empty is what an unset shell variable leaves, so it means "not given".
+
 /** `--timeout <ms>`, or undefined when not given. */
 export const timeoutFlag = (value: string | undefined) =>
-  value === undefined ? undefined : checkTimeoutMs(value.trim() ? Number(value) : Number.NaN, '--timeout', value)
+  value?.trim() ? checkTimeoutMs(Number(value), '--timeout', value) : undefined
 
 export const transportFlag = (value: string | undefined) =>
-  value === undefined ? undefined : checkTransport(value, '--transport')
+  value?.trim() ? checkTransport(value, '--transport') : undefined
