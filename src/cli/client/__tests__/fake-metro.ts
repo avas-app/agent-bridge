@@ -46,6 +46,8 @@ export async function startFakeMetro(options: Options = {}) {
   const server: Server = createServer((req, res) => {
     if (req.url === '/json/list' && live.hangList) {
       held.add(req.socket)
+    } else if (req.url === '/status') {
+      res.end('packager-status:running')
     } else if (req.url === '/json/list') {
       res.setHeader('content-type', 'application/json')
       res.end(
