@@ -129,11 +129,13 @@ async function main() {
   if (!isCommand(command) && command !== DAEMON_COMMAND) throw new Error(unknownCommand(command))
   // `dials wait --timeout` is in seconds and checks itself.
   const dialsWait = command === 'dials' && rest[0] === 'wait'
+  // `doctor` and `devices` don't check flags they have no use for.
+  const usesTimeout = !dialsWait && command !== 'doctor' && command !== 'devices'
   const options: ConnectOptions = {
     metro: values.metro,
     device: values.device,
-    transport: transportFlag(values.transport),
-    timeoutMs: dialsWait ? undefined : timeoutFlag(values.timeout),
+    transport: command === 'doctor' ? undefined : transportFlag(values.transport),
+    timeoutMs: usesTimeout ? timeoutFlag(values.timeout) : undefined,
   }
   /** `app`: connect to this daemon app directly, whatever session is running. */
   const withBridge = async (

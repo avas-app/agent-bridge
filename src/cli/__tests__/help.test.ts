@@ -38,6 +38,15 @@ describe('help', () => {
     expect(flag.stdout).not.toContain('--grep')
   })
 
+  test('dials help lists the per-call timeout as well as the one of dials wait', () => {
+    expect(commandHelp('dials')).toContain('--timeout <ms>')
+    expect(commandHelp('dials')).toContain('dials wait [--timeout <s>]')
+  })
+
+  test('doctor help does not claim it changes nothing', () => {
+    expect(commandHelp('doctor')).not.toContain('without changing anything')
+  })
+
   test('--help alone prints everything', async () => {
     for (const args of [['--help'], ['help'], []]) expect((await run(...args)).stdout).toBe(HELP)
   })

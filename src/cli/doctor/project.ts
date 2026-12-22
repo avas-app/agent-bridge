@@ -1,10 +1,12 @@
 // What `doctor` can tell about the app from its files alone.
-import { dirname, join, relative } from 'node:path'
+import { statSync } from 'node:fs'
+import { dirname, join, relative, resolve } from 'node:path'
 
 import { PACKAGE, detect, findUp, isWorkspaceRoot } from '../init/detect'
 import { nodeFs as fs } from '../init/index'
 import { detectNative } from '../init/native'
 import { scan } from '../init/scan'
+import { projectRoot } from '../session/state'
 
 export type Project = {
   dir: string
@@ -17,6 +19,30 @@ export type Project = {
   bridge: string[]
   /** The bridge dials out, so it needs `agent-bridge daemon`. */
   usesDaemon: boolean
+}
+
+/** The folder to check. A native project named by --dir is checked itself, not the JS package around it. */
+export function projectDir(given?: string): string {
+  const dir = resolve(given || process.cwd())
+  if (!statSync(dir, { throwIfNoEntry: false })?.isDirectory()) throw new Error(`--dir ${dir}: no such folder`)
+  return given && detectNative(dir, fs) ? dir : projectRoot(dir)
+}
+
+const WEB_BRIDGE = /\bstartAgentBridge\s*\(|(from\s+|require\(\s*|import\s*\(\s*)['"]@avasapp\/agent-bridge\/web['"]/
+
+const uncommented = (text: string) => text.replace(/(^|\s)\/\*[\s\S]*?\*\//g, '$1').replace(/(^|\s)\/\/.*$/gm, '$1')
+
+/** The scan's files, plus the web page's ways of mounting the bridge. */
+function bridgeFiles(dir: string, web: boolean): Set<string> {
+  const found = new Set<string>()
+  // The scan reads each file it walks once, so this sees the same files.
+  const read = (path: string) => {
+    const text = fs.read(path)
+    if (web && text && WEB_BRIDGE.test(uncommented(text))) found.add(relative(dir, path))
+    return text
+  }
+  for (const file of scan(dir, { ...fs, read }).bridgeUsers) found.add(file)
+  return found
 }
 
 function installedVersion(dir: string): string | undefined {
@@ -41,9 +67,9 @@ function kindOf(dir: string): Pick<Project, 'kind' | 'apps'> {
 
 export function readProject(dir: string): Project {
   const { kind, apps } = kindOf(dir)
-  const bridge = new Set<string>()
-  if (kind === 'rn' || kind === 'web' || kind === 'nitro') {
-    for (const file of scan(dir, fs).bridgeUsers) bridge.add(file)
+  const mounts = kind === 'rn' || kind === 'web' || kind === 'nitro'
+  const bridge = mounts ? bridgeFiles(dir, kind === 'web') : new Set<string>()
+  if (mounts) {
     // Where `init` writes it; the scan doesn't walk `dev/`.
     for (const ext of ['tsx', 'ts', 'jsx', 'js'])
       for (const folder of ['src/dev', 'dev']) {
@@ -59,7 +85,7 @@ export function readProject(dir: string): Project {
     bridge: [...bridge],
     usesDaemon:
       kind === 'web' || kind === 'nitro' || kind === 'native' ||
-      [...bridge].some((f) => /\bdaemonTransport\s*\(/.test(fs.read(join(dir, f)) ?? '')),
+      [...bridge].some((f) => /\bdaemonTransport\s*\(/.test(uncommented(fs.read(join(dir, f)) ?? ''))),
   }
 }
 

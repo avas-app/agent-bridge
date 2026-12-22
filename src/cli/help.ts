@@ -8,7 +8,8 @@ const USAGE = {
   devices: `  agent-bridge devices                    Apps connected to the daemon or to Metro`,
   doctor: `  agent-bridge doctor [--json] [--dir <app>]
                                           Check the setup (Node, package, bridge file, Metro, daemon,
-                                          sessions, app) without changing anything. Exits 1 on a failed check`,
+                                          sessions, app) without touching the app or starting a session.
+                                          Exits 1 on a failed check`,
   tools: `  agent-bridge tools                      Tools the app exposes`,
   call: `  agent-bridge call <tool> [args]         Call a tool. args: a JSON array, or one JSON value
   agent-bridge call <tool> @args.json     Same, read from a file (@- is stdin): no argv size limit
@@ -71,7 +72,7 @@ const OPTIONS: Option[] = [
   ['  --metro <host:port>    Metro dev server (env AGENT_BRIDGE_METRO, default localhost:8081)', ['devices', 'doctor', 'dials', ...CONNECTS]],
   ['  --device <text>        Pick an app when several are connected', ['doctor', 'dials', ...CONNECTS]],
   ['  --transport <name>     auto (default), daemon, expo or cdp', ['dials', ...CONNECTS]],
-  ['  --timeout <ms>         Per-call timeout (default 10000)', CONNECTS],
+  ['  --timeout <ms>         Per-call timeout (default 10000; also dials list and resume)', ['dials', ...CONNECTS]],
   ['  --on-activity <cmd>    Shell command run after a call, at most once a minute (env AGENT_BRIDGE_ON_ACTIVITY)', ['call', 'repl', 'run', 'mcp', 'session', 'dials']],
   [`  --out <file>           call: write the result to a file and print its size and shape
                          (--batch: a directory, one <n>-<tool>.json per call)

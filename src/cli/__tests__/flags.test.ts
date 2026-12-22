@@ -37,11 +37,24 @@ describe('--timeout and --transport', () => {
     })
   }
 
-  for (const value of ['0', '-1', 'Infinity', '', '1e12']) {
+  for (const value of ['0', '-1', 'Infinity', '1e12']) {
     test(`--timeout="${value}" is rejected`, async () => {
       expect((await run('tools', `--timeout=${value}`)).stderr).toContain('--timeout must be')
     })
   }
+
+  test('an empty flag, as from an unset variable, is not given', async () => {
+    const { stderr } = await run('tools', '--timeout=', '--transport=')
+    expect(stderr).toContain('Nothing is listening')
+    expect(stderr).not.toContain('must be')
+  })
+
+  test('commands that have no use for a flag do not check it', async () => {
+    expect((await run('devices', '--timeout=0')).stderr).not.toContain('--timeout must be')
+    const { stdout, stderr } = await run('doctor', '--json', '--timeout=5s', '--transport=bogus')
+    expect(stderr).toBe('')
+    expect(JSON.parse(stdout).checks.length).toBeGreaterThan(0)
+  })
 
   test('dials wait keeps its own --timeout in seconds, 0 included', async () => {
     const result = await run('dials', 'wait', '--timeout=0')
