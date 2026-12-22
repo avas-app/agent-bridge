@@ -307,7 +307,7 @@
     "jotai": "^3.0.2",
     "react": "19.3.1",
     "react-dom": "19.3.1",
-    "react-router": "^7",
+    "react-router": "^8",
     "redux-persist": "^6.0.0",
     "rollup": "^4.63.4",
     "socket.io-client": "^4.8.4",
