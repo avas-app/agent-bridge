@@ -290,7 +290,7 @@
   "devDependencies": {
     "@babel/core": "^8.1.9",
     "@changesets/cli": "^3.2.0",
-    "@expo/devtools": "^57.0.1",
+    "@expo/devtools": "^58.0.2",
     "@reduxjs/toolkit": "^2.14.0",
     "@rollup/plugin-commonjs": "^29.1.2",
     "@rollup/plugin-node-resolve": "^16.1.0",
