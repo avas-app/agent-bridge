@@ -55,6 +55,23 @@ its own tools the same way with `requires` from the package root.
 | `expo-router` | yes | yes | no |
 | `react-navigation` | yes | yes | no |
 
+## react-native-nitro-fetch
+
+`fetch` imported from `react-native-nitro-fetch` is not the global one, so `net.*` and strict mode can't see it. Wrap it once and use the wrapped one everywhere:
+
+```ts
+import { fetch as nitroFetch } from 'react-native-nitro-fetch'
+import { wrapFetch } from '@avasapp/agent-bridge/network'
+
+export const apiFetch = wrapFetch(nitroFetch)
+```
+
+Arguments, `init` options such as `stream` included, reach nitro-fetch as they are. Release builds return `nitroFetch` itself. Wrap the library's `fetch`, not your own helper that awaits something and then calls the global one, or each request is logged twice.
+
+- Only `fetch` is covered. `prefetch`, `prefetchOnAppStart`, `nitroFetchOnWorklet` and nitro-fetch's `XMLHttpRequest` are not logged, mocked or blocked.
+- A `stream: true` response body is not logged.
+- Mocked and blocked replies are the platform's `Response`, not nitro-fetch's: `url` is empty, and on React Native there may be no `body` stream or `bytes()`, so code that reads a stream needs the real server.
+
 ## Your own storage or store
 
 `createStorageTools` takes any storage that holds strings under keys. `read`, `write`, `remove` and `keys` may be async.

@@ -23,6 +23,8 @@ import {
   patchPackageScripts,
   patchTsconfig,
   realtimeTodoText,
+  NITRO_FETCH_TODO,
+  NITRO_FETCH_WHY,
   renderBridgeFile,
   renderFlowsReadme,
   renderMountSnippet,
@@ -314,6 +316,8 @@ export function plan(
       : []),
   ]
 
+  const nitroFetch = d.has.nitroFetch && o.network.enabled && !found.wrapFetch.length
+
   const existingText = fs.read(out)
   const existing = found.bridgeUsers.filter((f) => stripExt(join(d.dir, f)) !== stripExt(out))
   // The app mounts the bridge its own way: don't add a second one unless asked to.
@@ -346,6 +350,7 @@ export function plan(
         jotai: d.has.jotai,
         realtime,
         realtimeTools,
+        nitroFetch,
       }),
     )
   }
@@ -401,6 +406,7 @@ export function plan(
         items: ['navTools(navigationRef)'],
         why: `navTools needs the container ref you pass to <NavigationContainer> (${DOCS}/adapters.md)`,
       })
+    if (nitroFetch) todos.push(`${NITRO_FETCH_TODO}: ${NITRO_FETCH_WHY} (${DOCS}/adapters.md).`)
     for (const t of realtime) todos.push(`${realtimeTodoText(t)}: ${REALTIME_WHY} (${DOCS}/realtime.md).`)
   }
   const missing =

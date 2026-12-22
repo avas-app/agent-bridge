@@ -15,6 +15,7 @@ import {
   responseParts,
   sleep,
   markResponse,
+  networkState,
   setRequestBody,
   setResponseBody,
   startEntry,
@@ -76,138 +77,176 @@ function abortError(): Error {
   return error
 }
 
+// Global, so a second copy of this module still knows a wrapped function.
+const WRAPPED = Symbol.for('@avasapp/agent-bridge/fetch')
+
+// On React Native the original fetch opens an XHR synchronously; the XHR
+// patch sees `insideFetch` and leaves it alone, so nothing is logged twice.
+function send(state: NetworkState, fetch: FetchFn, input: unknown, init?: RequestInit) {
+  state.insideFetch += 1
+  try {
+    return fetch.call(globalThis, input, init)
+  } finally {
+    state.insideFetch -= 1
+  }
+}
+
+/** Logs a request and answers it from mocks; `callOriginal` makes the real one. */
+function intercept(
+  state: NetworkState,
+  callOriginal: FetchFn,
+  input: unknown,
+  init?: RequestInit,
+  streamed = false,
+): Promise<Response> {
+  const req = (typeof input === 'object' && input ? input : {}) as RequestLike
+  const url =
+    typeof input === 'string' ? input : (req.url ?? String(input))
+  if (isSkipped(state, url)) return callOriginal(input, init)
+
+  const method = String(init?.method ?? req.method ?? 'GET').toUpperCase()
+  let requestBody = bodyText(init?.body)
+  const entry = startEntry(state, {
+    method,
+    url,
+    requestBody,
+    requestHeaders: headersRecord(init?.headers ?? req.headers),
+  })
+
+  const real = () => {
+    let promise: Promise<Response>
+    try {
+      promise = callOriginal(input, init)
+    } catch (error) {
+      finishEntry(entry, { error: errorMessage(error) })
+      throw error
+    }
+    return promise.then(
+      (res) => {
+        finishEntry(entry, { status: res.status, responseHeaders: headersRecord(res.headers) })
+        const type = res.headers?.get?.('content-type') ?? undefined
+        if (!streamed && isTextual(type) && typeof res.clone === 'function') {
+          markResponse(entry, 'pending')
+          res
+            .clone()
+            .text()
+            .then((text) => setResponseBody(entry, text, type))
+            .catch(() => markResponse(entry, 'none'))
+        } else markResponse(entry, 'none')
+        return res
+      },
+      (error: unknown) => {
+        finishEntry(entry, { error: errorMessage(error) })
+        throw error
+      },
+    )
+  }
+
+  // No mock answered: the network, or strict mode's error response.
+  const passOn = () => {
+    const blocked = blockedResponse(state, method, url, requestBody)
+    if (!blocked) return real()
+    if (!state.deviceOffline) entry.blocked = true
+    if (isOffline(blocked)) {
+      finishEntry(entry, { error: `${OFFLINE_MESSAGE} (${state.deviceOffline ? 'device offline' : 'strict network'})` })
+      return Promise.reject(new TypeError(OFFLINE_MESSAGE))
+    }
+    const { status, text, headers } = responseParts(blocked)
+    finishEntry(entry, { status, responseBody: text, contentType: contentTypeOf(headers), responseHeaders: headers })
+    return Promise.resolve(mockedResponse(blocked))
+  }
+
+  // A Request object's body can only be read asynchronously, so a body check waits for it.
+  // A binary one is never read: it can't match JSON, and the log has no use for it.
+  const bodyKnown =
+    init?.body !== undefined ||
+    !req.clone ||
+    method === 'GET' ||
+    method === 'HEAD' ||
+    !isTextual(headersRecord(init?.headers ?? req.headers)['content-type'])
+  const candidates = matchingMocks(state, method, url, bodyKnown ? { text: requestBody } : undefined)
+  if (!candidates.length) return passOn()
+
+  let built: Promise<ReturnType<typeof mockRequest>> | undefined
+  const request = () =>
+    (built ??= (async () => {
+      let body = requestBody
+      if (body === undefined && !bodyKnown) {
+        body = await Promise.resolve()
+          .then(() => req.clone!().text())
+          .catch(() => undefined)
+        setRequestBody(entry, body)
+        requestBody = body
+      }
+      return mockRequest(
+        method,
+        url,
+        headersRecord(init?.headers ?? req.headers),
+        body || undefined,
+      )
+    })())
+
+  const answered = answer(state, candidates, request, bodyKnown).catch((error) => {
+    // A handler threw: the app sees the error, the log says why.
+    entry.mocked = true
+    finishEntry(entry, { error: errorMessage(error) })
+    throw error
+  })
+  return answered.then(async (hit) => {
+    if (!hit) return passOn()
+    entry.mocked = true
+    if (hit.mock.source === 'agent') signalMockAnswered(hit.mock.id, entry.id)
+    await sleep(hit.mock.delayMs)
+    if (init?.signal?.aborted) {
+      finishEntry(entry, { error: 'aborted' })
+      throw abortError()
+    }
+    if (isOffline(hit.response)) {
+      finishEntry(entry, { error: `${OFFLINE_MESSAGE} (mocked offline)` })
+      throw new TypeError(OFFLINE_MESSAGE)
+    }
+    const { status, text, headers } = responseParts(hit.response)
+    finishEntry(entry, { status, responseBody: text, contentType: contentTypeOf(headers), responseHeaders: headers })
+    return mockedResponse(hit.response)
+  })
+}
+
+const mark = (fetch: FetchFn) => Object.assign(fetch, { [WRAPPED]: true })
+
 /** Wraps global fetch to log requests and answer them from mocks. */
 export function patchFetch(state: NetworkState): (() => void) | null {
   const g = globalThis as unknown as { fetch?: FetchFn }
   const original = g.fetch
   if (typeof original !== 'function') return null
 
-  // On React Native the original fetch opens an XHR synchronously; the XHR
-  // patch sees `insideFetch` and leaves it alone, so nothing is logged twice.
-  const callOriginal = (input: unknown, init?: RequestInit) => {
-    state.insideFetch += 1
-    try {
-      return original.call(globalThis, input, init)
-    } finally {
-      state.insideFetch -= 1
-    }
-  }
+  const callOriginal: FetchFn = (input, init) => send(state, original, input, init)
+  const wrapped = mark(function fetch(input, init) {
+    // Called by a `wrapFetch` function, which has already logged it.
+    if (state.insideWrapped) return callOriginal(input, init)
+    return intercept(state, callOriginal, input, init)
+  })
 
-  const wrapped = function fetch(input: unknown, init?: RequestInit) {
-    const req = (typeof input === 'object' && input ? input : {}) as RequestLike
-    const url =
-      typeof input === 'string' ? input : (req.url ?? String(input))
-    if (isSkipped(state, url)) return callOriginal(input, init)
-
-    const method = String(init?.method ?? req.method ?? 'GET').toUpperCase()
-    let requestBody = bodyText(init?.body)
-    const entry = startEntry(state, {
-      method,
-      url,
-      requestBody,
-      requestHeaders: headersRecord(init?.headers ?? req.headers),
-    })
-
-    const real = () => {
-      let promise: Promise<Response>
-      try {
-        promise = callOriginal(input, init)
-      } catch (error) {
-        finishEntry(entry, { error: errorMessage(error) })
-        throw error
-      }
-      return promise.then(
-        (res) => {
-          finishEntry(entry, { status: res.status, responseHeaders: headersRecord(res.headers) })
-          const type = res.headers?.get?.('content-type') ?? undefined
-          if (isTextual(type) && typeof res.clone === 'function') {
-            markResponse(entry, 'pending')
-            res
-              .clone()
-              .text()
-              .then((text) => setResponseBody(entry, text, type))
-              .catch(() => markResponse(entry, 'none'))
-          } else markResponse(entry, 'none')
-          return res
-        },
-        (error: unknown) => {
-          finishEntry(entry, { error: errorMessage(error) })
-          throw error
-        },
-      )
-    }
-
-    // No mock answered: the network, or strict mode's error response.
-    const passOn = () => {
-      const blocked = blockedResponse(state, method, url, requestBody)
-      if (!blocked) return real()
-      if (!state.deviceOffline) entry.blocked = true
-      if (isOffline(blocked)) {
-        finishEntry(entry, { error: `${OFFLINE_MESSAGE} (${state.deviceOffline ? 'device offline' : 'strict network'})` })
-        return Promise.reject(new TypeError(OFFLINE_MESSAGE))
-      }
-      const { status, text, headers } = responseParts(blocked)
-      finishEntry(entry, { status, responseBody: text, contentType: contentTypeOf(headers), responseHeaders: headers })
-      return Promise.resolve(mockedResponse(blocked))
-    }
-
-    // A Request object's body can only be read asynchronously, so a body check waits for it.
-    // A binary one is never read: it can't match JSON, and the log has no use for it.
-    const bodyKnown =
-      init?.body !== undefined ||
-      !req.clone ||
-      method === 'GET' ||
-      method === 'HEAD' ||
-      !isTextual(headersRecord(init?.headers ?? req.headers)['content-type'])
-    const candidates = matchingMocks(state, method, url, bodyKnown ? { text: requestBody } : undefined)
-    if (!candidates.length) return passOn()
-
-    let built: Promise<ReturnType<typeof mockRequest>> | undefined
-    const request = () =>
-      (built ??= (async () => {
-        let body = requestBody
-        if (body === undefined && !bodyKnown) {
-          body = await Promise.resolve()
-            .then(() => req.clone!().text())
-            .catch(() => undefined)
-          setRequestBody(entry, body)
-          requestBody = body
-        }
-        return mockRequest(
-          method,
-          url,
-          headersRecord(init?.headers ?? req.headers),
-          body || undefined,
-        )
-      })())
-
-    const answered = answer(state, candidates, request, bodyKnown).catch((error) => {
-      // A handler threw: the app sees the error, the log says why.
-      entry.mocked = true
-      finishEntry(entry, { error: errorMessage(error) })
-      throw error
-    })
-    return answered.then(async (hit) => {
-      if (!hit) return passOn()
-      entry.mocked = true
-      if (hit.mock.source === 'agent') signalMockAnswered(hit.mock.id, entry.id)
-      await sleep(hit.mock.delayMs)
-      if (init?.signal?.aborted) {
-        finishEntry(entry, { error: 'aborted' })
-        throw abortError()
-      }
-      if (isOffline(hit.response)) {
-        finishEntry(entry, { error: `${OFFLINE_MESSAGE} (mocked offline)` })
-        throw new TypeError(OFFLINE_MESSAGE)
-      }
-      const { status, text, headers } = responseParts(hit.response)
-      finishEntry(entry, { status, responseBody: text, contentType: contentTypeOf(headers), responseHeaders: headers })
-      return mockedResponse(hit.response)
-    })
-  }
-
-  g.fetch = wrapped as FetchFn
+  g.fetch = wrapped
   return () => {
     if (g.fetch === wrapped) g.fetch = original
   }
+}
+
+/** The same for a fetch of the app's own, which can't be patched from outside. */
+export function wrapOwnFetch(fetch: FetchFn): FetchFn {
+  if ((fetch as { [WRAPPED]?: boolean })[WRAPPED]) return fetch
+  return mark((input, init) => {
+    const state = networkState()
+    const callOriginal: FetchFn = (i, o) => {
+      state.insideWrapped += 1
+      try {
+        return send(state, fetch, i, o)
+      } finally {
+        state.insideWrapped -= 1
+      }
+    }
+    // `stream` is nitro-fetch's flag; its `clone()` loses a streamed body.
+    const streamed = (init as { stream?: boolean } | undefined)?.stream === true
+    return intercept(state, callOriginal, input, init, streamed)
+  })
 }

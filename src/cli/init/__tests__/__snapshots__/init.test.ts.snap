@@ -564,3 +564,16 @@ const smoke = async ({ step, expect }) => {
 export default smoke
 "
 `;
+
+exports[`a react-native-nitro-fetch app is told to wrap its fetch, until it does 1`] = `
+"// TODO react-native-nitro-fetch: net.* never sees react-native-nitro-fetch requests unless the app wraps its fetch
+// (https://github.com/avas-app/agent-bridge/blob/main/docs/adapters.md). Where you import it, add:
+//   import { fetch as nitroFetch } from 'react-native-nitro-fetch'
+//   import { wrapFetch } from '@avasapp/agent-bridge/network'
+//   export const apiFetch = wrapFetch(nitroFetch)
+// and use apiFetch for requests.
+
+"
+`;
+
+exports[`a react-native-nitro-fetch app is told to wrap its fetch, until it does 2`] = `"Where the app imports fetch from react-native-nitro-fetch (as nitroFetch), add \`export const apiFetch = wrapFetch(nitroFetch)\` (import { wrapFetch } from '@avasapp/agent-bridge/network') and use apiFetch for requests: net.* never sees react-native-nitro-fetch requests unless the app wraps its fetch (https://github.com/avas-app/agent-bridge/blob/main/docs/adapters.md)."`;

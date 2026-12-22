@@ -129,6 +129,32 @@ export const realtimeDevTools = socketIoTools(socket)
   expect(report!.todos).toEqual([])
 })
 
+test('a react-native-nitro-fetch app is told to wrap its fetch, until it does', async () => {
+  const pkg = JSON.parse(EXPO_ROUTER_FULL['package.json']!)
+  pkg.dependencies['react-native-nitro-fetch'] = '1.11.0'
+  const app = { ...EXPO_ROUTER_FULL, 'package.json': JSON.stringify(pkg) }
+  const unwired = await initIn(app, { skill: false })
+  expect(unwired.report!.todos.join()).not.toContain('nitro')
+
+  const { files, report } = await initIn(app, { skill: false, network: true })
+  const file = files['src/dev/agent-bridge.tsx']!
+  expect(file.slice(file.indexOf('// TODO react-native-nitro-fetch'), file.indexOf('// TODO socket.io'))).toMatchSnapshot()
+  expect(report!.todos[0]).toMatchSnapshot()
+
+  const wrapped = await initIn(
+    {
+      ...app,
+      'src/lib/api.ts': `import { wrapFetch } from '@avasapp/agent-bridge/network'
+import { fetch as nitroFetch } from 'react-native-nitro-fetch'
+export const apiFetch = wrapFetch(nitroFetch)
+`,
+    },
+    { skill: false, network: true },
+  )
+  expect(wrapped.files['src/dev/agent-bridge.tsx']).not.toContain('nitro')
+  expect(wrapped.report!.todos.join()).not.toContain('nitro')
+})
+
 describe('side files', () => {
   test('patches tsconfig, eslint, package.json and AGENTS.md', async () => {
     const { files, report } = await initIn(EXPO_ROUTER_FULL, { skill: false })

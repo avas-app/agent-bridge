@@ -49,6 +49,8 @@ export type NetworkState = {
   nextSeq: number
   /** Above zero while the patched fetch calls the original, which on React Native builds an XHR. */
   insideFetch: number
+  /** Above zero while a `wrapFetch` function calls the one it wraps. */
+  insideWrapped: number
   /** host:port of Metro, when the app can tell. */
   devHost: string | null
   skip: Array<string | RegExp>
@@ -85,6 +87,7 @@ export function networkState(): NetworkState {
     mocks: [],
     nextSeq: 1,
     insideFetch: 0,
+    insideWrapped: 0,
     devHost: null,
     skip: [],
     uninstall: [],
