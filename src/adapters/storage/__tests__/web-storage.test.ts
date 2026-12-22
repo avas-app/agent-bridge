@@ -120,3 +120,22 @@ for (const [name, make] of [
       storage.data.set('theme', 'dark')
     })
   })
+
+test('a second copy of the module, as in another entry, sees the same pending changes', async () => {
+  const local = fakeStorage([['theme', 'light']])
+  globals.window = { localStorage: local }
+  // The query makes Bun load the files again.
+  const path = '../storage-core.ts?second-copy'
+  const second = (await import(path)) as typeof import('../storage-core')
+  const tools = second.namedStorageCore({
+    name: 'localStorage',
+    target: local,
+    keys: () => [...local.data.keys()],
+    read: local.getItem,
+    write: local.setItem,
+    remove: local.removeItem,
+  })
+  await run(localStorageTools(), 'localStorage.set', 'theme', 'dark')
+  expect(await run(tools, 'localStorage.restore')).toBe(1)
+  expect(local.data.get('theme')).toBe('light')
+})

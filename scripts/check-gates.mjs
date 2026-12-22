@@ -111,6 +111,31 @@ if (!readFileSync('dist/dials/index.cjs', 'utf8').includes(DIALS_MARKER)) {
   )
 }
 
+// `/storage` and `/web-storage` each carry the storage core; a change made through one must be undone by the other (#195).
+{
+  const data = new Map([['k', 'old']])
+  const target = {
+    getItem: (key) => data.get(key) ?? null,
+    setItem: (key, value) => void data.set(key, value),
+    removeItem: (key) => void data.delete(key),
+  }
+  globalThis.window = { localStorage: target }
+  const { localStorageTools } = await import('../dist/adapters/storage/web-storage.js')
+  const { createStorageTools } = require('../dist/adapters/storage/storage.cjs')
+  const other = createStorageTools({
+    name: 'localStorage',
+    target,
+    keys: () => [...data.keys()],
+    read: target.getItem,
+    write: target.setItem,
+    remove: target.removeItem,
+  })
+  await localStorageTools()['localStorage.set'].run('k', 'new')
+  await other['localStorage.restore'].run()
+  if (data.get('k') !== 'old') problems.push('dist: /storage and /web-storage keep separate undo records for one name')
+  delete globalThis.window
+}
+
 if (problems.length) {
   console.error(problems.join('\n'))
   process.exit(1)

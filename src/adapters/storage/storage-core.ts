@@ -172,7 +172,13 @@ function coreTools(options: StorageCoreOptions, backend: Backend): Tools {
 
 // One storage per tool prefix: tools rebuilt on every render share its pending
 // changes and all call through the newest options.
-const byName = new Map<string, NamedStorage>()
+// On globalThis, because `/storage` and `/web-storage` are built with a copy of this module each.
+const KEY = Symbol.for('@avasapp/agent-bridge/storages')
+
+function storages(): Map<string, NamedStorage> {
+  const g = globalThis as unknown as Record<symbol, Map<string, NamedStorage> | undefined>
+  return (g[KEY] ??= new Map())
+}
 
 type NamedOptions = CreateStorageToolsOptions & Pick<StorageCoreOptions, 'gone'>
 type NamedStorage = {
@@ -188,6 +194,7 @@ const targetOf = (options: NamedOptions) => options.target ?? NO_TARGET
 /** `storageCore` with its pending changes kept by name, one storage per name. */
 export function namedStorageCore(options: NamedOptions): Tools {
   const { name } = options
+  const byName = storages()
   let saved = byName.get(name)
   if (saved) saved.latest = options
   else byName.set(name, (saved = { target: targetOf(options), latest: options, pending: new Map() }))
