@@ -93,8 +93,7 @@ export function nodeIo(): InitIo {
       new Promise((done) => {
         const [cmd, ...args] = command
         const windows = process.platform === 'win32'
-        // cmd.exe drops an unquoted ^, which would pin `pkg@^1.0.0` to 1.0.0.
-        const child = spawn(cmd!, windows ? args.map((a) => (a.includes('^') ? `"${a}"` : a)) : args, {
+        const child = spawn(cmd!, args, {
           cwd,
           stdio: [interactive ? 'inherit' : 'ignore', 2, 2],
           shell: windows,

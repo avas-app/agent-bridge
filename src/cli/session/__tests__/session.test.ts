@@ -322,7 +322,9 @@ describe('session daemon', () => {
     for (let i = 0; i < 100 && !exists(); i++)
       await new Promise((r) => setTimeout(r, 20))
     await new Promise((r) => setTimeout(r, 100))
-    expect(exists()).toBe(`${realpathSync.native(dir)}\n`)
+    // Once, in the project dir; Windows may spell the temp dir in 8.3 short form.
+    const ran = exists().split('\n').filter(Boolean)
+    expect(ran.map((p) => realpathSync.native(p))).toEqual([realpathSync.native(dir)])
     const log = readFileSync(sessionFiles('hooked', dir).log, 'utf8')
     expect(log.match(/exited with code 2/g)).toHaveLength(1)
   })

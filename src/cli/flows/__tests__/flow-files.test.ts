@@ -54,7 +54,7 @@ test('symlinked folders are followed, duplicates are found by real path, numbers
     mkdirSync(join(d, 'real'))
     for (const f of ['10.flow.mjs', '2.flow.mjs', '1.flow.mjs']) writeFileSync(join(d, 'real', f), '')
     symlinkSync(join(d, 'real'), join(d, 'link'))
-    const names = (files: string[]) => files.map((f) => f.slice(realpathSync(d).length + 1))
+    const names = (files: string[]) => files.map((f) => f.slice(realpathSync.native(d).length + 1).split(sep).join('/'))
     expect(names(await resolveFlowFiles(['real'], d))).toEqual(['real/1.flow.mjs', 'real/2.flow.mjs', 'real/10.flow.mjs'])
     expect(names(await resolveFlowFiles(['link'], d))).toEqual(['real/1.flow.mjs', 'real/2.flow.mjs', 'real/10.flow.mjs'])
     expect(await resolveFlowFiles(['real', 'link', 'link/1.flow.mjs'], d)).toHaveLength(3)
