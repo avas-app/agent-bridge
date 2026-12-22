@@ -6,21 +6,32 @@ internal import UIKit
 // Looked for in the app binary to prove a release build has none of this.
 private let marker = "AGENT_BRIDGE_NITRO_NATIVE"
 
+// Front to back. `windows` is back to front and the sort is stable, so equal levels keep their order.
 private func visibleWindows() -> [UIWindow] {
-  let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
-  return scenes.flatMap { $0.windows }.filter { !$0.isHidden }.sorted { $0.windowLevel > $1.windowLevel }
+  UIApplication.shared.connectedScenes
+    .compactMap { $0 as? UIWindowScene }
+    .filter { $0.activationState == .foregroundActive || $0.activationState == .foregroundInactive }
+    .flatMap { $0.windows }
+    .filter { !$0.isHidden }
+    .sorted { $0.windowLevel < $1.windowLevel }
+    .reversed()
+}
+
+// Points come in the scene's coordinates; a window may not start at its origin.
+private func local(_ point: CGPoint, in window: UIWindow) -> CGPoint {
+  window.windowScene.map { window.convert(point, from: $0.coordinateSpace) } ?? point
 }
 
 // The window a touch at the point goes to; the keyboard's windows cover the whole screen.
 private func windowAt(_ point: CGPoint) -> UIWindow? {
   visibleWindows().first {
-    !String(describing: type(of: $0)).contains("Keyboard") && $0.hitTest($0.convert(point, from: nil), with: nil) != nil
+    !String(describing: type(of: $0)).contains("Keyboard") && $0.hitTest(local(point, in: $0), with: nil) != nil
   }
 }
 
 private func scrollViewAt(_ point: CGPoint) -> UIScrollView? {
   for window in visibleWindows() {
-    var view = window.hitTest(window.convert(point, from: nil), with: nil)
+    var view = window.hitTest(local(point, in: window), with: nil)
     while let current = view {
       // A text view is a scroll view too, but a user scrolls the page behind it.
       if let scroll = current as? UIScrollView, !(current is UITextView) { return scroll }
@@ -76,8 +87,9 @@ final class HybridAgentBridgeNitro: HybridAgentBridgeNitroSpec {
     let promise: any Promise<Bool> = .pending()
     let count = max(1, Int(steps))
     guard let window = windowAt(from) else { throw RuntimeError("No window at (\(fromX), \(fromY)) [\(marker)]") }
+    guard !TouchDriver.busy else { throw RuntimeError("Another drag is still running; wait for it to finish [\(marker)]") }
     let sent = TouchDriver.swipe(
-      in: window, from: from, to: CGPoint(x: toX, y: toY), duration: durationMs / 1000, steps: count
+      in: window, from: local(from, in: window), to: local(CGPoint(x: toX, y: toY), in: window), duration: durationMs / 1000, steps: count
     ) { promise.resolve(result: true) }
     if sent { return promise }
 

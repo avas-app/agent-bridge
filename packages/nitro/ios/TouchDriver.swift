@@ -23,11 +23,15 @@ enum TouchDriver {
   private typealias SetInteger = @convention(c) (UnsafeMutableRawPointer, UInt32, Int) -> Void
   private typealias Append = @convention(c) (UnsafeMutableRawPointer, UnsafeMutableRawPointer, UInt32) -> Void
 
-  /// Starts the drag and calls `done` after the finger is up. False, with nothing sent, when iOS lacks the private API.
+  /// There is one finger, so a second drag would pull the first one off its path.
+  private(set) static var busy = false
+
+  /// Points are in the window's coordinates. Starts the drag and calls `done` after the finger is up. False, with nothing sent, when iOS lacks the private API.
   static func swipe(
     in window: UIWindow, from: CGPoint, to: CGPoint, duration: TimeInterval, steps: Int, done: @escaping () -> Void
   ) -> Bool {
     guard send(.began, at: from, in: window) else { return false }
+    busy = true
     let interval = duration / Double(steps)
     for i in 1...steps {
       DispatchQueue.main.asyncAfter(deadline: .now() + interval * Double(i)) {
@@ -38,7 +42,10 @@ enum TouchDriver {
     DispatchQueue.main.asyncAfter(deadline: .now() + duration + 0.016) {
       _ = send(.ended, at: to, in: window)
       // The app gets the events on a later turn of the run loop.
-      DispatchQueue.main.asyncAfter(deadline: .now() + 0.05, execute: done)
+      DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) {
+        busy = false
+        done()
+      }
     }
     return true
   }
