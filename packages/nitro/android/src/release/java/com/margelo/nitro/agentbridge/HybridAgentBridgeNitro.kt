@@ -19,7 +19,7 @@ class HybridAgentBridgeNitro : HybridAgentBridgeNitroSpec() {
       toY: Double,
       durationMs: Double,
       steps: Double,
-    ): Promise<Unit> = unavailable()
+    ): Promise<Boolean> = unavailable()
 
     private fun unavailable(): Nothing = error("Not available in release builds")
   }

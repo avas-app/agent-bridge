@@ -198,7 +198,7 @@ test('scroll, swipe and pan name the package when it is not installed', async ()
 })
 
 /** A scroll view whose content moves with the native offset, and the module that moves it. */
-function scrolling(viewport: Rect, contentHeight: number) {
+function scrolling(viewport: Rect, contentHeight: number, touched?: boolean) {
   const calls: string[] = []
   let offset = 0
   const native: NativeGestures = {
@@ -216,7 +216,10 @@ function scrolling(viewport: Rect, contentHeight: number) {
       offset = Math.min(offsetY, contentHeight - viewport.height)
       return native.scrollState(x, y)
     },
-    swipe: async (...args) => void calls.push(`swipe ${args.join(',')}`),
+    swipe: async (...args) => {
+      calls.push(`swipe ${args.join(',')}`)
+      return touched
+    },
   }
   const shifted = (y: number) => ({
     ...nativeView({ ...row(y), x: 20 }),
@@ -317,11 +320,18 @@ test('pan fails clearly when the recognizer will not take a shadowed state', asy
 })
 
 test('pan on a view with no pan recognizer drags a finger, 600 ms by default', async () => {
-  const { native, calls } = scrolling(WINDOW, 1700)
+  const { native, calls } = scrolling(WINDOW, 1700, true)
   const { call } = app([label('Plain', 100)], native)
   const result = await call('screen.pan', { from: 'Plain', by: [0, 50] })
-  expect(result).toMatchObject({ via: 'scroll', duration: 600, steps: 38 })
+  expect(result).toMatchObject({ via: 'touch', duration: 600, steps: 38 })
   expect(calls).toEqual(['swipe 120,120,120,170,600,38'])
+})
+
+test('a drag on iOS says "scroll" when the module moved the scroll view, as 0.1.0 always does', async () => {
+  for (const touched of [false, undefined]) {
+    const { call } = app([label('Plain', 100)], scrolling(WINDOW, 1700, touched).native)
+    expect(await call('screen.swipe', 'up', { duration: 16, steps: 1 })).toMatchObject({ via: 'scroll' })
+  }
 })
 
 test('hidden screens, transparent views and Suspense fallbacks are not listed', async () => {

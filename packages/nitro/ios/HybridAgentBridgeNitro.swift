@@ -6,10 +6,20 @@ internal import UIKit
 // Looked for in the app binary to prove a release build has none of this.
 private let marker = "AGENT_BRIDGE_NITRO_NATIVE"
 
-private func scrollViewAt(_ point: CGPoint) -> UIScrollView? {
+private func visibleWindows() -> [UIWindow] {
   let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
-  let windows = scenes.flatMap { $0.windows }.sorted { $0.windowLevel > $1.windowLevel }
-  for window in windows where !window.isHidden {
+  return scenes.flatMap { $0.windows }.filter { !$0.isHidden }.sorted { $0.windowLevel > $1.windowLevel }
+}
+
+// The window a touch at the point goes to; the keyboard's windows cover the whole screen.
+private func windowAt(_ point: CGPoint) -> UIWindow? {
+  visibleWindows().first {
+    !String(describing: type(of: $0)).contains("Keyboard") && $0.hitTest($0.convert(point, from: nil), with: nil) != nil
+  }
+}
+
+private func scrollViewAt(_ point: CGPoint) -> UIScrollView? {
+  for window in visibleWindows() {
     var view = window.hitTest(window.convert(point, from: nil), with: nil)
     while let current = view {
       // A text view is a scroll view too, but a user scrolls the page behind it.
@@ -61,17 +71,24 @@ final class HybridAgentBridgeNitro: HybridAgentBridgeNitroSpec {
     return stateOf(scroll)
   }
 
-  // Without synthesized touches, a swipe steps the scroll view under the start point; there is no fling.
-  static func swipe(fromX: Double, fromY: Double, toX: Double, toY: Double, durationMs: Double, steps: Double) throws -> any Promise<Void> {
-    let scroll = try require(CGPoint(x: fromX, y: fromY))
+  static func swipe(fromX: Double, fromY: Double, toX: Double, toY: Double, durationMs: Double, steps: Double) throws -> any Promise<Bool> {
+    let from = CGPoint(x: fromX, y: fromY)
+    let promise: any Promise<Bool> = .pending()
+    let count = max(1, Int(steps))
+    guard let window = windowAt(from) else { throw RuntimeError("No window at (\(fromX), \(fromY)) [\(marker)]") }
+    let sent = TouchDriver.swipe(
+      in: window, from: from, to: CGPoint(x: toX, y: toY), duration: durationMs / 1000, steps: count
+    ) { promise.resolve(true) }
+    if sent { return promise }
+
+    // Without the private touch API, step the scroll view under the start point; there is no fling.
+    let scroll = try require(from)
     let state = stateOf(scroll)
     let inset = scroll.adjustedContentInset
     let target = CGPoint(
       x: min(max(0, state.offsetX + fromX - toX), state.maxX) - Double(inset.left),
       y: min(max(0, state.offsetY + fromY - toY), state.maxY) - Double(inset.top)
     )
-    let promise: any Promise<Void> = .pending()
-    let count = max(1, Int(steps))
     let start = scroll.contentOffset
     let interval = max(0.005, durationMs / 1000 / Double(count))
     // One offset write per step, so scrollViewDidScroll sees the drag as it goes.
@@ -82,7 +99,7 @@ final class HybridAgentBridgeNitro: HybridAgentBridgeNitroSpec {
           x: start.x + (target.x - start.x) * t,
           y: start.y + (target.y - start.y) * t
         )
-        if i == count { promise.resolve() }
+        if i == count { promise.resolve(false) }
       }
     }
     return promise
@@ -98,7 +115,7 @@ final class HybridAgentBridgeNitro: HybridAgentBridgeNitroSpec {
     throw RuntimeError("Not available in release builds")
   }
 
-  static func swipe(fromX: Double, fromY: Double, toX: Double, toY: Double, durationMs: Double, steps: Double) throws -> any Promise<Void> {
+  static func swipe(fromX: Double, fromY: Double, toX: Double, toY: Double, durationMs: Double, steps: Double) throws -> any Promise<Bool> {
     throw RuntimeError("Not available in release builds")
   }
   #endif
