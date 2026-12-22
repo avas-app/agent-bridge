@@ -1,0 +1,21 @@
+name: Release
+
+# Pushing the npm release tag (after `npm publish`) also pushes a plain X.Y.Z tag, the only
+# kind SwiftPM and JitPack can install by version, and creates the GitHub release.
+on:
+  push:
+    tags: ['@avasapp/agent-bridge@*']
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Check the tag, push the plain one and create the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node scripts/release-tag.mjs "$GITHUB_REF_NAME"

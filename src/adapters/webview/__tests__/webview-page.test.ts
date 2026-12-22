@@ -14,7 +14,7 @@ const { bootMain, pageMain } = runInThisContext(`(${PAGE_BUNDLE})`) as {
 const ORIGIN = 'https://shop.example.com'
 
 function page(html: string, url = `${ORIGIN}/cart`) {
-  const win = new Window({ url })
+  const win = new Window({ url, settings: { enableIframePageLoading: true } })
   win.document.body.innerHTML = html
   return win
 }

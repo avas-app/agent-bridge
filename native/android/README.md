@@ -11,11 +11,13 @@ Lets `agent-bridge` drive a native Android debug build through `agent-bridge dae
 dependencyResolutionManagement { repositories { maven("https://jitpack.io") } }
 
 // app/build.gradle.kts
-debugImplementation("dev.avas.agent-bridge:agent-bridge:<tag>")
-releaseImplementation("dev.avas.agent-bridge:agent-bridge-noop:<tag>")
+debugImplementation("dev.avas.agent-bridge:agent-bridge:0.10.0")
+releaseImplementation("dev.avas.agent-bridge:agent-bridge-noop:0.10.0")
 ```
 
-JitPack serves `dev.avas.agent-bridge` once the `git.avas.dev` DNS record is live; until then use the group `com.github.avas-app.agent-bridge`.
+The version is an [agent-bridge release](https://github.com/avas-app/agent-bridge/releases), 0.10.0 or later. JitPack builds a version the first time someone asks for it, so that first sync can take several minutes.
+
+If the group doesn't resolve, use `com.github.avas-app.agent-bridge`.
 
 Android blocks cleartext sockets, so allow them to the dev machine in `src/debug/AndroidManifest.xml`:
 

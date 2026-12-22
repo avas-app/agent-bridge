@@ -6,7 +6,14 @@ In Release every call does nothing.
 The bridge is compiled in wherever `DEBUG` is defined. Custom configurations (for example
 "Staging") must not define `DEBUG`, or the bridge goes live in them.
 
-Add the repository as a package dependency and link the `AgentBridge` product:
+Add `https://github.com/avas-app/agent-bridge` as a package dependency, version 0.10.0 or later
+(earlier versions don't have the package), and link the `AgentBridge` product. In a `Package.swift`:
+
+```swift
+.package(url: "https://github.com/avas-app/agent-bridge", from: "0.10.0")
+```
+
+Then start it:
 
 ```swift
 import AgentBridge
