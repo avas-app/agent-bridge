@@ -78,7 +78,7 @@ final class HybridAgentBridgeNitro: HybridAgentBridgeNitroSpec {
     guard let window = windowAt(from) else { throw RuntimeError("No window at (\(fromX), \(fromY)) [\(marker)]") }
     let sent = TouchDriver.swipe(
       in: window, from: from, to: CGPoint(x: toX, y: toY), duration: durationMs / 1000, steps: count
-    ) { promise.resolve(true) }
+    ) { promise.resolve(result: true) }
     if sent { return promise }
 
     // Without the private touch API, step the scroll view under the start point; there is no fling.
@@ -99,7 +99,7 @@ final class HybridAgentBridgeNitro: HybridAgentBridgeNitroSpec {
           x: start.x + (target.x - start.x) * t,
           y: start.y + (target.y - start.y) * t
         )
-        if i == count { promise.resolve(false) }
+        if i == count { promise.resolve(result: false) }
       }
     }
     return promise
